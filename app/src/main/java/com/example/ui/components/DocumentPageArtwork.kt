@@ -21,10 +21,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.PreviewCoverStyle
 import com.example.ui.theme.EditorialSerifFamily
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumSansFamily
+
+enum class PreviewCoverStyle {
+    HANDWRITTEN_SKETCH,
+    FLOWCHART_DIAGRAM,
+    LINED_NOTES,
+    EDITORIAL_PDF,
+    ROADMAP_DOC
+}
 
 /**
  * Renders crisp, recognizable first-page document previews (notes, flowcharts, lined paper,

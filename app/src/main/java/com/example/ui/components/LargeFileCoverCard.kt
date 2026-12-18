@@ -3,9 +3,10 @@ package com.example.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.FileKind
-import com.example.model.NoteFileItem
+import com.example.core.database.DocumentType
+import com.example.feature.library.model.DocumentUiModel
 import com.example.ui.theme.AccentSlateBluePrimary
 import com.example.ui.theme.AccentTerracottaPrimary
 import com.example.ui.theme.VellumMonoFamily
@@ -48,14 +49,16 @@ import com.example.ui.theme.VellumSansFamily
 import com.example.ui.theme.VellumTheme
 
 /**
- * Large visual notebook/PDF cover card with 3D lifted surface.
+ * Large visual notebook/PDF cover card with 3D lifted surface (R=18.dp).
  * Uses a fixed 1f / 1.15f thumbnail aspect ratio and a wrapContentHeight() bottom container
- * with 12.dp vertical padding so 2-line titles and metadata pills never clip.
+ * with 12.dp vertical padding so 2-line titles, modified date, and page count pills never clip.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LargeFileCoverCard(
-    file: NoteFileItem,
+    document: DocumentUiModel,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
@@ -71,12 +74,18 @@ fun LargeFileCoverCard(
         label = "file_cover_scale"
     )
 
-    val badgeColor = when (file.kind) {
-        FileKind.PDF -> AccentTerracottaPrimary
-        FileKind.NOTE -> palette.sageAccent
-        FileKind.DOCX -> AccentSlateBluePrimary
+    val badgeLabel = when {
+        document.type == DocumentType.PDF -> "PDF"
+        document.type == DocumentType.DOCX -> "DOCX"
+        document.vlmPath != null -> "VLM"
+        else -> "NOTE"
     }
-    val pagesLabel = if (file.pageCount == 1) "1 pg" else "${file.pageCount} pgs"
+    val badgeColor = when (document.type) {
+        DocumentType.PDF -> AccentTerracottaPrimary
+        DocumentType.NOTE -> palette.sageAccent
+        DocumentType.DOCX -> AccentSlateBluePrimary
+    }
+    val pagesLabel = if (document.pageCount == 1) "1 pg" else "${document.pageCount} pgs"
     val cardShape = RoundedCornerShape(18.dp)
 
     Column(
@@ -106,15 +115,15 @@ fun LargeFileCoverCard(
                 ),
                 shape = cardShape
             )
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(),
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(10.dp)
-            .testTag("file_cover_card_${file.id}")
+            .testTag("file_cover_card_${document.id}")
     ) {
-        // Fixed thumbnail aspect ratio so covers remain uniform without clipping footer text
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -122,9 +131,9 @@ fun LargeFileCoverCard(
                 .clip(RoundedCornerShape(12.dp))
                 .border(1.dp, palette.cardBorder.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
         ) {
-            DocumentPageArtwork(
-                style = file.coverStyle,
-                headingText = file.previewHeading,
+            ThumbnailPreviewSheet(
+                thumbnailPath = document.thumbnailPath,
+                fallbackHeading = document.title,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -136,7 +145,7 @@ fun LargeFileCoverCard(
                     .padding(8.dp)
             ) {
                 Text(
-                    text = file.kind.name,
+                    text = badgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = VellumMonoFamily,
                         fontWeight = FontWeight.SemiBold,
@@ -148,7 +157,6 @@ fun LargeFileCoverCard(
             }
         }
 
-        // Unclipped footer with natural wrapContentHeight() and generous 12.dp vertical padding
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -156,7 +164,7 @@ fun LargeFileCoverCard(
                 .padding(horizontal = 4.dp, vertical = 12.dp)
         ) {
             Text(
-                text = file.previewHeading,
+                text = document.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = VellumSansFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -177,7 +185,7 @@ fun LargeFileCoverCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = file.modifiedRelative,
+                    text = document.lastModifiedFormatted,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = VellumMonoFamily,
                         fontSize = 11.5.sp

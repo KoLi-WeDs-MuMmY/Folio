@@ -30,17 +30,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.FolderCopy
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
@@ -68,13 +68,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.AccentPreset
-import com.example.model.FilesViewMode
-import com.example.model.LibrarySortOrder
-import com.example.model.PaperTemplate
-import com.example.model.PressureCurve
-import com.example.model.SettingsCategory
-import com.example.model.WorkspaceUiState
+import com.example.core.database.PageTemplate
+import com.example.core.settings.AccentPreset
+import com.example.core.settings.AutoSyncCadence
+import com.example.core.settings.PressureCurve
+import com.example.core.settings.SettingsCategory
+import com.example.core.settings.StorageBreakdown
+import com.example.core.settings.VellumSettingsState
+import com.example.feature.library.model.LibraryViewMode
+import com.example.feature.library.model.SortOrder
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.VellumFolioLogo
 import com.example.ui.theme.AccentOchrePrimary
@@ -93,25 +95,30 @@ import kotlin.math.roundToInt
 /**
  * Dedicated full-screen Settings route rendered on #000000 pure AMOLED black with detached
  * floating 3D islands in both Landscape (240.dp sidebar + detail pane) and Portrait (grouped R=22.dp cards).
+ * Backed by DataStore preferences and real workspace storage stats.
  */
 @Composable
 fun SettingsScreen(
-    uiState: WorkspaceUiState,
+    settings: VellumSettingsState,
+    storageBreakdown: StorageBreakdown,
+    activeCategory: SettingsCategory,
     isLandscape: Boolean,
     onBack: () -> Unit,
     onSelectCategory: (SettingsCategory) -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onSetAccentPreset: (AccentPreset) -> Unit,
+    onSetFrostedBlurEnabled: (Boolean) -> Unit,
     onSetFrostedIntensity: (Float) -> Unit,
     onSetPalmRejection: (Boolean) -> Unit,
     onSetPressureCurve: (PressureCurve) -> Unit,
-    onSetPaperTemplate: (PaperTemplate) -> Unit,
+    onSetPaperTemplate: (PageTemplate) -> Unit,
     onSetAutoCollapseToolbar: (Boolean) -> Unit,
-    onSetDefaultViewMode: (FilesViewMode) -> Unit,
-    onSetDefaultSortOrder: (LibrarySortOrder) -> Unit,
+    onSetDefaultViewMode: (LibraryViewMode) -> Unit,
+    onSetDefaultSortOrder: (SortOrder) -> Unit,
     onSetLiveFolderPreviews: (Boolean) -> Unit,
-    onSetAutoSync: (Boolean) -> Unit,
-    onManualBackup: () -> Unit,
+    onSetAutoSyncCadence: (AutoSyncCadence) -> Unit,
+    onShareBackupArchive: () -> Unit,
+    onSaveBackupToDownloads: () -> Unit,
     onClearThumbnailCache: () -> Unit
 ) {
     val palette = VellumTheme.palette
@@ -125,7 +132,6 @@ fun SettingsScreen(
             .testTag("settings_screen_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Detached Top Bar Island (R=24.dp)
         FloatingIslandSurface(
             cornerRadius = 24.dp,
             modifier = Modifier
@@ -180,7 +186,6 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 240.dp Left Category Sidebar Island
                 FloatingIslandSurface(
                     cornerRadius = 24.dp,
                     modifier = Modifier
@@ -203,7 +208,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         SettingsCategory.entries.forEach { category ->
-                            val selected = uiState.activeSettingsCategory == category
+                            val selected = activeCategory == category
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -256,7 +261,6 @@ fun SettingsScreen(
                     }
                 }
 
-                // Right Detail Pane Island
                 FloatingIslandSurface(
                     cornerRadius = 24.dp,
                     modifier = Modifier
@@ -264,7 +268,7 @@ fun SettingsScreen(
                         .fillMaxHeight()
                 ) {
                     AnimatedContent(
-                        targetState = uiState.activeSettingsCategory,
+                        targetState = activeCategory,
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
                         label = "settings_detail_pane",
                         modifier = Modifier
@@ -274,9 +278,11 @@ fun SettingsScreen(
                     ) { category ->
                         SettingsSectionContent(
                             category = category,
-                            uiState = uiState,
+                            settings = settings,
+                            storageBreakdown = storageBreakdown,
                             onSetDarkTheme = onSetDarkTheme,
                             onSetAccentPreset = onSetAccentPreset,
+                            onSetFrostedBlurEnabled = onSetFrostedBlurEnabled,
                             onSetFrostedIntensity = onSetFrostedIntensity,
                             onSetPalmRejection = onSetPalmRejection,
                             onSetPressureCurve = onSetPressureCurve,
@@ -285,15 +291,15 @@ fun SettingsScreen(
                             onSetDefaultViewMode = onSetDefaultViewMode,
                             onSetDefaultSortOrder = onSetDefaultSortOrder,
                             onSetLiveFolderPreviews = onSetLiveFolderPreviews,
-                            onSetAutoSync = onSetAutoSync,
-                            onManualBackup = onManualBackup,
+                            onSetAutoSyncCadence = onSetAutoSyncCadence,
+                            onShareBackupArchive = onShareBackupArchive,
+                            onSaveBackupToDownloads = onSaveBackupToDownloads,
                             onClearThumbnailCache = onClearThumbnailCache
                         )
                     }
                 }
             }
         } else {
-            // Portrait: Scrollable grouped floating island cards (R=22.dp, 14.dp spacing)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -308,9 +314,11 @@ fun SettingsScreen(
                         Box(modifier = Modifier.padding(18.dp)) {
                             SettingsSectionContent(
                                 category = category,
-                                uiState = uiState,
+                                settings = settings,
+                                storageBreakdown = storageBreakdown,
                                 onSetDarkTheme = onSetDarkTheme,
                                 onSetAccentPreset = onSetAccentPreset,
+                                onSetFrostedBlurEnabled = onSetFrostedBlurEnabled,
                                 onSetFrostedIntensity = onSetFrostedIntensity,
                                 onSetPalmRejection = onSetPalmRejection,
                                 onSetPressureCurve = onSetPressureCurve,
@@ -319,8 +327,9 @@ fun SettingsScreen(
                                 onSetDefaultViewMode = onSetDefaultViewMode,
                                 onSetDefaultSortOrder = onSetDefaultSortOrder,
                                 onSetLiveFolderPreviews = onSetLiveFolderPreviews,
-                                onSetAutoSync = onSetAutoSync,
-                                onManualBackup = onManualBackup,
+                                onSetAutoSyncCadence = onSetAutoSyncCadence,
+                                onShareBackupArchive = onShareBackupArchive,
+                                onSaveBackupToDownloads = onSaveBackupToDownloads,
                                 onClearThumbnailCache = onClearThumbnailCache
                             )
                         }
@@ -335,23 +344,25 @@ fun SettingsScreen(
 @Composable
 private fun SettingsSectionContent(
     category: SettingsCategory,
-    uiState: WorkspaceUiState,
+    settings: VellumSettingsState,
+    storageBreakdown: StorageBreakdown,
     onSetDarkTheme: (Boolean) -> Unit,
     onSetAccentPreset: (AccentPreset) -> Unit,
+    onSetFrostedBlurEnabled: (Boolean) -> Unit,
     onSetFrostedIntensity: (Float) -> Unit,
     onSetPalmRejection: (Boolean) -> Unit,
     onSetPressureCurve: (PressureCurve) -> Unit,
-    onSetPaperTemplate: (PaperTemplate) -> Unit,
+    onSetPaperTemplate: (PageTemplate) -> Unit,
     onSetAutoCollapseToolbar: (Boolean) -> Unit,
-    onSetDefaultViewMode: (FilesViewMode) -> Unit,
-    onSetDefaultSortOrder: (LibrarySortOrder) -> Unit,
+    onSetDefaultViewMode: (LibraryViewMode) -> Unit,
+    onSetDefaultSortOrder: (SortOrder) -> Unit,
     onSetLiveFolderPreviews: (Boolean) -> Unit,
-    onSetAutoSync: (Boolean) -> Unit,
-    onManualBackup: () -> Unit,
+    onSetAutoSyncCadence: (AutoSyncCadence) -> Unit,
+    onShareBackupArchive: () -> Unit,
+    onSaveBackupToDownloads: () -> Unit,
     onClearThumbnailCache: () -> Unit
 ) {
     val palette = VellumTheme.palette
-    val settings = uiState.settings
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -364,8 +375,8 @@ private fun SettingsSectionContent(
                 SettingsCategory.APPEARANCE -> "AMOLED contrast, editorial accent swatches, and frosted pocket translucency."
                 SettingsCategory.CANVAS_STYLUS -> "Stylus precision, palm filtering, and default archival sheet rulings."
                 SettingsCategory.LIBRARY_FOLDERS -> "Organize default layout, sorting cadence, and static folder cover previews."
-                SettingsCategory.SYNC_BACKUP -> "Encrypted cloud bridge, continuous diff syncing, and archival snapshots."
-                SettingsCategory.STORAGE_ABOUT -> "Local document footprint, thumbnail cache cleanup, and build details."
+                SettingsCategory.SYNC_BACKUP -> "Cloud connection, auto-sync cadence, and full .vlm archive export."
+                SettingsCategory.STORAGE_ABOUT -> "Real .vlm package footprint, thumbnail cache cleanup, and build details."
             }
         )
 
@@ -406,6 +417,14 @@ private fun SettingsSectionContent(
                     onSelect = onSetAccentPreset
                 )
 
+                SettingsToggleRow(
+                    title = "Frosted Glass Blur",
+                    subtitle = "Apply translucent frosted glass diffusion over peeking folder covers",
+                    checked = settings.frostedBlurEnabled,
+                    onCheckedChange = onSetFrostedBlurEnabled,
+                    testTag = "settings_frosted_blur_switch"
+                )
+
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -418,7 +437,7 @@ private fun SettingsSectionContent(
                                 color = palette.primaryInk
                             )
                             Text(
-                                text = "Adjusts translucent front flap diffusion on all folder cards",
+                                text = "Updates FrostedFolderCards across the Library immediately",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondaryInk
                             )
@@ -454,7 +473,7 @@ private fun SettingsSectionContent(
             SettingsCategory.CANVAS_STYLUS -> {
                 SettingsToggleRow(
                     title = "Palm Rejection",
-                    subtitle = "Ignore resting hand touches while active stylus ink is hovering",
+                    subtitle = "Ignore resting hand touches while stylus ink is active",
                     checked = settings.palmRejection,
                     onCheckedChange = onSetPalmRejection,
                     testTag = "settings_palm_rejection_switch"
@@ -471,16 +490,16 @@ private fun SettingsSectionContent(
 
                 SettingBlockLabel("Default Paper Template")
                 SegmentedChoiceRow(
-                    options = PaperTemplate.entries,
-                    selected = settings.defaultPaperTemplate,
-                    labelFor = { it.label },
+                    options = PageTemplate.entries,
+                    selected = settings.defaultTemplate,
+                    labelFor = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
                     onSelect = onSetPaperTemplate,
                     tagPrefix = "template"
                 )
 
                 SettingsToggleRow(
                     title = "Auto-Collapse Toolbar",
-                    subtitle = "Fade pen & highlighter palette automatically during continuous writing",
+                    subtitle = "Allow collapsing the canvas ink dock during focused writing",
                     checked = settings.autoCollapseToolbar,
                     onCheckedChange = onSetAutoCollapseToolbar,
                     testTag = "settings_autocollapse_switch"
@@ -490,31 +509,25 @@ private fun SettingsSectionContent(
             SettingsCategory.LIBRARY_FOLDERS -> {
                 SettingBlockLabel("Default Files View")
                 SegmentedChoiceRow(
-                    options = FilesViewMode.entries,
-                    selected = uiState.filesViewMode,
-                    labelFor = { if (it == FilesViewMode.GRID) "Large Grid" else "Compact List" },
+                    options = LibraryViewMode.entries,
+                    selected = settings.defaultViewMode,
+                    labelFor = { if (it == LibraryViewMode.GRID) "Large Grid" else "Compact List" },
                     onSelect = onSetDefaultViewMode,
                     tagPrefix = "view_mode"
                 )
 
                 SettingBlockLabel("Default Sort Order")
                 SegmentedChoiceRow(
-                    options = LibrarySortOrder.entries,
+                    options = SortOrder.entries,
                     selected = settings.defaultSortOrder,
-                    labelFor = {
-                        when (it) {
-                            LibrarySortOrder.MODIFIED -> "Modified"
-                            LibrarySortOrder.NAME -> "Name"
-                            LibrarySortOrder.PAGES -> "Pages"
-                        }
-                    },
+                    labelFor = { it.label },
                     onSelect = onSetDefaultSortOrder,
                     tagPrefix = "sort_order"
                 )
 
                 SettingsToggleRow(
                     title = "Live Folder Previews",
-                    subtitle = "Display static last-saved page thumbnails peeking behind frosted folders (updates when files are added)",
+                    subtitle = "Show last-saved page thumbnails peeking behind folders (updates when files are saved or added)",
                     checked = settings.liveFolderPreviews,
                     onCheckedChange = onSetLiveFolderPreviews,
                     testTag = "settings_live_previews_switch"
@@ -549,57 +562,86 @@ private fun SettingsSectionContent(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = settings.cloudProviderLabel,
+                            text = settings.cloudProviderStatus,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = palette.primaryInk
                         )
                         Text(
-                            text = settings.lastSyncedLabel,
+                            text = settings.lastBackupLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
                             color = palette.sageActive
                         )
                     }
                 }
 
-                SettingsToggleRow(
-                    title = "Auto-Sync Notebooks",
-                    subtitle = "Upload incremental stroke & folder updates automatically over Wi-Fi",
-                    checked = settings.autoSyncEnabled,
-                    onCheckedChange = onSetAutoSync,
-                    testTag = "settings_autosync_switch"
+                SettingBlockLabel("Auto-Sync Cadence")
+                SegmentedChoiceRow(
+                    options = AutoSyncCadence.entries,
+                    selected = settings.autoSyncCadence,
+                    labelFor = { it.label },
+                    onSelect = onSetAutoSyncCadence,
+                    tagPrefix = "sync_cadence"
                 )
 
-                Button(
-                    onClick = onManualBackup,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.sageAccent,
-                        contentColor = Color(0xFFF2F0EB)
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_manual_backup_button")
+                SettingBlockLabel("Export All as .vlm Backup")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Backup,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Manual Backup / Export All",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
+                    Button(
+                        onClick = onShareBackupArchive,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.sageAccent,
+                            contentColor = Color(0xFFF2F0EB)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_share_backup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Share .vlm",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onSaveBackupToDownloads,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_save_backup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = null,
+                            tint = palette.sageActive,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Save Archive",
+                            color = palette.primaryInk,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
             SettingsCategory.STORAGE_ABOUT -> {
-                val totalMb = (settings.notesStorageMb + settings.pdfStorageMb + settings.thumbnailCacheMb)
-                    .coerceAtLeast(1f)
-                val notesWeight = (settings.notesStorageMb / totalMb).coerceAtLeast(0.05f)
-                val pdfWeight = (settings.pdfStorageMb / totalMb).coerceAtLeast(0.05f)
-                val cacheWeight = (settings.thumbnailCacheMb / totalMb).coerceAtLeast(0.01f)
+                val totalBytes = storageBreakdown.totalBytes.coerceAtLeast(1L).toFloat()
+                val pkgWeight = (storageBreakdown.vlmPackagesBytes / totalBytes).coerceAtLeast(0.08f)
+                val wsWeight = (storageBreakdown.workspacesBytes / totalBytes).coerceAtLeast(0.08f)
+                val cacheWeight = (storageBreakdown.thumbnailCacheBytes / totalBytes).coerceAtLeast(0.04f)
 
                 Column(
                     modifier = Modifier
@@ -621,7 +663,7 @@ private fun SettingsSectionContent(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "${totalMb.roundToInt()} MB used",
+                            text = formatBytesLabel(storageBreakdown.totalBytes),
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
                             color = palette.secondaryInk
                         )
@@ -637,17 +679,17 @@ private fun SettingsSectionContent(
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(notesWeight)
+                                .weight(pkgWeight)
                                 .fillMaxHeight()
                                 .background(palette.sageAccent)
                         )
                         Box(
                             modifier = Modifier
-                                .weight(pdfWeight)
+                                .weight(wsWeight)
                                 .fillMaxHeight()
                                 .background(AccentSlateBluePrimary)
                         )
-                        if (settings.thumbnailCacheMb > 0f) {
+                        if (storageBreakdown.thumbnailCacheBytes > 0L) {
                             Box(
                                 modifier = Modifier
                                     .weight(cacheWeight)
@@ -659,17 +701,17 @@ private fun SettingsSectionContent(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        StorageLegendDot("Notes ${settings.notesStorageMb.roundToInt()} MB", palette.sageAccent)
-                        StorageLegendDot("PDFs ${settings.pdfStorageMb.roundToInt()} MB", AccentSlateBluePrimary)
-                        StorageLegendDot("Cache ${settings.thumbnailCacheMb.roundToInt()} MB", AccentOchrePrimary)
+                        StorageLegendDot(".vlm ${formatBytesLabel(storageBreakdown.vlmPackagesBytes)}", palette.sageAccent)
+                        StorageLegendDot("Media ${formatBytesLabel(storageBreakdown.workspacesBytes)}", AccentSlateBluePrimary)
+                        StorageLegendDot("Cache ${formatBytesLabel(storageBreakdown.thumbnailCacheBytes)}", AccentOchrePrimary)
                     }
                 }
 
                 OutlinedButton(
                     onClick = onClearThumbnailCache,
-                    enabled = settings.thumbnailCacheMb > 0f,
+                    enabled = storageBreakdown.thumbnailCacheBytes > 0L,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -679,17 +721,17 @@ private fun SettingsSectionContent(
                     Icon(
                         imageVector = Icons.Outlined.DeleteSweep,
                         contentDescription = null,
-                        tint = if (settings.thumbnailCacheMb > 0f) palette.primaryInk else palette.mutedInk,
+                        tint = if (storageBreakdown.thumbnailCacheBytes > 0L) palette.primaryInk else palette.mutedInk,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (settings.thumbnailCacheMb > 0f) {
-                            "Clear Thumbnail Cache (${settings.thumbnailCacheMb.roundToInt()} MB)"
+                        text = if (storageBreakdown.thumbnailCacheBytes > 0L) {
+                            "Clear Thumbnail Cache (${formatBytesLabel(storageBreakdown.thumbnailCacheBytes)})"
                         } else {
                             "Thumbnail Cache Empty"
                         },
-                        color = if (settings.thumbnailCacheMb > 0f) palette.primaryInk else palette.mutedInk
+                        color = if (storageBreakdown.thumbnailCacheBytes > 0L) palette.primaryInk else palette.mutedInk
                     )
                 }
 
@@ -714,7 +756,7 @@ private fun SettingsSectionContent(
                             color = palette.primaryInk
                         )
                         Text(
-                            text = "Version 2.4.0 · AMOLED Spatial Islands Engine",
+                            text = "Version 2.4.0 · .vlm Package Engine & AMOLED Islands",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
                             color = palette.secondaryInk
                         )
@@ -723,6 +765,14 @@ private fun SettingsSectionContent(
             }
         }
     }
+}
+
+private fun formatBytesLabel(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024f
+    if (kb < 1024f) return "${kb.roundToInt()} KB"
+    val mb = kb / 1024f
+    return "%.1f MB".format(mb)
 }
 
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
@@ -995,7 +1045,7 @@ private fun <T> SegmentedChoiceRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(48.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (isSelected) palette.selectedRowSurface else Color.Transparent)
                     .then(

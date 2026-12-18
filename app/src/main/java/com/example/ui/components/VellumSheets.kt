@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,12 +22,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,9 +39,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -61,24 +60,24 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.FileKind
-import com.example.model.FolderNode
-import com.example.model.FolderTint
-import com.example.model.NoteFileItem
+import com.example.core.database.PageTemplate
+import com.example.core.settings.AccentPreset
+import com.example.feature.library.model.DocumentUiModel
+import com.example.feature.library.model.FolderUiModel
 import com.example.ui.theme.AccentOchrePrimary
 import com.example.ui.theme.AccentSagePrimary
 import com.example.ui.theme.AccentSlateBluePrimary
 import com.example.ui.theme.AccentTerracottaPrimary
 import com.example.ui.theme.EditorialSerifFamily
-import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 
 /**
  * Unified bottom-anchored ModalBottomSheet shell with 28.dp top rounded corners,
  * #121418 surface, top specular border highlight, and 36.dp x 4.dp drag handle pill.
+ * Zero AlertDialogs or centered popups anywhere in Vellum.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,7 +119,6 @@ private fun VellumBottomSheetShell(
                 }
                 .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
-            // Centered 36.dp x 4.dp drag handle pill
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,182 +140,22 @@ private fun VellumBottomSheetShell(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun NotePreviewBottomSheet(
-    file: NoteFileItem,
-    onDismiss: () -> Unit
-) {
-    val palette = VellumTheme.palette
-    val kindIcon = when (file.kind) {
-        FileKind.PDF -> Icons.Outlined.PictureAsPdf
-        FileKind.DOCX -> Icons.Outlined.Description
-        FileKind.NOTE -> Icons.Outlined.EditNote
-    }
-
-    VellumBottomSheetShell(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = palette.sageChipBg,
-                    modifier = Modifier.border(1.dp, palette.sageBorder, RoundedCornerShape(8.dp))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = kindIcon,
-                            contentDescription = null,
-                            tint = palette.sageActive,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${file.kind.name} · ${file.pageCount} pages",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                            color = palette.sageActive
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "Modified ${file.modifiedRelative}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
-                    color = palette.secondaryInk
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("close_preview_sheet")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.cd_close_sheet),
-                        tint = palette.secondaryInk
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            StaggeredWordRevealText(
-                text = file.previewHeading,
-                style = MaterialTheme.typography.displaySmall.copy(
-                    fontFamily = EditorialSerifFamily,
-                    fontSize = 26.sp,
-                    lineHeight = 32.sp
-                ),
-                color = palette.primaryInk
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = file.name,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                color = palette.mutedInk
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            FloatingIslandSurface(
-                cornerRadius = 16.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = file.previewSummary,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.primaryInk
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(palette.cardBorder)
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    file.previewSections.forEachIndexed { idx, section ->
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn() + slideInVertically { (idx + 1) * 12 }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 6.dp)
-                                        .size(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(palette.sageActive)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = section,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.secondaryInk
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (file.tags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    file.tags.forEach { tag ->
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = palette.cardSurface,
-                            modifier = Modifier.border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
-                        ) {
-                            Text(
-                                text = "#$tag",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                                color = palette.secondaryInk,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun CreateItemBottomSheet(
     activeFolderName: String,
-    onCreateFolder: (String, FolderTint) -> Unit,
-    onCreateNote: (String, String) -> Unit,
+    defaultTemplate: PageTemplate,
+    defaultAccentHex: String,
+    onQuickScratchpad: () -> Unit,
+    onImportVlmClick: () -> Unit,
+    onCreateFolder: (name: String, accentColorHex: String) -> Unit,
+    onCreateNote: (title: String, template: PageTemplate) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
     var isCreatingNote by remember { mutableStateOf(true) }
     var titleInput by remember { mutableStateOf("") }
-    var summaryInput by remember { mutableStateOf("") }
-    var selectedTint by remember { mutableStateOf(FolderTint.SAGE) }
+    var selectedTemplate by remember { mutableStateOf(defaultTemplate) }
+    var selectedAccentHex by remember { mutableStateOf(defaultAccentHex) }
 
     VellumBottomSheetShell(onDismiss = onDismiss) {
         Column(
@@ -338,7 +176,7 @@ fun CreateItemBottomSheet(
                         color = palette.primaryInk
                     )
                     Text(
-                        text = "Create a new note or nested folder",
+                        text = "Jump straight into ink, create a folio, or open a .vlm file",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.secondaryInk
                     )
@@ -348,6 +186,59 @@ fun CreateItemBottomSheet(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = stringResource(R.string.cd_close_sheet),
                         tint = palette.secondaryInk
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 1-Tap Quick-Capture Scratchpad + Import .vlm row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onQuickScratchpad,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("quick_scratchpad_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Bolt,
+                        contentDescription = null,
+                        tint = palette.sageActive,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.action_quick_scratchpad),
+                        color = palette.primaryInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onImportVlmClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("import_vlm_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FileOpen,
+                        contentDescription = null,
+                        tint = palette.sageActive,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Open .vlm",
+                        color = palette.primaryInk,
+                        maxLines = 1
                     )
                 }
             }
@@ -381,7 +272,7 @@ fun CreateItemBottomSheet(
                 onValueChange = { titleInput = it },
                 singleLine = true,
                 label = { Text(if (isCreatingNote) "Note title" else "Folder name") },
-                placeholder = { Text(if (isCreatingNote) "Architecture-Sketch" else "Design Reviews") },
+                placeholder = { Text(if (isCreatingNote) "Organic Chemistry Lecture 4" else "Design Reviews") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = palette.sageAccent,
                     unfocusedBorderColor = palette.cardBorder,
@@ -397,24 +288,41 @@ fun CreateItemBottomSheet(
             )
 
             if (isCreatingNote) {
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = summaryInput,
-                    onValueChange = { summaryInput = it },
-                    minLines = 2,
-                    maxLines = 3,
-                    label = { Text("Opening summary (optional)") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.sageAccent,
-                        unfocusedBorderColor = palette.cardBorder,
-                        focusedLabelColor = palette.sageActive,
-                        unfocusedLabelColor = palette.secondaryInk,
-                        focusedTextColor = palette.primaryInk,
-                        unfocusedTextColor = palette.primaryInk
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Paper Template",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.secondaryInk
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PageTemplate.entries.forEach { tmpl ->
+                        val selected = selectedTemplate == tmpl
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) palette.sageChipBg else palette.cardSurface)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) palette.sageBorder else palette.cardBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { selectedTemplate = tmpl },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tmpl.name.lowercase().replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) palette.primaryInk else palette.secondaryInk
+                            )
+                        }
+                    }
+                }
             } else {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -423,9 +331,9 @@ fun CreateItemBottomSheet(
                     color = palette.secondaryInk
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                FolderTintPickerRow(
-                    selectedTint = selectedTint,
-                    onSelectTint = { selectedTint = it }
+                FolderAccentHexPickerRow(
+                    selectedHex = selectedAccentHex,
+                    onSelectHex = { selectedAccentHex = it }
                 )
             }
 
@@ -434,9 +342,9 @@ fun CreateItemBottomSheet(
             Button(
                 onClick = {
                     if (isCreatingNote) {
-                        onCreateNote(titleInput, summaryInput)
+                        onCreateNote(titleInput, selectedTemplate)
                     } else {
-                        onCreateFolder(titleInput, selectedTint)
+                        onCreateFolder(titleInput, selectedAccentHex)
                     }
                 },
                 enabled = titleInput.isNotBlank(),
@@ -451,7 +359,7 @@ fun CreateItemBottomSheet(
                     .testTag("create_confirm_button")
             ) {
                 Text(
-                    text = if (isCreatingNote) "Create Note" else "Create Folder",
+                    text = if (isCreatingNote) "Create & Open Note" else "Create Folder",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                 )
             }
@@ -461,13 +369,14 @@ fun CreateItemBottomSheet(
 
 @Composable
 fun FolderOptionsBottomSheet(
-    folder: FolderNode,
-    onSave: (String, FolderTint) -> Unit,
+    folder: FolderUiModel,
+    onSave: (newName: String, newAccentHex: String) -> Unit,
+    onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
     var folderName by remember(folder.id) { mutableStateOf(folder.name) }
-    var folderTint by remember(folder.id) { mutableStateOf(folder.tint) }
+    var folderHex by remember(folder.id) { mutableStateOf(folder.accentColorHex) }
 
     VellumBottomSheetShell(onDismiss = onDismiss) {
         Column(
@@ -488,7 +397,7 @@ fun FolderOptionsBottomSheet(
                         color = palette.primaryInk
                     )
                     Text(
-                        text = "Rename or adjust the frosted pocket glass color",
+                        text = "Rename, re-tint, or remove this folder",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.secondaryInk
                     )
@@ -531,15 +440,15 @@ fun FolderOptionsBottomSheet(
                 color = palette.secondaryInk
             )
             Spacer(modifier = Modifier.height(10.dp))
-            FolderTintPickerRow(
-                selectedTint = folderTint,
-                onSelectTint = { folderTint = it }
+            FolderAccentHexPickerRow(
+                selectedHex = folderHex,
+                onSelectHex = { folderHex = it }
             )
 
             Spacer(modifier = Modifier.height(22.dp))
 
             Button(
-                onClick = { onSave(folderName, folderTint) },
+                onClick = { onSave(folderName, folderHex) },
                 enabled = folderName.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.sageAccent,
@@ -556,29 +465,203 @@ fun FolderOptionsBottomSheet(
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                 )
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = onDeleteFolder,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("folder_delete_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                    tint = AccentTerracottaPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Delete Folder & Contents",
+                    color = AccentTerracottaPrimary
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun FolderTintPickerRow(
-    selectedTint: FolderTint,
-    onSelectTint: (FolderTint) -> Unit
+fun DocumentActionsBottomSheet(
+    document: DocumentUiModel,
+    allFolders: List<FolderUiModel>,
+    onOpenInCanvas: () -> Unit,
+    onMoveToFolder: (targetFolderId: String?) -> Unit,
+    onDeleteDocument: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = VellumTheme.palette
+    VellumBottomSheetShell(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = document.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
+                        color = palette.primaryInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${document.pageCount} pg · Modified ${document.lastModifiedFormatted}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.secondaryInk
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.cd_close_sheet),
+                        tint = palette.secondaryInk
+                    )
+                }
+            }
+
+            Button(
+                onClick = onOpenInCanvas,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.sageAccent),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.EditNote,
+                    contentDescription = null,
+                    tint = Color(0xFFF2F0EB),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Open in Note Canvas", color = Color(0xFFF2F0EB))
+            }
+
+            Text(
+                text = "Move to Folder",
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.secondaryInk,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            // Root option
+            MoveTargetRow(
+                label = "All Library (Root)",
+                isCurrent = document.folderId == null,
+                icon = Icons.Outlined.FolderSpecial,
+                onClick = { onMoveToFolder(null) }
+            )
+
+            allFolders.forEach { folder ->
+                MoveTargetRow(
+                    label = folder.name,
+                    isCurrent = document.folderId == folder.id,
+                    icon = Icons.Outlined.Folder,
+                    onClick = { onMoveToFolder(folder.id) }
+                )
+            }
+
+            OutlinedButton(
+                onClick = onDeleteDocument,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                    tint = AccentTerracottaPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Delete Note", color = AccentTerracottaPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveTargetRow(
+    label: String,
+    isCurrent: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    val palette = VellumTheme.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isCurrent) palette.sageChipBg else palette.cardSurface)
+            .border(
+                width = 1.dp,
+                color = if (isCurrent) palette.sageBorder else palette.cardBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isCurrent) palette.sageActive else palette.secondaryInk,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.primaryInk,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Icon(
+            imageVector = if (isCurrent) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.DriveFileMove,
+            contentDescription = null,
+            tint = if (isCurrent) palette.sageActive else palette.mutedInk,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun FolderAccentHexPickerRow(
+    selectedHex: String,
+    onSelectHex: (String) -> Unit
 ) {
     val palette = VellumTheme.palette
     val options = listOf(
-        Triple(FolderTint.SAGE, "Sage", AccentSagePrimary),
-        Triple(FolderTint.SLATE_BLUE, "Slate", AccentSlateBluePrimary),
-        Triple(FolderTint.AMBER, "Ochre", AccentOchrePrimary),
-        Triple(FolderTint.TERRACOTTA, "Clay", AccentTerracottaPrimary)
+        Triple(AccentPreset.SAGE.hex, "Sage", AccentSagePrimary),
+        Triple(AccentPreset.SLATE_BLUE.hex, "Slate", AccentSlateBluePrimary),
+        Triple(AccentPreset.WARM_OCHRE.hex, "Ochre", AccentOchrePrimary),
+        Triple(AccentPreset.TERRACOTTA.hex, "Clay", AccentTerracottaPrimary)
     )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        options.forEach { (tint, label, color) ->
-            val selected = selectedTint == tint
+        options.forEach { (hex, label, color) ->
+            val selected = selectedHex.equals(hex, ignoreCase = true)
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -590,9 +673,9 @@ private fun FolderTintPickerRow(
                         color = if (selected) color else palette.cardBorder,
                         shape = RoundedCornerShape(12.dp)
                     )
-                    .clickable { onSelectTint(tint) }
+                    .clickable { onSelectHex(hex) }
                     .padding(horizontal = 8.dp)
-                    .testTag("folder_tint_${tint.name.lowercase()}"),
+                    .testTag("folder_tint_${label.lowercase()}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {

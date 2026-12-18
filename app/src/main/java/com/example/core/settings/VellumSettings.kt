@@ -1,0 +1,189 @@
+package com.example.core.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.database.PageTemplate
+import com.example.feature.library.model.LibraryViewMode
+import com.example.feature.library.model.SortOrder
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.vellumSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "vellum_settings"
+)
+
+enum class AccentPreset(val label: String, val hex: String) {
+    SAGE("Sage", "#5B7E6C"),
+    SLATE_BLUE("Slate Blue", "#4C6478"),
+    WARM_OCHRE("Warm Ochre", "#A68449"),
+    TERRACOTTA("Terracotta", "#B06756");
+
+    companion object {
+        fun fromHex(hex: String?): AccentPreset {
+            return entries.firstOrNull { it.hex.equals(hex, ignoreCase = true) } ?: SAGE
+        }
+    }
+}
+
+enum class PressureCurve(val label: String) {
+    SOFT("Soft"),
+    BALANCED("Balanced"),
+    FIRM("Firm")
+}
+
+enum class AutoSyncCadence(val label: String) {
+    REALTIME("Real-time"),
+    WIFI_ONLY("Wi-Fi Only"),
+    MANUAL("Manual")
+}
+
+enum class SettingsCategory(val label: String) {
+    APPEARANCE("Appearance"),
+    CANVAS_STYLUS("Canvas & Stylus"),
+    LIBRARY_FOLDERS("Library & Folders"),
+    SYNC_BACKUP("Sync & Backup"),
+    STORAGE_ABOUT("Storage & About")
+}
+
+data class VellumSettingsState(
+    val isAmoledDark: Boolean = true,
+    val accentPreset: AccentPreset = AccentPreset.SAGE,
+    val frostedBlurEnabled: Boolean = true,
+    val frostedGlassIntensity: Float = 0.72f,
+    val palmRejection: Boolean = true,
+    val pressureCurve: PressureCurve = PressureCurve.BALANCED,
+    val defaultTemplate: PageTemplate = PageTemplate.RULED,
+    val autoCollapseToolbar: Boolean = false,
+    val defaultViewMode: LibraryViewMode = LibraryViewMode.GRID,
+    val defaultSortOrder: SortOrder = SortOrder.MODIFIED,
+    val liveFolderPreviews: Boolean = true,
+    val cloudProviderStatus: String = "Vellum Cloud · Connected",
+    val autoSyncCadence: AutoSyncCadence = AutoSyncCadence.WIFI_ONLY,
+    val lastBackupLabel: String = "Not backed up yet"
+)
+
+data class StorageBreakdown(
+    val vlmPackagesBytes: Long = 0L,
+    val workspacesBytes: Long = 0L,
+    val thumbnailCacheBytes: Long = 0L
+) {
+    val totalBytes: Long get() = vlmPackagesBytes + workspacesBytes + thumbnailCacheBytes
+}
+
+class SettingsRepository(private val appContext: Context) {
+
+    private object Keys {
+        val IS_AMOLED_DARK = booleanPreferencesKey("is_amoled_dark")
+        val ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
+        val FROSTED_BLUR_ENABLED = booleanPreferencesKey("frosted_blur_enabled")
+        val FROSTED_GLASS_INTENSITY = floatPreferencesKey("frosted_glass_intensity")
+        val PALM_REJECTION = booleanPreferencesKey("palm_rejection")
+        val PRESSURE_CURVE = stringPreferencesKey("pressure_curve")
+        val DEFAULT_TEMPLATE = stringPreferencesKey("default_template")
+        val AUTO_COLLAPSE_TOOLBAR = booleanPreferencesKey("auto_collapse_toolbar")
+        val DEFAULT_VIEW_MODE = stringPreferencesKey("default_view_mode")
+        val DEFAULT_SORT_ORDER = stringPreferencesKey("default_sort_order")
+        val LIVE_FOLDER_PREVIEWS = booleanPreferencesKey("live_folder_previews")
+        val CLOUD_PROVIDER_STATUS = stringPreferencesKey("cloud_provider_status")
+        val AUTO_SYNC_CADENCE = stringPreferencesKey("auto_sync_cadence")
+        val LAST_BACKUP_LABEL = stringPreferencesKey("last_backup_label")
+    }
+
+    val settingsFlow: Flow<VellumSettingsState> = appContext.vellumSettingsDataStore.data.map { prefs ->
+        VellumSettingsState(
+            isAmoledDark = prefs[Keys.IS_AMOLED_DARK] ?: true,
+            accentPreset = AccentPreset.fromHex(prefs[Keys.ACCENT_COLOR_HEX]),
+            frostedBlurEnabled = prefs[Keys.FROSTED_BLUR_ENABLED] ?: true,
+            frostedGlassIntensity = (prefs[Keys.FROSTED_GLASS_INTENSITY] ?: 0.72f).coerceIn(0.25f, 1f),
+            palmRejection = prefs[Keys.PALM_REJECTION] ?: true,
+            pressureCurve = prefs[Keys.PRESSURE_CURVE]?.let { name ->
+                PressureCurve.entries.firstOrNull { it.name == name }
+            } ?: PressureCurve.BALANCED,
+            defaultTemplate = prefs[Keys.DEFAULT_TEMPLATE]?.let { name ->
+                PageTemplate.entries.firstOrNull { it.name == name }
+            } ?: PageTemplate.RULED,
+            autoCollapseToolbar = prefs[Keys.AUTO_COLLAPSE_TOOLBAR] ?: false,
+            defaultViewMode = prefs[Keys.DEFAULT_VIEW_MODE]?.let { name ->
+                LibraryViewMode.entries.firstOrNull { it.name == name }
+            } ?: LibraryViewMode.GRID,
+            defaultSortOrder = prefs[Keys.DEFAULT_SORT_ORDER]?.let { name ->
+                SortOrder.entries.firstOrNull { it.name == name }
+            } ?: SortOrder.MODIFIED,
+            liveFolderPreviews = prefs[Keys.LIVE_FOLDER_PREVIEWS] ?: true,
+            cloudProviderStatus = prefs[Keys.CLOUD_PROVIDER_STATUS] ?: "Vellum Cloud · Connected",
+            autoSyncCadence = prefs[Keys.AUTO_SYNC_CADENCE]?.let { name ->
+                AutoSyncCadence.entries.firstOrNull { it.name == name }
+            } ?: AutoSyncCadence.WIFI_ONLY,
+            lastBackupLabel = prefs[Keys.LAST_BACKUP_LABEL] ?: "Not backed up yet"
+        )
+    }
+
+    suspend fun setAmoledDark(enabled: Boolean) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.IS_AMOLED_DARK] = enabled }
+    }
+
+    suspend fun setAccentPreset(preset: AccentPreset) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.ACCENT_COLOR_HEX] = preset.hex }
+    }
+
+    suspend fun setFrostedBlurEnabled(enabled: Boolean) {
+        appContext.vellumSettingsDataStore.edit {
+            it[Keys.FROSTED_BLUR_ENABLED] = enabled
+            if (!enabled) {
+                it[Keys.FROSTED_GLASS_INTENSITY] = 0.25f
+            } else if ((it[Keys.FROSTED_GLASS_INTENSITY] ?: 0.72f) < 0.45f) {
+                it[Keys.FROSTED_GLASS_INTENSITY] = 0.72f
+            }
+        }
+    }
+
+    suspend fun setFrostedGlassIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(0.25f, 1f)
+        appContext.vellumSettingsDataStore.edit {
+            it[Keys.FROSTED_GLASS_INTENSITY] = clamped
+            it[Keys.FROSTED_BLUR_ENABLED] = clamped > 0.30f
+        }
+    }
+
+    suspend fun setPalmRejection(enabled: Boolean) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.PALM_REJECTION] = enabled }
+    }
+
+    suspend fun setPressureCurve(curve: PressureCurve) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.PRESSURE_CURVE] = curve.name }
+    }
+
+    suspend fun setDefaultTemplate(template: PageTemplate) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.DEFAULT_TEMPLATE] = template.name }
+    }
+
+    suspend fun setAutoCollapseToolbar(enabled: Boolean) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.AUTO_COLLAPSE_TOOLBAR] = enabled }
+    }
+
+    suspend fun setDefaultViewMode(mode: LibraryViewMode) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.DEFAULT_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setDefaultSortOrder(order: SortOrder) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.DEFAULT_SORT_ORDER] = order.name }
+    }
+
+    suspend fun setLiveFolderPreviews(enabled: Boolean) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.LIVE_FOLDER_PREVIEWS] = enabled }
+    }
+
+    suspend fun setAutoSyncCadence(cadence: AutoSyncCadence) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.AUTO_SYNC_CADENCE] = cadence.name }
+    }
+
+    suspend fun setLastBackupLabel(label: String) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.LAST_BACKUP_LABEL] = label }
+    }
+}

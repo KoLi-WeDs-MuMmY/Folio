@@ -1,10 +1,12 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -38,11 +41,15 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,21 +58,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.FolderNode
-import com.example.model.FolderTint
+import androidx.core.graphics.toColorInt
+import com.example.feature.library.model.FolderUiModel
 import com.example.ui.theme.VellumSansFamily
 import com.example.ui.theme.VellumTheme
+import java.io.File
 
 /**
- * Proportional Horizontal Frosted Glass Folder Card (~1.42:1 ratio, e.g. 200x140.dp or 188x132.dp).
+ * Proportional Horizontal Frosted Glass Folder Card (1.42:1 ratio, e.g., 200x140.dp or 188x132.dp).
  * Back tab occupies 18% of height, front frosted flap occupies 74% with 20.dp rounded corners.
- * Empty folders (0 files or empty previewDocuments) strictly render ZERO peeking paper sheets.
+ * Empty folders (fileCount == 0 or empty previewThumbnails) strictly render ZERO peeking paper sheets.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FrostedFolderCard(
-    folder: FolderNode,
-    fileCount: Int,
+    folder: FolderUiModel,
     isHighlighted: Boolean,
     frostedIntensity: Float,
     showLivePreviews: Boolean,
@@ -91,48 +98,44 @@ fun FrostedFolderCard(
     val topGlassAlpha = (0.36f + frostedIntensity * 0.34f).coerceIn(0.34f, 0.85f)
     val bottomGlassAlpha = (0.64f + frostedIntensity * 0.30f).coerceIn(0.64f, 0.96f)
 
-    val tintTokens = remember(folder.tint, topGlassAlpha, bottomGlassAlpha, palette.isDark) {
-        when (folder.tint) {
-            FolderTint.SAGE -> FrostedTintTokens(
-                back = Color(0xFF2D3C34),
-                glassTop = Color(0xFF567364).copy(alpha = topGlassAlpha),
-                glassBottom = Color(0xFF23312A).copy(alpha = bottomGlassAlpha),
-                rim = Color(0xFF91B3A0)
-            )
-            FolderTint.SLATE_BLUE -> FrostedTintTokens(
-                back = Color(0xFF283443),
-                glassTop = Color(0xFF4D647D).copy(alpha = topGlassAlpha),
-                glassBottom = Color(0xFF202B38).copy(alpha = bottomGlassAlpha),
-                rim = Color(0xFF8EA8C4)
-            )
-            FolderTint.AMBER -> FrostedTintTokens(
-                back = Color(0xFF413325),
-                glassTop = Color(0xFF866949).copy(alpha = topGlassAlpha),
-                glassBottom = Color(0xFF3E2F20).copy(alpha = bottomGlassAlpha),
-                rim = Color(0xFFC8A985)
-            )
-            FolderTint.TERRACOTTA -> FrostedTintTokens(
-                back = Color(0xFF412B27),
-                glassTop = Color(0xFF83554B).copy(alpha = topGlassAlpha),
-                glassBottom = Color(0xFF3D2622).copy(alpha = bottomGlassAlpha),
-                rim = Color(0xFFC49288)
-            )
-        }
+    val baseAccent = remember(folder.accentColorHex) {
+        runCatching { Color(folder.accentColorHex.toColorInt()) }.getOrElse { Color(0xFF5B7E6C) }
     }
 
-    val countLabel = if (fileCount == 1) "1 File" else "$fileCount Files"
+    val tintTokens = remember(baseAccent, topGlassAlpha, bottomGlassAlpha) {
+        val backTabBg = lerp(Color(0xFF14161B), baseAccent, 0.28f)
+        val glassTop = lerp(Color(0xFF1E232B), baseAccent, 0.56f).copy(alpha = topGlassAlpha)
+        val glassBottom = lerp(Color(0xFF0E1115), baseAccent, 0.32f).copy(alpha = bottomGlassAlpha)
+        val rim = lerp(Color.White, baseAccent, 0.45f)
+        FrostedTintTokens(
+            back = backTabBg,
+            glassTop = glassTop,
+            glassBottom = glassBottom,
+            rim = rim,
+            ambientShadow = baseAccent.copy(alpha = 0.26f)
+        )
+    }
+
+    val countLabel = if (folder.fileCount == 1) "1 File" else "${folder.fileCount} Files"
     val backTabHeight = cardHeight * 0.18f
     val frontFlapHeight = cardHeight * 0.74f
     val backPocketHeight = cardHeight - 8.dp
     val peekingPageWidth = cardWidth * 0.56f
     val peekingPageHeight = cardHeight * 0.70f
 
-    val shouldRenderPeekingSheets = fileCount > 0 && folder.previewDocuments.isNotEmpty() && showLivePreviews
+    val shouldRenderPeekingSheets =
+        folder.fileCount > 0 && folder.previewThumbnails.isNotEmpty() && showLivePreviews
 
     Box(
         modifier = modifier
             .width(cardWidth)
             .height(cardHeight)
+            .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(20.dp),
+                ambientColor = tintTokens.ambientShadow,
+                spotColor = tintTokens.ambientShadow
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -181,10 +184,10 @@ fun FrostedFolderCard(
             )
         }
 
-        // 2. Peeking Document Snapshots — Strictly empty when 0 files!
+        // 2. Peeking Real Page-1 Thumbnails — Strictly empty when fileCount == 0!
         if (shouldRenderPeekingSheets) {
-            val docs = folder.previewDocuments
-            if (docs.size > 1 && fileCount > 1) {
+            val thumbs = folder.previewThumbnails
+            if (thumbs.size > 1 && folder.fileCount > 1) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -195,8 +198,8 @@ fun FrostedFolderCard(
                         .clip(RoundedCornerShape(10.dp))
                         .border(1.dp, Color.Black.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
                 ) {
-                    DocumentPageArtwork(
-                        style = docs[1],
+                    ThumbnailPreviewSheet(
+                        thumbnailPath = thumbs[1],
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -217,8 +220,8 @@ fun FrostedFolderCard(
                         .clip(primaryPeekShape)
                         .border(1.dp, Color.Black.copy(alpha = 0.14f), primaryPeekShape)
                 ) {
-                    DocumentPageArtwork(
-                        style = docs.first(),
+                    ThumbnailPreviewSheet(
+                        thumbnailPath = thumbs.first(),
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -231,8 +234,8 @@ fun FrostedFolderCard(
                         .clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
                         .blur(radius = (frostedIntensity * 10f).dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                 ) {
-                    DocumentPageArtwork(
-                        style = docs.first(),
+                    ThumbnailPreviewSheet(
+                        thumbnailPath = thumbs.first(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(peekingPageHeight)
@@ -276,14 +279,14 @@ fun FrostedFolderCard(
                 drawLine(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.06f),
-                            Color.White.copy(alpha = 0.58f),
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.64f),
                             Color.White.copy(alpha = 0.14f)
                         )
                     ),
                     start = Offset(r, 1.dp.toPx()),
                     end = Offset(w - r, 1.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx()
+                    strokeWidth = 1.3.dp.toPx()
                 )
             }
 
@@ -319,11 +322,47 @@ fun FrostedFolderCard(
     }
 }
 
+@Composable
+fun ThumbnailPreviewSheet(
+    thumbnailPath: String?,
+    modifier: Modifier = Modifier,
+    fallbackHeading: String = ""
+) {
+    val bitmap: ImageBitmap? = remember(thumbnailPath) {
+        if (thumbnailPath.isNullOrBlank()) {
+            null
+        } else {
+            val file = File(thumbnailPath)
+            if (file.exists() && file.isFile) {
+                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+            } else {
+                null
+            }
+        }
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        DocumentPageArtwork(
+            style = PreviewCoverStyle.HANDWRITTEN_SKETCH,
+            headingText = fallbackHeading,
+            modifier = modifier
+        )
+    }
+}
+
 private data class FrostedTintTokens(
     val back: Color,
     val glassTop: Color,
     val glassBottom: Color,
-    val rim: Color
+    val rim: Color,
+    val ambientShadow: Color
 )
 
 private class FrostedFlapShape(private val cornerRadius: Dp) : Shape {

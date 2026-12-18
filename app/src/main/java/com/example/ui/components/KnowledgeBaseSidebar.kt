@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -68,32 +69,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
 import com.example.R
-import com.example.model.FolderNode
-import com.example.model.SidebarFilterMode
-import com.example.model.WorkspaceTag
+import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.SidebarFilterMode
+import com.example.feature.library.model.TagUiModel
 import com.example.ui.theme.EditorialSerifFamily
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 
 @Composable
 fun KnowledgeBaseSidebar(
-    folders: List<FolderNode>,
-    folderCounts: Map<String, Int>,
-    tags: List<WorkspaceTag>,
-    activeFolderId: String,
+    folderTree: List<FolderUiModel>,
+    allDocumentsCount: Int,
+    tags: List<TagUiModel>,
+    currentFolderId: String?,
     expandedFolderIds: Set<String>,
     filterMode: SidebarFilterMode,
     searchQuery: String,
     selectedTag: String?,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
-    onSelectFolder: (String) -> Unit,
+    onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onSelectTag: (String) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onFolderLongClick: (FolderNode) -> Unit = {},
+    onFolderLongClick: (FolderUiModel) -> Unit = {},
     showBottomBrandFooter: Boolean = false
 ) {
     val palette = VellumTheme.palette
@@ -103,7 +105,6 @@ fun KnowledgeBaseSidebar(
             .fillMaxHeight()
             .padding(vertical = 4.dp)
     ) {
-        // Clean sidebar header ("Library" + "+") without full-bleed edge-to-edge dividers
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -135,7 +136,6 @@ fun KnowledgeBaseSidebar(
             }
         }
 
-        // Recessed pill search bar (replaces full-bleed dividers)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -212,9 +212,9 @@ fun KnowledgeBaseSidebar(
             when (mode) {
                 SidebarFilterMode.FOLDERS -> {
                     FolderTreeList(
-                        folders = folders,
-                        folderCounts = folderCounts,
-                        activeFolderId = activeFolderId,
+                        folderTree = folderTree,
+                        allDocumentsCount = allDocumentsCount,
+                        currentFolderId = currentFolderId,
                         expandedFolderIds = expandedFolderIds,
                         onSelectFolder = onSelectFolder,
                         onToggleExpand = onToggleExpand,
@@ -265,11 +265,11 @@ private fun SegmentedFoldersTagsControl(
     val palette = VellumTheme.palette
     BoxWithConstraints(
         modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(palette.recessedWell)
-            .border(1.dp, palette.cardBorder, RoundedCornerShape(10.dp))
-            .padding(3.dp)
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+            .padding(4.dp)
     ) {
         val segmentWidth = maxWidth / 2
         val indicatorOffset by animateDpAsState(
@@ -338,30 +338,73 @@ private fun SegmentedFoldersTagsControl(
 
 @Composable
 private fun FolderTreeList(
-    folders: List<FolderNode>,
-    folderCounts: Map<String, Int>,
-    activeFolderId: String,
+    folderTree: List<FolderUiModel>,
+    allDocumentsCount: Int,
+    currentFolderId: String?,
     expandedFolderIds: Set<String>,
-    onSelectFolder: (String) -> Unit,
+    onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderNode) -> Unit
+    onFolderLongClick: (FolderUiModel) -> Unit
 ) {
-    val rootFolders = folders.filter { it.parentId == null }
+    val palette = VellumTheme.palette
+    val isRootSelected = currentFolderId == null
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 2.dp)
     ) {
-        rootFolders.forEach { folder ->
+        // Root Library row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isRootSelected) palette.selectedRowSurface else Color.Transparent)
+                .clickable { onSelectFolder(null) }
+                .padding(horizontal = 10.dp)
+                .testTag("tree_folder_root"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.FolderSpecial,
+                contentDescription = null,
+                tint = if (isRootSelected) palette.sageActive else palette.secondaryInk,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(9.dp))
+            Text(
+                text = "All Library",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = if (isRootSelected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (isRootSelected) palette.primaryInk else palette.secondaryInk,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = CircleShape,
+                color = if (isRootSelected) palette.sageChipBg else palette.cardSurface,
+                modifier = if (!isRootSelected) Modifier.border(1.dp, palette.cardBorder, CircleShape) else Modifier
+            ) {
+                Text(
+                    text = allDocumentsCount.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                    color = if (isRootSelected) palette.sageActive else palette.secondaryInk,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        folderTree.forEach { folder ->
             FolderTreeBranch(
                 folder = folder,
-                allFolders = folders,
-                folderCounts = folderCounts,
                 depth = 0,
-                activeFolderId = activeFolderId,
+                currentFolderId = currentFolderId,
                 expandedFolderIds = expandedFolderIds,
-                onSelectFolder = onSelectFolder,
+                onSelectFolder = { id -> onSelectFolder(id) },
                 onToggleExpand = onToggleExpand,
                 onFolderLongClick = onFolderLongClick
             )
@@ -373,22 +416,19 @@ private fun FolderTreeList(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderTreeBranch(
-    folder: FolderNode,
-    allFolders: List<FolderNode>,
-    folderCounts: Map<String, Int>,
+    folder: FolderUiModel,
     depth: Int,
-    activeFolderId: String,
+    currentFolderId: String?,
     expandedFolderIds: Set<String>,
     onSelectFolder: (String) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderNode) -> Unit
+    onFolderLongClick: (FolderUiModel) -> Unit
 ) {
     val palette = VellumTheme.palette
-    val children = allFolders.filter { it.parentId == folder.id }
-    val hasChildren = children.isNotEmpty()
+    val hasChildren = folder.children.isNotEmpty()
     val isExpanded = folder.id in expandedFolderIds
-    val isSelected = folder.id == activeFolderId
-    val syncedCount = folderCounts[folder.id] ?: 0
+    val isSelected = folder.id == currentFolderId
+    val folderAccent = runCatching { Color(folder.accentColorHex.toColorInt()) }.getOrElse { palette.sageActive }
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
@@ -479,7 +519,7 @@ private fun FolderTreeBranch(
         Icon(
             imageVector = if (isSelected) Icons.Rounded.Folder else Icons.Outlined.Folder,
             contentDescription = null,
-            tint = if (isSelected) palette.sageActive else palette.secondaryInk,
+            tint = if (isSelected) folderAccent else palette.secondaryInk,
             modifier = Modifier.size(18.dp)
         )
 
@@ -508,7 +548,7 @@ private fun FolderTreeBranch(
             }
         ) {
             Text(
-                text = syncedCount.toString(),
+                text = folder.fileCount.toString(),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = VellumMonoFamily,
                     fontWeight = FontWeight.Medium
@@ -525,13 +565,11 @@ private fun FolderTreeBranch(
         exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            children.forEach { child ->
+            folder.children.forEach { child ->
                 FolderTreeBranch(
                     folder = child,
-                    allFolders = allFolders,
-                    folderCounts = folderCounts,
                     depth = depth + 1,
-                    activeFolderId = activeFolderId,
+                    currentFolderId = currentFolderId,
                     expandedFolderIds = expandedFolderIds,
                     onSelectFolder = onSelectFolder,
                     onToggleExpand = onToggleExpand,
@@ -544,7 +582,7 @@ private fun FolderTreeBranch(
 
 @Composable
 private fun TagFilterList(
-    tags: List<WorkspaceTag>,
+    tags: List<TagUiModel>,
     selectedTag: String?,
     onSelectTag: (String) -> Unit
 ) {
@@ -556,46 +594,55 @@ private fun TagFilterList(
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        tags.forEach { tag ->
-            val isSelected = selectedTag == tag.name
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSelected) palette.sageChipBg else Color.Transparent)
-                    .clickable { onSelectTag(tag.name) }
-                    .padding(horizontal = 12.dp)
-                    .testTag("tag_row_${tag.name}"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tag,
-                    contentDescription = null,
-                    tint = if (isSelected) palette.sageActive else palette.secondaryInk,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "#${tag.name}",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = VellumMonoFamily,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    color = if (isSelected) palette.primaryInk else palette.secondaryInk,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = if (isSelected) palette.cardSurface else palette.recessedWell,
-                    modifier = Modifier.border(1.dp, palette.cardBorder, CircleShape)
+        if (tags.isEmpty()) {
+            Text(
+                text = "No tags indexed yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedInk,
+                modifier = Modifier.padding(12.dp)
+            )
+        } else {
+            tags.forEach { tag ->
+                val isSelected = selectedTag == tag.name
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) palette.sageChipBg else Color.Transparent)
+                        .clickable { onSelectTag(tag.name) }
+                        .padding(horizontal = 12.dp)
+                        .testTag("tag_row_${tag.name}"),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = tag.count.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.secondaryInk,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    Icon(
+                        imageVector = Icons.Outlined.Tag,
+                        contentDescription = null,
+                        tint = if (isSelected) palette.sageActive else palette.secondaryInk,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "#${tag.name}",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = VellumMonoFamily,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = if (isSelected) palette.primaryInk else palette.secondaryInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSelected) palette.cardSurface else palette.recessedWell,
+                        modifier = Modifier.border(1.dp, palette.cardBorder, CircleShape)
+                    ) {
+                        Text(
+                            text = tag.count.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.secondaryInk,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }

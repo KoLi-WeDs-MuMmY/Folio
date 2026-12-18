@@ -29,7 +29,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.ViewSidebar
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
@@ -50,12 +50,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.model.FolderNode
-import com.example.model.NoteFileItem
-import com.example.model.SidebarFilterMode
-import com.example.model.WorkspaceRailTab
-import com.example.model.WorkspaceTag
-import com.example.model.WorkspaceUiState
+import com.example.core.settings.VellumSettingsState
+import com.example.feature.library.model.DocumentUiModel
+import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryUiState
+import com.example.feature.library.model.SidebarFilterMode
+import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
@@ -71,29 +71,31 @@ import com.example.ui.theme.VellumTheme
  */
 @Composable
 fun Landscape16x9Screen(
-    uiState: WorkspaceUiState,
-    tags: List<WorkspaceTag>,
-    activeFolder: FolderNode?,
-    childFolders: List<FolderNode>,
-    visibleFiles: List<NoteFileItem>,
+    uiState: LibraryUiState,
+    settings: VellumSettingsState,
+    selectedRailTab: WorkspaceRailTab,
+    filterMode: SidebarFilterMode,
+    isSidebarVisible: Boolean,
     onSelectRailTab: (WorkspaceRailTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
-    onSelectFolder: (String) -> Unit,
+    onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderNode) -> Unit,
+    onFolderLongClick: (FolderUiModel) -> Unit,
     onSelectTag: (String) -> Unit,
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
     onToggleSidebar: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCycleSortOrder: () -> Unit,
     onToggleFilesViewMode: () -> Unit,
-    onFileClick: (NoteFileItem) -> Unit
+    onDocumentClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel) -> Unit
 ) {
     val palette = VellumTheme.palette
     val sidebarWidth = 272.dp
     val animatedSidebarSlotWidth by animateDpAsState(
-        targetValue = if (uiState.isSidebarVisible) sidebarWidth + 12.dp else 0.dp,
+        targetValue = if (isSidebarVisible) sidebarWidth + 12.dp else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -110,7 +112,7 @@ fun Landscape16x9Screen(
             .testTag("landscape_16x9_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Detached Top Bar Island (R=24.dp): ONLY Fixed Toggle + Active Folder Breadcrumb on left
+        // Detached Top Bar Island (R=24.dp): Fixed Toggle + Active Folder Breadcrumb on left (NO logo)
         FloatingIslandSurface(
             cornerRadius = 24.dp,
             modifier = Modifier
@@ -128,9 +130,9 @@ fun Landscape16x9Screen(
                     modifier = Modifier.testTag("fixed_sidebar_toggle_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ViewSidebar,
+                        imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
                         contentDescription = stringResource(R.string.cd_toggle_sidebar),
-                        tint = if (uiState.isSidebarVisible) palette.sageActive else palette.secondaryInk,
+                        tint = if (isSidebarVisible) palette.sageActive else palette.secondaryInk,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -138,9 +140,10 @@ fun Landscape16x9Screen(
                 Spacer(modifier = Modifier.width(2.dp))
 
                 FolderBreadcrumbDropdown(
-                    activeFolder = activeFolder,
-                    allFolders = uiState.folders,
-                    folderCounts = uiState.folderCounts,
+                    currentFolderName = uiState.currentFolderName,
+                    currentFolderId = uiState.currentFolderId,
+                    allFolders = uiState.allFoldersFlat,
+                    allDocumentsCount = uiState.allDocumentsCount,
                     onSelectFolder = onSelectFolder
                 )
 
@@ -150,7 +153,8 @@ fun Landscape16x9Screen(
                     shape = RoundedCornerShape(12.dp),
                     color = palette.sageAccent,
                     modifier = Modifier
-                        .height(38.dp)
+                        .height(48.dp)
+                        .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onAddClick)
                         .testTag("topbar_new_note_button")
@@ -174,7 +178,7 @@ fun Landscape16x9Screen(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 IconButton(
                     onClick = onOpenSettings,
@@ -192,7 +196,7 @@ fun Landscape16x9Screen(
 
         // Detached 3-Pane Floating Islands Row (12.dp #000000 gaps)
         Row(modifier = Modifier.fillMaxSize()) {
-            // Island 1: Left Navigation Rail (R=26.dp) with VellumFolioLogo anchored at the bottom
+            // Island 1: Left Navigation Rail (R=26.dp) with VellumFolioLogo anchored at bottom-left
             FloatingIslandSurface(
                 cornerRadius = 26.dp,
                 modifier = Modifier
@@ -207,28 +211,28 @@ fun Landscape16x9Screen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     RailIconButton(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.HOME,
-                        icon = if (uiState.selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
+                        selected = selectedRailTab == WorkspaceRailTab.HOME,
+                        icon = if (selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
                         contentDescription = stringResource(R.string.cd_rail_home),
                         onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
                         testTag = "rail_tab_home"
                     )
                     RailIconButton(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
-                        icon = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
+                        selected = selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
+                        icon = if (selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
                         contentDescription = stringResource(R.string.cd_rail_library),
                         onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
                         testTag = "rail_tab_kb"
                     )
                     RailIconButton(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.SYNC,
+                        selected = selectedRailTab == WorkspaceRailTab.SYNC,
                         icon = Icons.Outlined.SwapHoriz,
                         contentDescription = stringResource(R.string.cd_rail_sync),
                         onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
                         testTag = "rail_tab_sync"
                     )
                     RailIconButton(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.INSIGHTS,
+                        selected = selectedRailTab == WorkspaceRailTab.INSIGHTS,
                         icon = Icons.Outlined.BarChart,
                         contentDescription = stringResource(R.string.cd_rail_insights),
                         onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
@@ -237,7 +241,6 @@ fun Landscape16x9Screen(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Relocated Vellum V-Folio Logo anchored at bottom of left navigation rail
                     Box(
                         modifier = Modifier.padding(bottom = 4.dp),
                         contentAlignment = Alignment.Center
@@ -268,12 +271,12 @@ fun Landscape16x9Screen(
                             .fillMaxHeight()
                     ) {
                         KnowledgeBaseSidebar(
-                            folders = uiState.folders,
-                            folderCounts = uiState.folderCounts,
-                            tags = tags,
-                            activeFolderId = uiState.activeFolderId,
+                            folderTree = uiState.folderTree,
+                            allDocumentsCount = uiState.allDocumentsCount,
+                            tags = uiState.tags,
+                            currentFolderId = uiState.currentFolderId,
                             expandedFolderIds = uiState.expandedFolderIds,
-                            filterMode = uiState.filterMode,
+                            filterMode = filterMode,
                             searchQuery = uiState.searchQuery,
                             selectedTag = uiState.selectedTag,
                             onSearchQueryChange = onSearchQueryChange,
@@ -296,25 +299,19 @@ fun Landscape16x9Screen(
                     .fillMaxHeight()
             ) {
                 WorkspaceMainCanvas(
-                    selectedRailTab = uiState.selectedRailTab,
-                    activeFolder = activeFolder,
-                    allFolders = uiState.folders,
-                    allFiles = uiState.files,
-                    folderCounts = uiState.folderCounts,
-                    childFolders = childFolders,
-                    visibleFiles = visibleFiles,
-                    selectedTag = uiState.selectedTag,
-                    filesViewMode = uiState.filesViewMode,
-                    frostedIntensity = uiState.settings.frostedGlassIntensity,
-                    showLiveFolderPreviews = uiState.settings.liveFolderPreviews,
+                    selectedRailTab = selectedRailTab,
+                    uiState = uiState,
+                    settings = settings,
                     compactMode = false,
                     folderCardWidth = 200.dp,
                     folderCardHeight = 140.dp,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
+                    onCycleSortOrder = onCycleSortOrder,
                     onToggleFilesViewMode = onToggleFilesViewMode,
-                    onFileClick = onFileClick,
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick,
                     onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }
                 )
             }

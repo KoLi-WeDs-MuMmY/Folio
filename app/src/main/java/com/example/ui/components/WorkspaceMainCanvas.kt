@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Edit
@@ -61,10 +62,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.FilesViewMode
-import com.example.model.FolderNode
-import com.example.model.NoteFileItem
-import com.example.model.WorkspaceRailTab
+import com.example.core.settings.VellumSettingsState
+import com.example.feature.library.model.DocumentUiModel
+import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryUiState
+import com.example.feature.library.model.LibraryViewMode
+import com.example.feature.library.model.SortOrder
+import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.theme.EditorialSerifFamily
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
@@ -74,10 +78,11 @@ import com.example.ui.theme.VellumTheme
  */
 @Composable
 fun FolderBreadcrumbDropdown(
-    activeFolder: FolderNode?,
-    allFolders: List<FolderNode>,
-    folderCounts: Map<String, Int>,
-    onSelectFolder: (String) -> Unit,
+    currentFolderName: String,
+    currentFolderId: String?,
+    allFolders: List<FolderUiModel>,
+    allDocumentsCount: Int,
+    onSelectFolder: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
@@ -94,7 +99,7 @@ fun FolderBreadcrumbDropdown(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedBreadcrumbTitle(
-                title = activeFolder?.name ?: stringResource(R.string.label_library),
+                title = currentFolderName,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = 16.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -115,8 +120,32 @@ fun FolderBreadcrumbDropdown(
             onDismissRequest = { isDropdownExpanded = false },
             containerColor = palette.cardSurface
         ) {
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "All Library",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (currentFolderId == null) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = palette.primaryInk
+                        )
+                        Text(
+                            text = allDocumentsCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                            color = palette.secondaryInk
+                        )
+                    }
+                },
+                onClick = {
+                    isDropdownExpanded = false
+                    onSelectFolder(null)
+                }
+            )
             allFolders.forEach { folder ->
-                val count = folderCounts[folder.id] ?: 0
                 DropdownMenuItem(
                     text = {
                         Row(
@@ -126,14 +155,14 @@ fun FolderBreadcrumbDropdown(
                             Text(
                                 text = folder.name,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (folder.id == activeFolder?.id) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (folder.id == currentFolderId) FontWeight.SemiBold else FontWeight.Normal
                                 ),
                                 color = palette.primaryInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = count.toString(),
+                                text = folder.fileCount.toString(),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
                                 color = palette.secondaryInk
                             )
@@ -152,28 +181,26 @@ fun FolderBreadcrumbDropdown(
 @Composable
 fun WorkspaceMainCanvas(
     selectedRailTab: WorkspaceRailTab,
-    activeFolder: FolderNode?,
-    allFolders: List<FolderNode>,
-    allFiles: List<NoteFileItem>,
-    folderCounts: Map<String, Int>,
-    childFolders: List<FolderNode>,
-    visibleFiles: List<NoteFileItem>,
-    selectedTag: String?,
-    filesViewMode: FilesViewMode,
-    frostedIntensity: Float,
-    showLiveFolderPreviews: Boolean,
+    uiState: LibraryUiState,
+    settings: VellumSettingsState,
     compactMode: Boolean,
     folderCardWidth: Dp,
     folderCardHeight: Dp,
-    onSelectFolder: (String) -> Unit,
-    onFolderLongClick: (FolderNode) -> Unit,
+    onSelectFolder: (String?) -> Unit,
+    onFolderLongClick: (FolderUiModel) -> Unit,
     onClearTag: () -> Unit,
+    onCycleSortOrder: () -> Unit,
     onToggleFilesViewMode: () -> Unit,
-    onFileClick: (NoteFileItem) -> Unit,
+    onDocumentClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel) -> Unit,
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
     showBottomRightLogo: Boolean = false
 ) {
+    val activeFolder = remember(uiState.currentFolderId, uiState.allFoldersFlat) {
+        uiState.currentFolderId?.let { id -> uiState.allFoldersFlat.firstOrNull { it.id == id } }
+    }
+
     AnimatedContent(
         targetState = selectedRailTab,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -184,21 +211,18 @@ fun WorkspaceMainCanvas(
             WorkspaceRailTab.KNOWLEDGE_BASE -> {
                 LibraryMainContent(
                     activeFolder = activeFolder,
-                    folderCounts = folderCounts,
-                    childFolders = childFolders,
-                    visibleFiles = visibleFiles,
-                    selectedTag = selectedTag,
-                    filesViewMode = filesViewMode,
-                    frostedIntensity = frostedIntensity,
-                    showLiveFolderPreviews = showLiveFolderPreviews,
+                    uiState = uiState,
+                    settings = settings,
                     compactMode = compactMode,
                     folderCardWidth = folderCardWidth,
                     folderCardHeight = folderCardHeight,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
+                    onCycleSortOrder = onCycleSortOrder,
                     onToggleFilesViewMode = onToggleFilesViewMode,
-                    onFileClick = onFileClick,
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick,
                     showBottomRightLogo = showBottomRightLogo
                 )
             }
@@ -206,11 +230,12 @@ fun WorkspaceMainCanvas(
                 SecondaryRailOverview(
                     icon = Icons.Outlined.Home,
                     title = "Vellum Studio Home",
-                    subtitle = "Your recent archival folios, pinned PDF guides, and studio drafts appear here.",
-                    metricLabel = "${allFolders.size} Folders · ${allFiles.size} Notes & PDFs",
-                    recentFiles = allFiles.take(4),
+                    subtitle = "Your recent archival folios, .vlm ink notebooks, and 3D study models appear here.",
+                    metricLabel = "${uiState.allFoldersFlat.size} Folders · ${uiState.allDocumentsCount} Notes",
+                    recentDocuments = uiState.recentDocuments,
                     compactMode = compactMode,
-                    onFileClick = onFileClick,
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick,
                     onActionClick = onOpenLibrary,
                     actionLabel = "Browse Library",
                     showBottomRightLogo = showBottomRightLogo
@@ -219,27 +244,28 @@ fun WorkspaceMainCanvas(
             WorkspaceRailTab.SYNC -> {
                 SecondaryRailOverview(
                     icon = Icons.Outlined.Sync,
-                    title = "Connected Sources",
-                    subtitle = "Drive, Notion, Slack, and Word mirrors remain aligned with your Vellum folders.",
-                    metricLabel = "${allFiles.size} Synced Documents · Up to date",
-                    recentFiles = allFiles.take(4),
+                    title = settings.cloudProviderStatus,
+                    subtitle = "All .vlm archives sync cleanly across your devices (${settings.autoSyncCadence.label}).",
+                    metricLabel = "${uiState.allDocumentsCount} Packaged Notes · ${settings.lastBackupLabel}",
+                    recentDocuments = uiState.recentDocuments,
                     compactMode = compactMode,
-                    onFileClick = onFileClick,
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick,
                     onActionClick = onOpenLibrary,
                     actionLabel = "Return to Folders",
                     showBottomRightLogo = showBottomRightLogo
                 )
             }
             WorkspaceRailTab.INSIGHTS -> {
-                val totalPages = remember(allFiles) { allFiles.sumOf { it.pageCount } }
                 SecondaryRailOverview(
                     icon = Icons.Outlined.BarChart,
                     title = "Library Cadence",
-                    subtitle = "Overview of note volume, indexed PDF pages, and active folder collections.",
-                    metricLabel = "${allFiles.size} Files · $totalPages Total Pages",
-                    recentFiles = allFiles.take(4),
+                    subtitle = "Overview of packaged .vlm folios, indexed pages, and active study collections.",
+                    metricLabel = "${uiState.allDocumentsCount} Notes · ${uiState.totalPagesCount} Total Pages",
+                    recentDocuments = uiState.recentDocuments,
                     compactMode = compactMode,
-                    onFileClick = onFileClick,
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick,
                     onActionClick = onOpenLibrary,
                     actionLabel = "Inspect Library",
                     showBottomRightLogo = showBottomRightLogo
@@ -251,22 +277,19 @@ fun WorkspaceMainCanvas(
 
 @Composable
 private fun LibraryMainContent(
-    activeFolder: FolderNode?,
-    folderCounts: Map<String, Int>,
-    childFolders: List<FolderNode>,
-    visibleFiles: List<NoteFileItem>,
-    selectedTag: String?,
-    filesViewMode: FilesViewMode,
-    frostedIntensity: Float,
-    showLiveFolderPreviews: Boolean,
+    activeFolder: FolderUiModel?,
+    uiState: LibraryUiState,
+    settings: VellumSettingsState,
     compactMode: Boolean,
     folderCardWidth: Dp,
     folderCardHeight: Dp,
-    onSelectFolder: (String) -> Unit,
-    onFolderLongClick: (FolderNode) -> Unit,
+    onSelectFolder: (String?) -> Unit,
+    onFolderLongClick: (FolderUiModel) -> Unit,
     onClearTag: () -> Unit,
+    onCycleSortOrder: () -> Unit,
     onToggleFilesViewMode: () -> Unit,
-    onFileClick: (NoteFileItem) -> Unit,
+    onDocumentClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel) -> Unit,
     showBottomRightLogo: Boolean
 ) {
     val palette = VellumTheme.palette
@@ -284,7 +307,7 @@ private fun LibraryMainContent(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (selectedTag != null) {
+        if (uiState.selectedTag != null) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "active_tag_bar") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -305,7 +328,7 @@ private fun LibraryMainContent(
                             .testTag("active_tag_filter_chip")
                     ) {
                         Text(
-                            text = "#$selectedTag ×",
+                            text = "#${uiState.selectedTag} ×",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
                             color = palette.sageActive,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -318,7 +341,7 @@ private fun LibraryMainContent(
         // Section 1: Proportional 1.42:1 Frosted Folders
         item(span = { GridItemSpan(maxLineSpan) }, key = "folders_section") {
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (childFolders.isNotEmpty()) {
+                if (uiState.childFolders.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -355,13 +378,12 @@ private fun LibraryMainContent(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        childFolders.forEachIndexed { index, folder ->
+                        uiState.childFolders.forEachIndexed { index, folder ->
                             FrostedFolderCard(
                                 folder = folder,
-                                fileCount = folderCounts[folder.id] ?: 0,
                                 isHighlighted = index == 0,
-                                frostedIntensity = frostedIntensity,
-                                showLivePreviews = showLiveFolderPreviews,
+                                frostedIntensity = if (settings.frostedBlurEnabled) settings.frostedGlassIntensity else 0.25f,
+                                showLivePreviews = settings.liveFolderPreviews,
                                 onClick = { onSelectFolder(folder.id) },
                                 onLongClick = { onFolderLongClick(folder) },
                                 cardWidth = folderCardWidth,
@@ -397,7 +419,7 @@ private fun LibraryMainContent(
                                     color = palette.primaryInk
                                 )
                                 Text(
-                                    text = "Showing notes & PDFs inside this folio",
+                                    text = "${activeFolder.fileCount} files in this folio",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryInk
                                 )
@@ -413,22 +435,20 @@ private fun LibraryMainContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            if (activeFolder.parentId != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = palette.selectedRowSurface,
-                                    modifier = Modifier
-                                        .border(1.dp, palette.cardBorder, RoundedCornerShape(10.dp))
-                                        .clickable { onSelectFolder(activeFolder.parentId) }
-                                ) {
-                                    Text(
-                                        text = "Up",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = palette.primaryInk,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = palette.selectedRowSurface,
+                                modifier = Modifier
+                                    .border(1.dp, palette.cardBorder, RoundedCornerShape(10.dp))
+                                    .clickable { onSelectFolder(activeFolder.parentId) }
+                            ) {
+                                Text(
+                                    text = "Up",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.primaryInk,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
                             }
                         }
                     }
@@ -437,7 +457,7 @@ private fun LibraryMainContent(
             }
         }
 
-        // Section 2 Header: Files + Grid/List toggle
+        // Section 2 Header: Files + Sort Pill + Grid/List toggle
         item(span = { GridItemSpan(maxLineSpan) }, key = "files_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -452,12 +472,42 @@ private fun LibraryMainContent(
                     color = palette.primaryInk,
                     modifier = Modifier.weight(1f)
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.cardSurface,
+                    modifier = Modifier
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onCycleSortOrder)
+                        .testTag("cycle_sort_order_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = "Sort order",
+                            tint = palette.secondaryInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = uiState.sortOrder.label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                            color = palette.secondaryInk
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
                 IconButton(
                     onClick = onToggleFilesViewMode,
                     modifier = Modifier.testTag("toggle_files_view_mode")
                 ) {
                     Icon(
-                        imageVector = if (filesViewMode == FilesViewMode.GRID) {
+                        imageVector = if (uiState.viewMode == LibraryViewMode.GRID) {
                             Icons.AutoMirrored.Rounded.ViewList
                         } else {
                             Icons.Rounded.GridView
@@ -471,7 +521,7 @@ private fun LibraryMainContent(
         }
 
         // Section 2 Content: Large Unclipped Visual Cover Grid (default) or List fallback
-        if (visibleFiles.isEmpty()) {
+        if (uiState.documents.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "empty_files") {
                 Surface(
                     modifier = Modifier
@@ -487,29 +537,31 @@ private fun LibraryMainContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No notes or PDFs in this view yet.",
+                            text = "No notes or PDFs in this folder yet. Tap New Note to start writing.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.mutedInk
                         )
                     }
                 }
             }
-        } else if (filesViewMode == FilesViewMode.GRID) {
+        } else if (uiState.viewMode == LibraryViewMode.GRID) {
             items(
-                items = visibleFiles,
+                items = uiState.documents,
                 key = { it.id }
-            ) { file ->
+            ) { document ->
                 LargeFileCoverCard(
-                    file = file,
-                    onClick = { onFileClick(file) }
+                    document = document,
+                    onClick = { onDocumentClick(document) },
+                    onLongClick = { onDocumentLongClick(document) }
                 )
             }
         } else {
             item(span = { GridItemSpan(maxLineSpan) }, key = "files_list_table") {
                 FilesTableCard(
-                    files = visibleFiles,
+                    documents = uiState.documents,
                     compactMode = compactMode,
-                    onFileClick = onFileClick
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick
                 )
             }
         }
@@ -528,9 +580,10 @@ private fun SecondaryRailOverview(
     title: String,
     subtitle: String,
     metricLabel: String,
-    recentFiles: List<NoteFileItem>,
+    recentDocuments: List<DocumentUiModel>,
     compactMode: Boolean,
-    onFileClick: (NoteFileItem) -> Unit,
+    onDocumentClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel) -> Unit,
     onActionClick: () -> Unit,
     actionLabel: String,
     showBottomRightLogo: Boolean
@@ -604,7 +657,7 @@ private fun SecondaryRailOverview(
             }
         }
 
-        if (recentFiles.isNotEmpty()) {
+        if (recentDocuments.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     text = "Quick Access",
@@ -613,10 +666,11 @@ private fun SecondaryRailOverview(
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
-            items(recentFiles, key = { "overview_${it.id}" }) { file ->
+            items(recentDocuments, key = { "overview_${it.id}" }) { doc ->
                 LargeFileCoverCard(
-                    file = file,
-                    onClick = { onFileClick(file) }
+                    document = doc,
+                    onClick = { onDocumentClick(doc) },
+                    onLongClick = { onDocumentLongClick(doc) }
                 )
             }
         }

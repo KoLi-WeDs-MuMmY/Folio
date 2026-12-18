@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +26,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.ViewSidebar
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.DrawerValue
@@ -40,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,12 +51,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.FolderNode
-import com.example.model.NoteFileItem
-import com.example.model.SidebarFilterMode
-import com.example.model.WorkspaceRailTab
-import com.example.model.WorkspaceTag
-import com.example.model.WorkspaceUiState
+import com.example.core.settings.VellumSettingsState
+import com.example.feature.library.model.DocumentUiModel
+import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryUiState
+import com.example.feature.library.model.SidebarFilterMode
+import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
@@ -69,46 +67,32 @@ import kotlinx.coroutines.launch
 /**
  * Dedicated 9:16 Portrait Workspace Screen on pure #000000 AMOLED black.
  * Detached floating Top Bar (R=24dp), Main Workspace Island (R=24dp), and Floating Pill Bottom Dock (R=28dp).
- * VellumFolioLogo sits in the bottom-left of the Library drawer and subtly in the workspace bottom-right footer.
+ * VellumFolioLogo sits anchored in the bottom-left of the Library drawer and subtly in the workspace bottom-right footer.
  */
 @Composable
 fun Portrait9x16Screen(
-    uiState: WorkspaceUiState,
-    tags: List<WorkspaceTag>,
-    activeFolder: FolderNode?,
-    childFolders: List<FolderNode>,
-    visibleFiles: List<NoteFileItem>,
+    uiState: LibraryUiState,
+    settings: VellumSettingsState,
+    selectedRailTab: WorkspaceRailTab,
+    filterMode: SidebarFilterMode,
     onSelectRailTab: (WorkspaceRailTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
-    onSelectFolder: (String) -> Unit,
+    onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderNode) -> Unit,
+    onFolderLongClick: (FolderUiModel) -> Unit,
     onSelectTag: (String) -> Unit,
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
-    onDrawerOpenChange: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
+    onCycleSortOrder: () -> Unit,
     onToggleFilesViewMode: () -> Unit,
-    onFileClick: (NoteFileItem) -> Unit
+    onDocumentClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel) -> Unit
 ) {
     val palette = VellumTheme.palette
-    val drawerState = rememberDrawerState(
-        initialValue = if (uiState.isPortraitDrawerOpen) DrawerValue.Open else DrawerValue.Closed
-    )
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(uiState.isPortraitDrawerOpen) {
-        if (uiState.isPortraitDrawerOpen && drawerState.isClosed) {
-            drawerState.open()
-        } else if (!uiState.isPortraitDrawerOpen && drawerState.isOpen) {
-            drawerState.close()
-        }
-    }
-
-    LaunchedEffect(drawerState.currentValue) {
-        onDrawerOpenChange(drawerState.currentValue == DrawerValue.Open)
-    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -126,12 +110,12 @@ fun Portrait9x16Screen(
                     .fillMaxHeight()
             ) {
                 KnowledgeBaseSidebar(
-                    folders = uiState.folders,
-                    folderCounts = uiState.folderCounts,
-                    tags = tags,
-                    activeFolderId = uiState.activeFolderId,
+                    folderTree = uiState.folderTree,
+                    allDocumentsCount = uiState.allDocumentsCount,
+                    tags = uiState.tags,
+                    currentFolderId = uiState.currentFolderId,
                     expandedFolderIds = uiState.expandedFolderIds,
-                    filterMode = uiState.filterMode,
+                    filterMode = filterMode,
                     searchQuery = uiState.searchQuery,
                     selectedTag = uiState.selectedTag,
                     onSearchQueryChange = onSearchQueryChange,
@@ -188,7 +172,7 @@ fun Portrait9x16Screen(
                         modifier = Modifier.testTag("fixed_sidebar_toggle_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ViewSidebar,
+                            imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
                             contentDescription = stringResource(R.string.cd_toggle_sidebar),
                             tint = palette.secondaryInk,
                             modifier = Modifier.size(20.dp)
@@ -196,9 +180,10 @@ fun Portrait9x16Screen(
                     }
 
                     FolderBreadcrumbDropdown(
-                        activeFolder = activeFolder,
-                        allFolders = uiState.folders,
-                        folderCounts = uiState.folderCounts,
+                        currentFolderName = uiState.currentFolderName,
+                        currentFolderId = uiState.currentFolderId,
+                        allFolders = uiState.allFoldersFlat,
+                        allDocumentsCount = uiState.allDocumentsCount,
                         onSelectFolder = onSelectFolder,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -209,7 +194,8 @@ fun Portrait9x16Screen(
                         shape = RoundedCornerShape(12.dp),
                         color = palette.sageAccent,
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(48.dp)
+                            .padding(vertical = 5.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onAddClick)
                             .testTag("topbar_new_note_button")
@@ -258,25 +244,19 @@ fun Portrait9x16Screen(
                     .padding(horizontal = 12.dp)
             ) {
                 WorkspaceMainCanvas(
-                    selectedRailTab = uiState.selectedRailTab,
-                    activeFolder = activeFolder,
-                    allFolders = uiState.folders,
-                    allFiles = uiState.files,
-                    folderCounts = uiState.folderCounts,
-                    childFolders = childFolders,
-                    visibleFiles = visibleFiles,
-                    selectedTag = uiState.selectedTag,
-                    filesViewMode = uiState.filesViewMode,
-                    frostedIntensity = uiState.settings.frostedGlassIntensity,
-                    showLiveFolderPreviews = uiState.settings.liveFolderPreviews,
+                    selectedRailTab = selectedRailTab,
+                    uiState = uiState,
+                    settings = settings,
                     compactMode = true,
                     folderCardWidth = 188.dp,
                     folderCardHeight = 132.dp,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
+                    onCycleSortOrder = onCycleSortOrder,
                     onToggleFilesViewMode = onToggleFilesViewMode,
-                    onFileClick = onFileClick,
+                    onDocumentClick = onDocumentClick,
+                    onDocumentLongClick = onDocumentLongClick,
                     onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
                     showBottomRightLogo = drawerState.isClosed
                 )
@@ -299,23 +279,23 @@ fun Portrait9x16Screen(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     FloatingDockItem(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.HOME,
-                        icon = if (uiState.selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
+                        selected = selectedRailTab == WorkspaceRailTab.HOME,
+                        icon = if (selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
                         label = "Home",
                         contentDescription = stringResource(R.string.cd_rail_home),
                         onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
                         modifier = Modifier.weight(1f).testTag("portrait_dock_home")
                     )
                     FloatingDockItem(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
-                        icon = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
+                        selected = selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
+                        icon = if (selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
                         label = "Library",
                         contentDescription = stringResource(R.string.cd_rail_library),
                         onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
                         modifier = Modifier.weight(1f).testTag("portrait_dock_library")
                     )
                     FloatingDockItem(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.SYNC,
+                        selected = selectedRailTab == WorkspaceRailTab.SYNC,
                         icon = Icons.Outlined.SwapHoriz,
                         label = "Sync",
                         contentDescription = stringResource(R.string.cd_rail_sync),
@@ -323,7 +303,7 @@ fun Portrait9x16Screen(
                         modifier = Modifier.weight(1f).testTag("portrait_dock_sync")
                     )
                     FloatingDockItem(
-                        selected = uiState.selectedRailTab == WorkspaceRailTab.INSIGHTS,
+                        selected = selectedRailTab == WorkspaceRailTab.INSIGHTS,
                         icon = Icons.Outlined.BarChart,
                         label = "Stats",
                         contentDescription = stringResource(R.string.cd_rail_insights),

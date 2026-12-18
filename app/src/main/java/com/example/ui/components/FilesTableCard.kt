@@ -3,15 +3,17 @@ package com.example.ui.components
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,16 +39,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.FileKind
-import com.example.model.NoteFileItem
+import com.example.core.database.DocumentType
+import com.example.feature.library.model.DocumentUiModel
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 
 @Composable
 fun FilesTableCard(
-    files: List<NoteFileItem>,
+    documents: List<DocumentUiModel>,
     compactMode: Boolean,
-    onFileClick: (NoteFileItem) -> Unit,
+    onDocumentClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
@@ -65,8 +68,12 @@ fun FilesTableCard(
         shape = RoundedCornerShape(16.dp),
         color = palette.cardSurface
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Table Header Row: Name | Modified | Pages
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -95,9 +102,9 @@ fun FilesTableCard(
                 )
             }
 
-            HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
+            Spacer(modifier = Modifier.height(2.dp))
 
-            if (files.isEmpty()) {
+            if (documents.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -111,45 +118,46 @@ fun FilesTableCard(
                     )
                 }
             } else {
-                files.forEachIndexed { index, file ->
+                documents.forEach { document ->
                     FileTableRow(
-                        file = file,
+                        document = document,
                         compactMode = compactMode,
-                        onClick = { onFileClick(file) }
+                        onClick = { onDocumentClick(document) },
+                        onLongClick = { onDocumentLongClick(document) }
                     )
-                    if (index < files.lastIndex) {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = palette.cardBorder.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileTableRow(
-    file: NoteFileItem,
+    document: DocumentUiModel,
     compactMode: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val palette = VellumTheme.palette
-    val icon = when (file.kind) {
-        FileKind.PDF -> Icons.Outlined.PictureAsPdf
-        FileKind.DOCX -> Icons.Outlined.Description
-        FileKind.NOTE -> Icons.Outlined.EditNote
+    val icon = when (document.type) {
+        DocumentType.PDF -> Icons.Outlined.PictureAsPdf
+        DocumentType.DOCX -> Icons.Outlined.Description
+        DocumentType.NOTE -> Icons.Outlined.EditNote
     }
-    val pagesLabel = if (file.pageCount == 1) "1 pg" else "${file.pageCount} pgs"
+    val pagesLabel = if (document.pageCount == 1) "1 pg" else "${document.pageCount} pgs"
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-            .testTag("file_row_${file.id}"),
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .testTag("file_row_${document.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -160,12 +168,12 @@ private fun FileTableRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (file.kind == FileKind.NOTE) palette.sageActive else palette.secondaryInk,
+                tint = if (document.type == DocumentType.NOTE) palette.sageActive else palette.secondaryInk,
                 modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.width(11.dp))
             Text(
-                text = file.name,
+                text = document.title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = palette.primaryInk,
                 maxLines = 1,
@@ -174,7 +182,7 @@ private fun FileTableRow(
         }
 
         Text(
-            text = file.modifiedRelative,
+            text = document.lastModifiedFormatted,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = VellumMonoFamily,
                 fontSize = 11.5.sp
