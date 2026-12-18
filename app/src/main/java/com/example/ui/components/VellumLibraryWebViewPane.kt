@@ -71,7 +71,7 @@ fun VellumLibraryWebViewPane(
     var isPageLoaded by remember { mutableStateOf(false) }
     var lastPushedSnapshotHash by remember { mutableStateOf<String?>(null) }
 
-    val webBridge = remember {
+    val webBridge: VellumWebBridge = remember<VellumWebBridge> {
         VellumWebBridge(
             onOpenFolderAction = { id -> currentOnOpenFolder(id.takeIf { it.isNotBlank() }) },
             onFolderLongPressAction = { id -> currentOnFolderLongPress(id) },
@@ -118,7 +118,7 @@ fun VellumLibraryWebViewPane(
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
 
-            addJavascriptInterface(webBridge, "VellumBridge")
+            registerVellumBridge(webBridge)
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -185,6 +185,10 @@ fun VellumLibraryWebViewPane(
             .fillMaxSize()
             .testTag("vellum_library_webview")
     )
+}
+
+private fun WebView.registerVellumBridge(bridge: VellumWebBridge) {
+    addJavascriptInterface(bridge, "VellumBridge")
 }
 
 private class VellumWebBridge(
