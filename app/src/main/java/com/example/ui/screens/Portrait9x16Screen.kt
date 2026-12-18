@@ -20,13 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.DrawerValue
@@ -55,6 +56,7 @@ import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
+import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SidebarFilterMode
 import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.components.FloatingIslandSurface
@@ -65,9 +67,9 @@ import com.example.ui.theme.VellumTheme
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated 9:16 Portrait Workspace Screen on pure #000000 AMOLED black.
+ * Dedicated 9:16 Portrait Workspace Screen on pure #000000 AMOLED black (or #EEF1F5 Stitch Light).
  * Detached floating Top Bar (R=24dp), Main Workspace Island (R=24dp), and Floating Pill Bottom Dock (R=28dp).
- * VellumFolioLogo sits anchored in the bottom-left of the Library drawer and subtly in the workspace bottom-right footer.
+ * Settings gear + VellumFolioLogo sit anchored at bottom-left of the Library drawer.
  */
 @Composable
 fun Portrait9x16Screen(
@@ -75,18 +77,22 @@ fun Portrait9x16Screen(
     settings: VellumSettingsState,
     selectedRailTab: WorkspaceRailTab,
     filterMode: SidebarFilterMode,
+    isUnfiledSelected: Boolean,
     onSelectRailTab: (WorkspaceRailTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
+    onSelectAllLibrary: () -> Unit,
+    onSelectUnfiled: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onFolderLongClick: (FolderUiModel) -> Unit,
     onSelectTag: (String) -> Unit,
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
     onCycleSortOrder: () -> Unit,
-    onToggleFilesViewMode: () -> Unit,
+    onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onDocumentClick: (DocumentUiModel) -> Unit,
     onDocumentLongClick: (DocumentUiModel) -> Unit
 ) {
@@ -114,12 +120,21 @@ fun Portrait9x16Screen(
                     allDocumentsCount = uiState.allDocumentsCount,
                     tags = uiState.tags,
                     currentFolderId = uiState.currentFolderId,
+                    isUnfiledSelected = isUnfiledSelected,
                     expandedFolderIds = uiState.expandedFolderIds,
                     filterMode = filterMode,
                     searchQuery = uiState.searchQuery,
                     selectedTag = uiState.selectedTag,
                     onSearchQueryChange = onSearchQueryChange,
                     onFilterModeChange = onFilterModeChange,
+                    onSelectAllLibrary = {
+                        onSelectAllLibrary()
+                        scope.launch { drawerState.close() }
+                    },
+                    onSelectUnfiled = {
+                        onSelectUnfiled()
+                        scope.launch { drawerState.close() }
+                    },
                     onSelectFolder = { id ->
                         onSelectFolder(id)
                         scope.launch { drawerState.close() }
@@ -136,6 +151,10 @@ fun Portrait9x16Screen(
                     onAddClick = {
                         scope.launch { drawerState.close() }
                         onAddClick()
+                    },
+                    onOpenSettings = {
+                        scope.launch { drawerState.close() }
+                        onOpenSettings()
                     },
                     showBottomBrandFooter = true
                 )
@@ -160,7 +179,7 @@ fun Portrait9x16Screen(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 6.dp, end = 6.dp),
+                        .padding(start = 6.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -182,13 +201,28 @@ fun Portrait9x16Screen(
                     FolderBreadcrumbDropdown(
                         currentFolderName = uiState.currentFolderName,
                         currentFolderId = uiState.currentFolderId,
+                        isUnfiledSelected = isUnfiledSelected,
                         allFolders = uiState.allFoldersFlat,
                         allDocumentsCount = uiState.allDocumentsCount,
+                        onSelectAllLibrary = onSelectAllLibrary,
+                        onSelectUnfiled = onSelectUnfiled,
                         onSelectFolder = onSelectFolder,
                         modifier = Modifier.weight(1f, fill = false)
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier.testTag("topbar_theme_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (settings.isAmoledDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                            contentDescription = stringResource(R.string.cd_toggle_theme),
+                            tint = palette.secondaryInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -207,28 +241,16 @@ fun Portrait9x16Screen(
                             Icon(
                                 imageVector = Icons.Outlined.Add,
                                 contentDescription = null,
-                                tint = Color(0xFFF2F0EB),
+                                tint = Color(0xFFF5F5F7),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.action_new_note),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF2F0EB)
+                                color = Color(0xFFF5F5F7)
                             )
                         }
-                    }
-
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("topbar_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.cd_open_settings),
-                            tint = palette.secondaryInk,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
             }
@@ -248,13 +270,14 @@ fun Portrait9x16Screen(
                     uiState = uiState,
                     settings = settings,
                     compactMode = true,
-                    folderCardWidth = 188.dp,
-                    folderCardHeight = 132.dp,
+                    isUnfiledSelected = isUnfiledSelected,
+                    folderCardWidth = 164.dp,
+                    folderCardHeight = 116.dp,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
                     onCycleSortOrder = onCycleSortOrder,
-                    onToggleFilesViewMode = onToggleFilesViewMode,
+                    onSetFilesViewMode = onSetFilesViewMode,
                     onDocumentClick = onDocumentClick,
                     onDocumentLongClick = onDocumentLongClick,
                     onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },

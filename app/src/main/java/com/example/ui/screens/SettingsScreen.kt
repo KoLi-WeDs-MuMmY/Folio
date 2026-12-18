@@ -399,8 +399,8 @@ private fun SettingsSectionContent(
                         modifier = Modifier.weight(1f).testTag("theme_option_dark")
                     )
                     ThemeOptionTile(
-                        title = "Warm Alabaster",
-                        subtitle = "Paper · #FAF8F3",
+                        title = "Cool Slate Paper",
+                        subtitle = "#EEF1F5 · Light",
                         icon = Icons.Outlined.LightMode,
                         swatchBg = LightPureBackdrop,
                         swatchCard = LightCardSurface,
@@ -592,7 +592,7 @@ private fun SettingsSectionContent(
                         onClick = onShareBackupArchive,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.sageAccent,
-                            contentColor = Color(0xFFF2F0EB)
+                            contentColor = Color(0xFFF5F5F7)
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -957,7 +957,7 @@ private fun AccentSwatchSelector(
                         Icon(
                             imageVector = Icons.Outlined.Check,
                             contentDescription = null,
-                            tint = Color(0xFFF2F0EB),
+                            tint = Color(0xFFF5F5F7),
                             modifier = Modifier.size(12.dp)
                         )
                     }
@@ -1012,7 +1012,7 @@ private fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFFF2F0EB),
+                checkedThumbColor = Color(0xFFF5F5F7),
                 checkedTrackColor = palette.sageAccent,
                 uncheckedThumbColor = palette.secondaryInk,
                 uncheckedTrackColor = palette.recessedWell

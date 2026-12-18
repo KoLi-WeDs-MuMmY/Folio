@@ -1,0 +1,1258 @@
+<!DOCTYPE html><html lang="en" class="vellum-light"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Vellum — WebView Browser Pane (Light)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#000000',
+        'on-background': '#F5F5F7',
+        'surface': '#0F1115',
+        'surface-top': '#14161B',
+        'surface-bottom': '#0B0C0F',
+        'surface-elevated': '#1A1D24',
+        'surface-input': '#111318',
+        'on-surface': '#F5F5F7',
+        'on-surface-secondary': '#9A9FA8',
+        'on-surface-muted': '#646973',
+        'primary': '#5B7E6C',
+        'on-primary': '#000000',
+        'primary-container': '#2C4D3E',
+        'on-primary-container': '#D3FAE4',
+        'sage': '#5B7E6C',
+        'sage-glow': '#5B7E6C',
+        'slate-blue': '#4A6B8A',
+        'warm-amber': '#8C6B43',
+        'neutral-glass': '#3A3D45',
+        'outline': '#646973',
+        'outline-subtle': '#22262E',
+        'error': '#DE3730',
+        'on-error': '#070707',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'card': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'island-gap': '12px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '12px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Commissioner"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    /* =========================================================
+       NATIVE WEBVIEW BASE & FLUID CONTAINER
+       ========================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #000000;
+      color: #F5F5F7;
+      font-family: 'Commissioner', system-ui, -apple-system, sans-serif;
+      overscroll-behavior: none;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    [hidden] { display: none !important; }
+
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+
+    /* Scrollable WebView Pane */
+    .vellum-pane {
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: none;
+      padding: clamp(20px, 2.5vw, 24px);
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .vellum-pane::-webkit-scrollbar {
+      width: 6px;
+    }
+    .vellum-pane::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .vellum-pane::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+    }
+
+    /* Fluid Responsive Grid: matches VellumLibraryComplete 4-col (gap-8 / 32px) in landscape, 2-col (16px) in portrait */
+    .vellum-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+      gap: 32px;
+      align-items: start;
+      width: 100%;
+      max-width: 980px;
+    }
+    @media (max-width: 520px) {
+      .vellum-grid {
+        grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+        gap: 16px;
+      }
+    }
+
+    /* =========================================================
+       AMOLED CHROMATIC SMOKED-GLASS 3D TABBED FOLDERS (204x174)
+       ========================================================= */
+    .folder-cell {
+      position: relative;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+    }
+
+    .folder-3d {
+      position: relative;
+      width: 100%;
+      max-width: 204px;
+      aspect-ratio: 204 / 174;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      cursor: pointer;
+      transform-style: preserve-3d;
+      transform: perspective(680px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .folder-3d:hover {
+      transform: perspective(680px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-3px);
+    }
+
+    .folder-3d[data-folder="onboarding"] {
+      --backplate-fill: #243D30;
+      --backplate-stroke: rgba(167, 224, 194, 0.22);
+      --edge-tint: rgba(158, 224, 190, 0.05);
+      --bottom-caustic: rgba(130, 212, 170, 0.04);
+      --border-tint: rgba(167, 224, 194, 0.14);
+      --vignette-mid: rgba(140, 210, 175, 0.0);
+      --vignette-edge: rgba(180, 238, 208, 0.04);
+    }
+    .folder-3d[data-folder="integrations"] {
+      --backplate-fill: #213447;
+      --backplate-stroke: rgba(142, 198, 248, 0.22);
+      --edge-tint: rgba(128, 190, 245, 0.05);
+      --bottom-caustic: rgba(93, 164, 232, 0.04);
+      --border-tint: rgba(142, 198, 248, 0.14);
+      --vignette-mid: rgba(128, 190, 245, 0.0);
+      --vignette-edge: rgba(176, 218, 252, 0.04);
+    }
+    .folder-3d[data-folder="documents"] {
+      --backplate-fill: #45301C;
+      --backplate-stroke: rgba(248, 196, 128, 0.22);
+      --edge-tint: rgba(245, 184, 108, 0.05);
+      --bottom-caustic: rgba(235, 148, 72, 0.04);
+      --border-tint: rgba(248, 196, 128, 0.14);
+      --vignette-mid: rgba(245, 184, 108, 0.0);
+      --vignette-edge: rgba(252, 214, 160, 0.04);
+    }
+    .folder-3d[data-folder="xyz"] {
+      --backplate-fill: #232730;
+      --backplate-stroke: rgba(255, 255, 255, 0.16);
+      --edge-tint: rgba(255, 255, 255, 0.04);
+      --bottom-caustic: rgba(255, 255, 255, 0.03);
+      --border-tint: rgba(255, 255, 255, 0.12);
+      --vignette-mid: rgba(255, 255, 255, 0.0);
+      --vignette-edge: rgba(255, 255, 255, 0.04);
+    }
+
+    .folder-tab-backplate {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      bottom: 6px;
+      z-index: 1;
+      pointer-events: none;
+      filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.9));
+    }
+    .folder-tab-backplate svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .folder-tab-fill {
+      fill: var(--backplate-fill, #121418);
+      stroke: var(--backplate-stroke, rgba(255, 255, 255, 0.20));
+      stroke-width: 1.25;
+      transition: fill 260ms ease, stroke 260ms ease;
+    }
+
+    .folder-files-layer {
+      position: absolute;
+      top: 0;
+      left: 12px;
+      right: 12px;
+      bottom: 8px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .folder-file-card {
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: 81%;
+      height: 82%;
+      border-radius: 12px;
+      overflow: hidden;
+      transform-origin: bottom center;
+      box-shadow:
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
+        0 -4px 12px rgba(0, 0, 0, 0.65),
+        0 6px 16px rgba(0, 0, 0, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .folder-file-card:hover {
+      box-shadow:
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+        0 -8px 20px rgba(0, 0, 0, 0.75),
+        0 10px 24px rgba(0, 0, 0, 0.9);
+    }
+
+    .folder-front-glass {
+      position: relative;
+      width: 96%;
+      height: 64.4%;
+      z-index: 3;
+      border-radius: 18px 18px 22px 22px;
+      transform: perspective(360px) rotateX(-10deg);
+      transform-origin: bottom center;
+      overflow: hidden;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.15) brightness(0.76);
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.15) brightness(0.76);
+      background: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.05) 0%,
+        rgba(8, 10, 13, 0.42) 44%,
+        rgba(6, 8, 11, 0.86) 100%
+      );
+      border: 1px solid var(--border-tint, rgba(255, 255, 255, 0.14));
+      border-top: 1.5px solid rgba(255, 255, 255, 0.38);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.42),
+        inset 2px 0 6px var(--edge-tint, rgba(255, 255, 255, 0.05)),
+        inset -2px 0 6px var(--edge-tint, rgba(255, 255, 255, 0.05)),
+        inset 0 -3px 8px var(--bottom-caustic, rgba(255, 255, 255, 0.04)),
+        0 10px 22px -4px rgba(0, 0, 0, 0.92);
+      transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 260ms ease;
+    }
+    .folder-front-glass::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        ellipse 84% 78% at 50% 44%,
+        rgba(255, 255, 255, 0.0) 44%,
+        var(--vignette-mid, rgba(255, 255, 255, 0.0)) 78%,
+        var(--vignette-edge, rgba(255, 255, 255, 0.04)) 100%
+      );
+      pointer-events: none;
+    }
+    .folder-front-glass::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 12px;
+      right: 12px;
+      height: 1.5px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.48), transparent);
+      pointer-events: none;
+    }
+    .folder-3d:hover .folder-front-glass {
+      transform: perspective(360px) rotateX(-14deg) translateY(2px);
+    }
+    .folder-3d.is-open .folder-front-glass {
+      transform: perspective(360px) rotateX(-21deg) translateY(4px);
+    }
+    .folder-glass-neutral {
+      --glass-blur: 10px;
+    }
+
+    /* Ambient colored refraction pools underneath folders on AMOLED */
+    .glow-sage {
+      background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.16) 0%, rgba(91, 126, 108, 0) 72%);
+    }
+    .glow-slate {
+      background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.16) 0%, rgba(74, 107, 138, 0) 72%);
+    }
+    .glow-amber {
+      background: radial-gradient(ellipse at center, rgba(168, 122, 68, 0.16) 0%, rgba(168, 122, 68, 0) 72%);
+    }
+    .glow-neutral {
+      background: radial-gradient(ellipse at center, rgba(100, 105, 115, 0.08) 0%, rgba(100, 105, 115, 0) 72%);
+    }
+
+    /* =========================================================
+       CUTE & AESTHETIC PAPER/VELLUM FILE CARDS (196x222, radius 26px)
+       ========================================================= */
+    .cute-file-wrap {
+      padding: 4px 8px 12px 4px;
+      display: flex;
+      justify-content: center;
+      width: 100%;
+    }
+    .cute-file-card {
+      position: relative;
+      width: 100%;
+      max-width: 196px;
+      aspect-ratio: 196 / 222;
+      cursor: pointer;
+      transform-style: preserve-3d;
+      transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) rotate(var(--rest-rot, 0deg));
+      transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .cute-file-card:hover {
+      transform: perspective(700px) rotateX(var(--tilt-x, 2deg)) rotateY(var(--tilt-y, -2deg)) rotate(0deg) translateY(-5px);
+    }
+    .cute-file-card[data-accent="pdf"] {
+      --cute-accent: #E57373;
+      --cute-pill-bg: rgba(229, 115, 115, 0.16);
+      --cute-pill-text: #FCA5A5;
+      --cute-glow: rgba(229, 115, 115, 0.14);
+    }
+    .cute-file-card[data-accent="docx"] {
+      --cute-accent: #7BA6D4;
+      --cute-pill-bg: rgba(123, 166, 212, 0.16);
+      --cute-pill-text: #BAE6FD;
+      --cute-glow: rgba(123, 166, 212, 0.14);
+    }
+    .cute-file-card[data-accent="note"] {
+      --cute-accent: #7EB396;
+      --cute-pill-bg: rgba(126, 179, 150, 0.18);
+      --cute-pill-text: #D3FAE4;
+      --cute-glow: rgba(126, 179, 150, 0.14);
+    }
+    .cute-file-card[data-accent="neutral"] {
+      --cute-accent: #9A9FA8;
+      --cute-pill-bg: rgba(255, 255, 255, 0.08);
+      --cute-pill-text: #D1D5DB;
+      --cute-glow: rgba(154, 159, 168, 0.10);
+    }
+
+    .cute-file-glow {
+      position: absolute;
+      bottom: -10px;
+      left: 14%;
+      right: 14%;
+      height: 22px;
+      border-radius: 999px;
+      background: radial-gradient(ellipse at center, var(--cute-glow) 0%, rgba(0, 0, 0, 0) 72%);
+      filter: blur(12px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .cute-stack-2,
+    .cute-stack-1 {
+      position: absolute;
+      inset: 0;
+      border-radius: 26px;
+      pointer-events: none;
+      transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+    }
+    .cute-stack-2 {
+      background: linear-gradient(180deg, #13161D 0%, #0D0F14 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 12px 24px -6px rgba(0, 0, 0, 0.85);
+      transform: translate(7px, 7px) rotate(3.2deg);
+      z-index: 1;
+    }
+    .cute-stack-1 {
+      background: linear-gradient(180deg, #191D26 0%, #11141B 100%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 8px 18px -4px rgba(0, 0, 0, 0.78);
+      transform: translate(3.5px, 3.5px) rotate(1.6deg);
+      z-index: 2;
+    }
+    .cute-file-card:hover .cute-stack-2 {
+      transform: translate(9px, 8px) rotate(4.2deg);
+    }
+    .cute-file-card:hover .cute-stack-1 {
+      transform: translate(4.5px, 4px) rotate(2.1deg);
+    }
+    .cute-file-card[data-thickness="zero"] .cute-stack-1,
+    .cute-file-card[data-thickness="zero"] .cute-stack-2 {
+      opacity: 0;
+      transform: none;
+    }
+    .cute-file-card[data-thickness="thin"] .cute-stack-2 {
+      opacity: 0;
+      transform: none;
+    }
+
+    .cute-sheet {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      border-radius: 26px;
+      overflow: hidden;
+      background: linear-gradient(180deg, #181C24 0%, #101319 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-top-color: rgba(255, 255, 255, 0.22);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 14px 28px -8px rgba(0, 0, 0, 0.88),
+        0 4px 10px -2px rgba(0, 0, 0, 0.65);
+      padding: 16px 16px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .cute-sheet-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      z-index: 2;
+    }
+    .cute-type-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--cute-pill-bg);
+      color: var(--cute-pill-text);
+      font-family: 'Spline Sans Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+    }
+    .cute-page-label {
+      font-family: 'Spline Sans Mono', monospace;
+      font-size: 9.5px;
+      color: #9A9FA8;
+      white-space: nowrap;
+    }
+
+    .cute-sheet-canvas {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      margin: 10px 0 8px;
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .cute-ruled {
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent,
+        transparent 16px,
+        rgba(255, 255, 255, 0.07) 16px,
+        rgba(255, 255, 255, 0.07) 17px
+      );
+    }
+    .cute-line {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .cute-sheet-footer {
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .cute-file-title {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: #F5F5F7;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .cute-file-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: #9A9FA8;
+    }
+    .cute-pgs-badge {
+      font-family: 'Spline Sans Mono', monospace;
+      font-size: 9.5px;
+      color: #D1D5DB;
+      white-space: nowrap;
+    }
+
+    /* List view mode for Files */
+    .vellum-files-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+      max-width: 980px;
+    }
+    .vellum-files-list .cute-file-wrap {
+      padding: 0;
+      justify-content: stretch;
+    }
+    .vellum-files-list .cute-file-card {
+      max-width: none;
+      aspect-ratio: auto;
+      height: auto;
+      transform: none !important;
+    }
+    .vellum-files-list .cute-stack-1,
+    .vellum-files-list .cute-stack-2,
+    .vellum-files-list .cute-file-glow,
+    .vellum-files-list .cute-sheet-canvas {
+      display: none;
+    }
+    .vellum-files-list .cute-sheet {
+      border-radius: 16px;
+      padding: 12px 16px;
+      flex-direction: row;
+      align-items: center;
+      gap: 14px;
+    }
+    .vellum-files-list .cute-sheet-top {
+      flex-shrink: 0;
+    }
+    .vellum-files-list .cute-page-label {
+      display: none;
+    }
+    .vellum-files-list .cute-sheet-footer {
+      flex: 1;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-width: 0;
+    }
+    .vellum-files-list .cute-file-title {
+      -webkit-line-clamp: 1;
+    }
+    .vellum-files-list .cute-file-sub {
+      flex-shrink: 0;
+      gap: 12px;
+    }
+
+    /* =========================================================
+       LIGHT THEME + MILKY WHITE FROSTED FOLDERS & FILE CARDS
+       ========================================================= */
+    html.vellum-light,
+    body.vellum-light {
+      background-color: #EEF1F5 !important;
+      color: #111318 !important;
+    }
+    .vellum-light .vellum-pane::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.16);
+    }
+    .vellum-light .text-on-surface {
+      color: #111318 !important;
+    }
+    .vellum-light .text-on-surface-secondary {
+      color: #4B5563 !important;
+    }
+    .vellum-light .bg-surface-elevated {
+      background-color: #FFFFFF !important;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+
+    /* Light-mode Milky White Frosted-Glass Tabbed Folders */
+    .vellum-light .folder-tab-backplate {
+      filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.12));
+    }
+    .vellum-light .folder-tab-fill {
+      fill: rgba(220, 226, 234, 0.92);
+      stroke: rgba(255, 255, 255, 0.95);
+    }
+    .vellum-light .folder-file-card {
+      box-shadow:
+        0 -2px 10px rgba(15, 23, 42, 0.14),
+        0 4px 12px rgba(15, 23, 42, 0.18);
+      border-color: rgba(255, 255, 255, 0.72);
+    }
+    .vellum-light .folder-front-glass {
+      backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.65);
+      -webkit-backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.65);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, rgba(248, 250, 252, 0.28) 46%, rgba(255, 255, 255, 0.78) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      border-top: 1.5px solid rgba(255, 255, 255, 0.98);
+      box-shadow:
+        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.95),
+        inset 4px 0 10px rgba(255, 255, 255, 0.55),
+        inset -4px 0 10px rgba(255, 255, 255, 0.55),
+        inset 0 -8px 16px rgba(255, 255, 255, 0.65),
+        0 18px 30px -8px rgba(15, 23, 42, 0.22),
+        0 6px 12px -4px rgba(15, 23, 42, 0.12);
+    }
+    .vellum-light .folder-front-glass::before {
+      background: radial-gradient(
+        ellipse 82% 76% at 50% 48%,
+        rgba(255, 255, 255, 0.02) 38%,
+        rgba(255, 255, 255, 0.28) 78%,
+        rgba(255, 255, 255, 0.55) 100%
+      );
+    }
+    .vellum-light .folder-front-glass::after {
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+    }
+    .vellum-light .folder-front-glass .text-on-surface-secondary {
+      color: #1E242E !important;
+    }
+    .vellum-light .glow-sage {
+      background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.36) 0%, rgba(91, 126, 108, 0) 72%);
+    }
+    .vellum-light .glow-slate {
+      background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.36) 0%, rgba(74, 107, 138, 0) 72%);
+    }
+    .vellum-light .glow-amber {
+      background: radial-gradient(ellipse at center, rgba(180, 120, 50, 0.34) 0%, rgba(180, 120, 50, 0) 72%);
+    }
+    .vellum-light .glow-neutral {
+      background: radial-gradient(ellipse at center, rgba(100, 116, 139, 0.22) 0%, rgba(100, 116, 139, 0) 72%);
+    }
+
+    /* Light-mode Cute & Aesthetic Paper/Vellum File Cards */
+    .vellum-light .cute-file-card[data-accent="pdf"] {
+      --cute-accent: #C82822;
+      --cute-pill-bg: #FDECEC;
+      --cute-pill-text: #991B1B;
+      --cute-glow: rgba(200, 68, 58, 0.16);
+    }
+    .vellum-light .cute-file-card[data-accent="docx"] {
+      --cute-accent: #36526D;
+      --cute-pill-bg: #EAF1F8;
+      --cute-pill-text: #1E3A5F;
+      --cute-glow: rgba(74, 107, 138, 0.18);
+    }
+    .vellum-light .cute-file-card[data-accent="note"] {
+      --cute-accent: #2C4D3E;
+      --cute-pill-bg: #E2EFE8;
+      --cute-pill-text: #1C382B;
+      --cute-glow: rgba(91, 126, 108, 0.18);
+    }
+    .vellum-light .cute-file-card[data-accent="neutral"] {
+      --cute-accent: #4B5563;
+      --cute-pill-bg: #F1F5F9;
+      --cute-pill-text: #334155;
+      --cute-glow: rgba(100, 116, 139, 0.14);
+    }
+    .vellum-light .cute-stack-2 {
+      background: linear-gradient(180deg, #F1F5F9 0%, #E8EEF5 100%);
+      border-color: rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 22px -6px rgba(15, 23, 42, 0.12);
+    }
+    .vellum-light .cute-stack-1 {
+      background: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.10);
+    }
+    .vellum-light .cute-sheet {
+      background: linear-gradient(180deg, #FFFFFF 0%, #FAFBFD 100%);
+      border-color: rgba(15, 23, 42, 0.09);
+      border-top-color: #FFFFFF;
+      box-shadow:
+        inset 0 1px 0 #FFFFFF,
+        0 14px 26px -8px rgba(15, 23, 42, 0.14),
+        0 4px 10px -2px rgba(15, 23, 42, 0.07);
+    }
+    .vellum-light .cute-page-label {
+      color: #6B7280;
+    }
+    .vellum-light .cute-ruled {
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent,
+        transparent 16px,
+        rgba(15, 23, 42, 0.06) 16px,
+        rgba(15, 23, 42, 0.06) 17px
+      );
+    }
+    .vellum-light .cute-line {
+      background: rgba(15, 23, 42, 0.11);
+    }
+    .vellum-light .cute-file-title {
+      color: #111318;
+    }
+    .vellum-light .cute-file-sub {
+      color: #4B5563;
+    }
+    .vellum-light .cute-pgs-badge {
+      color: #1F2937;
+    }
+    .vellum-light .cute-doodle-stroke {
+      stroke: #94A3B8;
+    }
+    .vellum-light .cute-doodle-accent {
+      stroke: #2C4D3E;
+      fill: rgba(44, 77, 62, 0.12);
+    }
+  </style>
+</head>
+<body class="vellum-light">
+  <main class="vellum-pane" aria-label="Library Folders and Files Browser">
+
+    <!-- FOLDERS SECTION -->
+    <section aria-labelledby="folders-heading">
+      <div class="flex items-center justify-between mb-6 max-w-[980px]">
+        <button type="button" onclick="toggleSection(&#39;folders-grid&#39;, this)" class="inline-flex items-center gap-1.5 text-on-surface hover:opacity-80 transition-opacity">
+          <span class="material-symbols-outlined text-headline-md text-on-surface-secondary">expand_more</span>
+          <h2 id="folders-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Folders</h2>
+        </button>
+      </div>
+
+      <div id="folders-grid" class="vellum-grid pb-2">
+
+        <!-- Folder 1: Onboarding (4 Files, muted sage tint) -->
+        <div class="folder-cell">
+          <div class="glow-sage absolute -bottom-2 left-3 right-3 h-9 rounded-full blur-md pointer-events-none"></div>
+          <div class="folder-3d" data-folder="onboarding" role="button" tabindex="0" aria-label="Onboarding folder, 4 Files">
+            <div class="folder-tab-backplate">
+              <svg viewBox="0 0 192 162" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+                <path class="folder-tab-fill" d="M 16 2 H 68 C 82 2, 88 18, 104 18 H 176 C 185 18, 190 24, 190 32 V 146 C 190 154, 185 160, 176 160 H 16 C 7 160, 2 154, 2 146 V 16 C 2 8, 7 2, 16 2 Z"></path>
+              </svg>
+            </div>
+            <div class="folder-files-layer"></div>
+            <div class="folder-front-glass folder-glass-sage p-4 flex flex-col justify-end">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Onboarding</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-secondary tabular-nums">4 Files</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Folder 2: Integrations (1 File, slate blue tint) -->
+        <div class="folder-cell">
+          <div class="glow-slate absolute -bottom-2 left-3 right-3 h-9 rounded-full blur-md pointer-events-none"></div>
+          <div class="folder-3d" data-folder="integrations" role="button" tabindex="0" aria-label="Integrations folder, 1 File">
+            <div class="folder-tab-backplate">
+              <svg viewBox="0 0 192 162" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+                <path class="folder-tab-fill" d="M 16 2 H 68 C 82 2, 88 18, 104 18 H 176 C 185 18, 190 24, 190 32 V 146 C 190 154, 185 160, 176 160 H 16 C 7 160, 2 154, 2 146 V 16 C 2 8, 7 2, 16 2 Z"></path>
+              </svg>
+            </div>
+            <div class="folder-files-layer"></div>
+            <div class="folder-front-glass folder-glass-slate p-4 flex flex-col justify-end">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Integrations</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-secondary tabular-nums">1 File</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Folder 3: Documents (4 Files, warm amber tint) -->
+        <div class="folder-cell">
+          <div class="glow-amber absolute -bottom-2 left-3 right-3 h-9 rounded-full blur-md pointer-events-none"></div>
+          <div class="folder-3d" data-folder="documents" role="button" tabindex="0" aria-label="Documents folder, 4 Files">
+            <div class="folder-tab-backplate">
+              <svg viewBox="0 0 192 162" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+                <path class="folder-tab-fill" d="M 16 2 H 68 C 82 2, 88 18, 104 18 H 176 C 185 18, 190 24, 190 32 V 146 C 190 154, 185 160, 176 160 H 16 C 7 160, 2 154, 2 146 V 16 C 2 8, 7 2, 16 2 Z"></path>
+              </svg>
+            </div>
+            <div class="folder-files-layer"></div>
+            <div class="folder-front-glass folder-glass-amber p-4 flex flex-col justify-end">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Documents</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-secondary tabular-nums">4 Files</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Folder 4: xyz (0 Files, empty neutral glass pocket) -->
+        <div class="folder-cell">
+          <div class="glow-neutral absolute -bottom-2 left-3 right-3 h-9 rounded-full blur-md pointer-events-none"></div>
+          <div class="folder-3d" data-folder="xyz" role="button" tabindex="0" aria-label="xyz folder, 0 Files">
+            <div class="folder-tab-backplate">
+              <svg viewBox="0 0 192 162" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+                <path class="folder-tab-fill" d="M 16 2 H 68 C 82 2, 88 18, 104 18 H 176 C 185 18, 190 24, 190 32 V 146 C 190 154, 185 160, 176 160 H 16 C 7 160, 2 154, 2 146 V 16 C 2 8, 7 2, 16 2 Z"></path>
+              </svg>
+            </div>
+            <div class="folder-files-layer"></div>
+            <div class="folder-front-glass folder-glass-neutral p-4 flex flex-col justify-end">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">xyz</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-secondary tabular-nums">0 Files</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- FILES SECTION -->
+    <section aria-labelledby="files-heading" class="flex-1 pt-2">
+      <div class="flex items-center justify-between mb-6 max-w-[980px]">
+        <h2 id="files-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Files</h2>
+        <div class="flex items-center gap-1">
+          <button type="button" id="btn-grid-view" onclick="setFilesView(&#39;grid&#39;)" aria-label="Grid view" aria-pressed="true" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-elevated text-on-surface transition-colors">
+            <span class="material-symbols-outlined text-headline-md">grid_view</span>
+          </button>
+          <button type="button" id="btn-list-view" onclick="setFilesView(&#39;list&#39;)" aria-label="List view" aria-pressed="false" class="inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:text-on-surface transition-colors">
+            <span class="material-symbols-outlined text-headline-md">view_list</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="files-container" class="vellum-grid">
+
+        <!-- File 1: Workspace Onboarding (PDF, 14 pgs) -->
+        <div class="cute-file-wrap">
+          <div class="cute-file-card" data-accent="pdf" data-thickness="thick" style="--rest-rot: -1deg;" role="button" tabindex="0" aria-label="Workspace Onboarding, PDF, 14 pages">
+            <div class="cute-file-glow"></div>
+            <div class="cute-stack-2"></div>
+            <div class="cute-stack-1"></div>
+            <div class="cute-sheet">
+              <div class="cute-sheet-top">
+                <span class="cute-type-pill">PDF</span>
+                <span class="cute-page-label">p. 1</span>
+              </div>
+              <div class="cute-sheet-canvas cute-ruled">
+                <div class="flex flex-col gap-2.5">
+                  <div class="cute-line" style="width: 48%; background: var(--cute-accent); opacity: 0.75;"></div>
+                  <div class="cute-line" style="width: 86%;"></div>
+                  <div class="cute-line" style="width: 72%;"></div>
+                  <div class="cute-line" style="width: 80%;"></div>
+                  <div class="cute-line" style="width: 58%;"></div>
+                </div>
+              </div>
+              <div class="cute-sheet-footer">
+                <div class="cute-file-title">Workspace Onboarding</div>
+                <div class="cute-file-sub">
+                  <span>Cached cover</span>
+                  <span class="cute-pgs-badge">14 pgs</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- File 2: Q3–Q4 Roadmap (DOCX, 11 pgs) -->
+        <div class="cute-file-wrap">
+          <div class="cute-file-card" data-accent="docx" data-thickness="thick" style="--rest-rot: 0.8deg;" role="button" tabindex="0" aria-label="Q3-Q4 Roadmap, DOCX, 11 pages">
+            <div class="cute-file-glow"></div>
+            <div class="cute-stack-2"></div>
+            <div class="cute-stack-1"></div>
+            <div class="cute-sheet">
+              <div class="cute-sheet-top">
+                <span class="cute-type-pill">DOCX</span>
+                <span class="cute-page-label">p. 2</span>
+              </div>
+              <div class="cute-sheet-canvas cute-ruled">
+                <div class="flex flex-col gap-3">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--cute-accent);"></span>
+                    <div class="cute-line" style="width: 74%;"></div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--cute-accent); opacity: 0.7;"></span>
+                    <div class="cute-line" style="width: 62%;"></div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--cute-accent); opacity: 0.45;"></span>
+                    <div class="cute-line" style="width: 80%;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="cute-sheet-footer">
+                <div class="cute-file-title">Q3–Q4 Roadmap</div>
+                <div class="cute-file-sub">
+                  <span>Cached cover</span>
+                  <span class="cute-pgs-badge">11 pgs</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- File 3: Sync Pipeline & Flow (NOTE, 3 pgs) -->
+        <div class="cute-file-wrap">
+          <div class="cute-file-card" data-accent="note" data-thickness="thin" style="--rest-rot: -0.6deg;" role="button" tabindex="0" aria-label="Sync Pipeline and Flow, NOTE, 3 pages">
+            <div class="cute-file-glow"></div>
+            <div class="cute-stack-2"></div>
+            <div class="cute-stack-1"></div>
+            <div class="cute-sheet">
+              <div class="cute-sheet-top">
+                <span class="cute-type-pill">NOTE</span>
+                <span class="cute-page-label">p. 1</span>
+              </div>
+              <div class="cute-sheet-canvas items-center justify-center">
+                <svg class="w-28 h-24" viewBox="0 0 120 96" fill="none">
+                  <path class="cute-doodle-stroke" d="M22 70 C 16 48, 52 50, 48 30 C 44 12, 84 14, 94 34 C 102 50, 74 62, 86 78" stroke="#7E8594" stroke-width="2" stroke-linecap="round"></path>
+                  <circle class="cute-doodle-accent" cx="48" cy="30" r="6" stroke="#7EB396" stroke-width="2" fill="rgba(126,179,150,0.18)"></circle>
+                  <circle class="cute-doodle-accent" cx="86" cy="78" r="5" stroke="#7EB396" stroke-width="2" fill="rgba(126,179,150,0.18)"></circle>
+                  <circle class="cute-doodle-stroke" cx="22" cy="70" r="4" stroke="#7E8594" stroke-width="1.8"></circle>
+                </svg>
+              </div>
+              <div class="cute-sheet-footer">
+                <div class="cute-file-title">Sync Pipeline &amp; Flow</div>
+                <div class="cute-file-sub">
+                  <span>Cached cover</span>
+                  <span class="cute-pgs-badge">3 pgs</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- File 4: Spatial Scratchpad (NOTE, 1 pg) -->
+        <div class="cute-file-wrap">
+          <div class="cute-file-card" data-accent="neutral" data-thickness="zero" style="--rest-rot: 1.2deg;" role="button" tabindex="0" aria-label="Spatial Scratchpad, NOTE, 1 page">
+            <div class="cute-file-glow"></div>
+            <div class="cute-stack-2"></div>
+            <div class="cute-stack-1"></div>
+            <div class="cute-sheet">
+              <div class="cute-sheet-top">
+                <span class="cute-type-pill">NOTE</span>
+                <span class="cute-page-label">p. 1</span>
+              </div>
+              <div class="cute-sheet-canvas items-center justify-center">
+                <svg class="w-24 h-24" viewBox="0 0 100 100" fill="none">
+                  <circle class="cute-doodle-stroke" cx="50" cy="38" r="6" stroke="#9A9FA8" stroke-width="1.8"></circle>
+                  <path class="cute-doodle-stroke" d="M50 32 C44 16, 56 16, 50 32 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                  <path class="cute-doodle-stroke" d="M56 36 C72 26, 74 38, 56 40 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                  <path class="cute-doodle-stroke" d="M54 43 C68 54, 58 62, 49 44 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                  <path class="cute-doodle-stroke" d="M46 43 C34 56, 28 46, 44 40 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                  <path class="cute-doodle-stroke" d="M44 36 C28 28, 34 18, 47 33 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                  <path class="cute-doodle-stroke" d="M50 44 Q49 66 50 84" stroke="#9A9FA8" stroke-width="1.8" stroke-linecap="round"></path>
+                  <path class="cute-doodle-stroke" d="M50 74 C36 74, 30 64, 42 64 C47 64, 49 70, 50 74 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                  <path class="cute-doodle-stroke" d="M50 74 C64 74, 70 64, 58 64 C53 64, 51 70, 50 74 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+              <div class="cute-sheet-footer">
+                <div class="cute-file-title">Spatial Scratchpad</div>
+                <div class="cute-file-sub">
+                  <span>Single sheet</span>
+                  <span class="cute-pgs-badge">1 pg</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    function toggleSection(sectionId, btn) {
+      const section = document.getElementById(sectionId);
+      if (!section) return;
+      const isHidden = section.hasAttribute('hidden');
+      if (isHidden) {
+        section.removeAttribute('hidden');
+      } else {
+        section.setAttribute('hidden', '');
+      }
+      const chevron = btn.querySelector('.material-symbols-outlined');
+      if (chevron) {
+        chevron.textContent = isHidden ? 'expand_more' : 'chevron_right';
+      }
+    }
+
+    function setFilesView(mode) {
+      const container = document.getElementById('files-container');
+      const gridBtn = document.getElementById('btn-grid-view');
+      const listBtn = document.getElementById('btn-list-view');
+      if (!container || !gridBtn || !listBtn) return;
+
+      const isList = mode === 'list';
+      container.className = isList ? 'vellum-files-list' : 'vellum-grid';
+      gridBtn.setAttribute('aria-pressed', String(!isList));
+      listBtn.setAttribute('aria-pressed', String(isList));
+      gridBtn.className = !isList
+        ? 'inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-elevated text-on-surface transition-colors'
+        : 'inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:text-on-surface transition-colors';
+      listBtn.className = isList
+        ? 'inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-elevated text-on-surface transition-colors'
+        : 'inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:text-on-surface transition-colors';
+    }
+
+    const FOLDER_CONTENTS = {
+      onboarding: [
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#6fa388 0%,#355746 58%,#17261f 100%);padding:10px;position:relative;">
+            <div style="font-size:10px;font-weight:600;color:#07100c;margin-bottom:4px;">Sketch notes</div>
+            <svg viewBox="0 0 120 44" style="width:100%;height:38px;" fill="none">
+              <rect x="2" y="2" width="40" height="22" rx="4" stroke="#07100c" stroke-width="1.6"/>
+              <path d="M52 14 Q80 2 112 20" stroke="#d3fae4" stroke-width="1.8" stroke-linecap="round"/>
+              <circle cx="96" cy="24" r="8" fill="rgba(211,250,228,0.35)" stroke="#07100c" stroke-width="1.4"/>
+            </svg>
+          </div>`
+        },
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#e9ecef 0%,#aeb8c2 100%);padding:10px;position:relative;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <div style="width:48px;height:5px;border-radius:99px;background:#2c4d3e;"></div>
+              <span style="font-size:8px;font-weight:700;padding:2px 6px;border-radius:99px;background:#de3730;color:#fff;">PDF</span>
+            </div>
+            <div style="width:88%;height:4px;border-radius:99px;background:rgba(0,0,0,0.22);margin-bottom:4px;"></div>
+            <div style="width:72%;height:4px;border-radius:99px;background:rgba(0,0,0,0.16);"></div>
+          </div>`
+        },
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#1f352b 0%,#0f1a15 100%);padding:10px;">
+            <div style="width:36px;height:4px;border-radius:99px;background:#5b7e6c;margin-bottom:8px;"></div>
+            <div style="width:80%;height:5px;border-radius:99px;background:rgba(255,255,255,0.25);margin-bottom:5px;"></div>
+            <div style="width:65%;height:5px;border-radius:99px;background:rgba(255,255,255,0.15);"></div>
+          </div>`
+        },
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d3fae4 0%,#5b7e6c 100%);padding:10px;">
+            <div style="width:52px;height:5px;border-radius:99px;background:#14241c;margin-bottom:6px;"></div>
+          </div>`
+        }
+      ],
+      integrations: [
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#254463 0%,#1d344d 58%,#0f1c29 100%);padding:10px;display:flex;flex-direction:column;align-items:center;">
+            <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <span style="font-size:9px;font-weight:600;color:#f5f5f7;">API Sync</span>
+              <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#0e1b29;color:#f5f5f7;">FLOW</span>
+            </div>
+            <svg viewBox="0 0 110 52" style="width:96px;height:46px;" fill="none">
+              <rect x="31" y="2" width="48" height="14" rx="5" stroke="#f5f5f7" stroke-width="1.6"/>
+              <line x1="55" y1="16" x2="55" y2="27" stroke="#f5f5f7" stroke-width="1.5"/>
+              <polygon points="55,27 70,38 55,49 40,38" stroke="#d3fae4" stroke-width="1.5" fill="rgba(211,250,228,0.18)"/>
+            </svg>
+          </div>`
+        }
+      ],
+      documents: [
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d99b52 0%,#8c6b43 55%,#3b2a17 100%);padding:10px;position:relative;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span style="font-size:10px;font-weight:600;color:#140e07;">Q3 Brief</span>
+              <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#140e07;color:#f5e6d3;">DOCX</span>
+            </div>
+            <div style="height:2px;background:rgba(20,14,7,0.25);margin-bottom:6px;"></div>
+            <div style="width:85%;height:4px;border-radius:99px;background:rgba(255,245,230,0.45);margin-bottom:4px;"></div>
+            <div style="width:68%;height:4px;border-radius:99px;background:rgba(255,245,230,0.32);"></div>
+          </div>`
+        },
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#f5efe6 0%,#d8cbb8 100%);padding:10px;position:relative;">
+            <div style="position:absolute;left:18px;top:0;bottom:0;width:1px;background:rgba(222,55,48,0.4);"></div>
+            <div style="margin-left:14px;width:72%;height:4px;border-radius:99px;background:rgba(0,0,0,0.2);margin-bottom:6px;"></div>
+            <div style="margin-left:14px;width:60%;height:4px;border-radius:99px;background:rgba(0,0,0,0.14);"></div>
+          </div>`
+        },
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#4a3623 0%,#1f160e 100%);padding:10px;">
+            <div style="width:42px;height:5px;border-radius:99px;background:#d99b52;margin-bottom:6px;"></div>
+            <div style="width:80%;height:4px;border-radius:99px;background:rgba(255,255,255,0.22);"></div>
+          </div>`
+        },
+        {
+          html: `<div style="width:100%;height:100%;background:linear-gradient(180deg,#e8c8a2 0%,#9e7342 100%);padding:10px;"></div>`
+        }
+      ],
+      xyz: []
+    };
+
+    const folderState = {
+      onboarding: { open: false, offset: 0 },
+      integrations: { open: false, offset: 0 },
+      documents: { open: false, offset: 0 },
+      xyz: { open: false, offset: 0 }
+    };
+
+    function renderFolderNode(el) {
+      const key = el.dataset.folder;
+      const files = FOLDER_CONTENTS[key] || [];
+      const state = folderState[key];
+      const filesLayer = el.querySelector('.folder-files-layer');
+      const frontGlass = el.querySelector('.folder-front-glass');
+      if (!filesLayer || !frontGlass) return;
+
+      el.classList.toggle('is-open', state.open && files.length > 0);
+      filesLayer.innerHTML = '';
+
+      if (files.length === 0) {
+        frontGlass.style.setProperty('--glass-blur', '10px');
+        return;
+      }
+
+      frontGlass.style.setProperty('--glass-blur', state.open ? '14px' : files.length === 1 ? '18px' : '24px');
+
+      const closedTransforms = {
+        1: ['translateX(-50%) translateY(-2px) scale(1)'],
+        4: [
+          'translateX(-50%) translateY(-2px) scale(1)',
+          'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
+          'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)',
+          'translateX(-51%) translateY(-8px) rotate(-1.5deg) scale(0.92)'
+        ]
+      };
+
+      const openTransforms = {
+        1: ['translateX(-50%) translateY(-16px) scale(1.03)'],
+        4: [
+          'translateX(-50%) translateY(-12px) scale(1.02)',
+          'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
+          'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)',
+          'translateX(-52%) translateY(-26px) rotate(-3deg) scale(0.94)'
+        ]
+      };
+
+      const countKey = files.length === 1 ? 1 : 4;
+      const transforms = (state.open ? openTransforms : closedTransforms)[countKey];
+
+      for (let i = files.length - 1; i >= 0; i--) {
+        const idx = (i + state.offset) % files.length;
+        const card = document.createElement('div');
+        card.className = 'folder-file-card';
+        card.style.transform = transforms[i] || transforms[0];
+        card.style.zIndex = String(10 - i);
+        card.innerHTML = files[idx].html;
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (i === 0) {
+            state.open = !state.open;
+          } else {
+            state.offset = idx;
+          }
+          renderFolderNode(el);
+        });
+        filesLayer.appendChild(card);
+      }
+    }
+
+    document.querySelectorAll('.folder-3d[data-folder]').forEach((el) => {
+      renderFolderNode(el);
+
+      el.addEventListener('click', () => {
+        const key = el.dataset.folder;
+        if ((FOLDER_CONTENTS[key] || []).length === 0) return;
+        folderState[key].open = !folderState[key].open;
+        renderFolderNode(el);
+      });
+
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          el.click();
+        }
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
+        const rect = el.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width - 0.5;
+        const ny = (e.clientY - rect.top) / rect.height - 0.5;
+        el.style.setProperty('--tilt-y', `${(nx * 10).toFixed(2)}deg`);
+        el.style.setProperty('--tilt-x', `${(-ny * 8).toFixed(2)}deg`);
+      });
+
+      el.addEventListener('pointerleave', () => {
+        el.style.setProperty('--tilt-y', '0deg');
+        el.style.setProperty('--tilt-x', '0deg');
+      });
+    });
+
+    /* Interactive gentle 3D tilt on File Cover Cards (pen & mouse) */
+    document.querySelectorAll('.cute-file-card').forEach((cardEl) => {
+      cardEl.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
+        const rect = cardEl.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width - 0.5;
+        const y = (e.clientY - rect.top) / rect.height - 0.5;
+        cardEl.style.setProperty('--tilt-x', `${(-y * 8).toFixed(2)}deg`);
+        cardEl.style.setProperty('--tilt-y', `${(x * 10).toFixed(2)}deg`);
+      });
+      cardEl.addEventListener('pointerleave', () => {
+        cardEl.style.setProperty('--tilt-x', '0deg');
+        cardEl.style.setProperty('--tilt-y', '0deg');
+      });
+    });
+
+    /* Native Kotlin WebView theme bridge: setTheme('amoled' | 'light') */
+    window.setTheme = function setTheme(mode) {
+      const isLight = mode === 'light';
+      document.documentElement.classList.toggle('vellum-light', isLight);
+      document.body.classList.toggle('vellum-light', isLight);
+    };
+  </script>
+
+
+</body></html>

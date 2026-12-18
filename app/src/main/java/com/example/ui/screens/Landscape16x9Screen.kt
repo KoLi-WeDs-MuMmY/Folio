@@ -23,13 +23,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
@@ -54,6 +56,7 @@ import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
+import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SidebarFilterMode
 import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.components.FloatingIslandSurface
@@ -64,10 +67,9 @@ import com.example.ui.components.WorkspaceMainCanvas
 import com.example.ui.theme.VellumTheme
 
 /**
- * Dedicated 16:9 Landscape Workspace Screen on pure #000000 AMOLED black.
- * Every major zone floats as a detached 3D-lit rounded island separated by 12.dp #000000 gaps.
- * Top-left header has ONLY the fixed sidebar toggle and active folder breadcrumb dropdown;
- * VellumFolioLogo sits anchored at the very bottom of the floating Left Navigation Rail.
+ * Dedicated 16:9 Landscape Workspace Screen on pure #000000 AMOLED black (or #EEF1F5 Stitch Light).
+ * Top-left header contains ONLY the fixed sidebar toggle and active folder breadcrumb dropdown;
+ * Settings gear and VellumFolioLogo sit anchored at the bottom-left of the Left Navigation Rail.
  */
 @Composable
 fun Landscape16x9Screen(
@@ -76,9 +78,12 @@ fun Landscape16x9Screen(
     selectedRailTab: WorkspaceRailTab,
     filterMode: SidebarFilterMode,
     isSidebarVisible: Boolean,
+    isUnfiledSelected: Boolean,
     onSelectRailTab: (WorkspaceRailTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
+    onSelectAllLibrary: () -> Unit,
+    onSelectUnfiled: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onFolderLongClick: (FolderUiModel) -> Unit,
@@ -86,9 +91,10 @@ fun Landscape16x9Screen(
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
     onToggleSidebar: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
     onCycleSortOrder: () -> Unit,
-    onToggleFilesViewMode: () -> Unit,
+    onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onDocumentClick: (DocumentUiModel) -> Unit,
     onDocumentLongClick: (DocumentUiModel) -> Unit
 ) {
@@ -112,7 +118,7 @@ fun Landscape16x9Screen(
             .testTag("landscape_16x9_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Detached Top Bar Island (R=24.dp): Fixed Toggle + Active Folder Breadcrumb on left (NO logo)
+        // Detached Top Bar Island (R=24.dp): Fixed Toggle + Breadcrumb on left (NO logo)
         FloatingIslandSurface(
             cornerRadius = 24.dp,
             modifier = Modifier
@@ -142,12 +148,29 @@ fun Landscape16x9Screen(
                 FolderBreadcrumbDropdown(
                     currentFolderName = uiState.currentFolderName,
                     currentFolderId = uiState.currentFolderId,
+                    isUnfiledSelected = isUnfiledSelected,
                     allFolders = uiState.allFoldersFlat,
                     allDocumentsCount = uiState.allDocumentsCount,
+                    onSelectAllLibrary = onSelectAllLibrary,
+                    onSelectUnfiled = onSelectUnfiled,
                     onSelectFolder = onSelectFolder
                 )
 
                 Spacer(modifier = Modifier.weight(1f))
+
+                IconButton(
+                    onClick = onToggleTheme,
+                    modifier = Modifier.testTag("topbar_theme_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (settings.isAmoledDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = stringResource(R.string.cd_toggle_theme),
+                        tint = palette.secondaryInk,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -166,37 +189,23 @@ fun Landscape16x9Screen(
                         Icon(
                             imageVector = Icons.Outlined.Add,
                             contentDescription = null,
-                            tint = Color(0xFFF2F0EB),
+                            tint = Color(0xFFF5F5F7),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.action_new_note),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF2F0EB)
+                            color = Color(0xFFF5F5F7)
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("topbar_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = stringResource(R.string.cd_open_settings),
-                        tint = palette.secondaryInk,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }
 
-        // Detached 3-Pane Floating Islands Row (12.dp #000000 gaps)
+        // Detached 3-Pane Floating Islands Row (12.dp pure backdrop gaps)
         Row(modifier = Modifier.fillMaxSize()) {
-            // Island 1: Left Navigation Rail (R=26.dp) with VellumFolioLogo anchored at bottom-left
+            // Island 1: Left Navigation Rail (R=26.dp) with Settings Gear + VellumFolioLogo anchored at bottom-left
             FloatingIslandSurface(
                 cornerRadius = 26.dp,
                 modifier = Modifier
@@ -241,6 +250,18 @@ fun Landscape16x9Screen(
 
                     Spacer(modifier = Modifier.weight(1f))
 
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("bottom_left_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.cd_open_settings),
+                            tint = palette.secondaryInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     Box(
                         modifier = Modifier.padding(bottom = 4.dp),
                         contentAlignment = Alignment.Center
@@ -275,12 +296,15 @@ fun Landscape16x9Screen(
                             allDocumentsCount = uiState.allDocumentsCount,
                             tags = uiState.tags,
                             currentFolderId = uiState.currentFolderId,
+                            isUnfiledSelected = isUnfiledSelected,
                             expandedFolderIds = uiState.expandedFolderIds,
                             filterMode = filterMode,
                             searchQuery = uiState.searchQuery,
                             selectedTag = uiState.selectedTag,
                             onSearchQueryChange = onSearchQueryChange,
                             onFilterModeChange = onFilterModeChange,
+                            onSelectAllLibrary = onSelectAllLibrary,
+                            onSelectUnfiled = onSelectUnfiled,
                             onSelectFolder = onSelectFolder,
                             onToggleExpand = onToggleExpand,
                             onFolderLongClick = onFolderLongClick,
@@ -303,13 +327,14 @@ fun Landscape16x9Screen(
                     uiState = uiState,
                     settings = settings,
                     compactMode = false,
-                    folderCardWidth = 200.dp,
-                    folderCardHeight = 140.dp,
+                    isUnfiledSelected = isUnfiledSelected,
+                    folderCardWidth = 204.dp,
+                    folderCardHeight = 144.dp,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
                     onCycleSortOrder = onCycleSortOrder,
-                    onToggleFilesViewMode = onToggleFilesViewMode,
+                    onSetFilesViewMode = onSetFilesViewMode,
                     onDocumentClick = onDocumentClick,
                     onDocumentLongClick = onDocumentLongClick,
                     onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }

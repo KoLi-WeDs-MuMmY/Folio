@@ -350,7 +350,7 @@ fun CreateItemBottomSheet(
                 enabled = titleInput.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.sageAccent,
-                    contentColor = Color(0xFFF2F0EB)
+                    contentColor = Color(0xFFF5F5F7)
                 ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -452,7 +452,7 @@ fun FolderOptionsBottomSheet(
                 enabled = folderName.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.sageAccent,
-                    contentColor = Color(0xFFF2F0EB)
+                    contentColor = Color(0xFFF5F5F7)
                 ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -479,13 +479,13 @@ fun FolderOptionsBottomSheet(
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = null,
-                    tint = AccentTerracottaPrimary,
+                    tint = palette.errorRed,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Delete Folder & Contents",
-                    color = AccentTerracottaPrimary
+                    color = palette.errorRed
                 )
             }
         }
@@ -547,11 +547,11 @@ fun DocumentActionsBottomSheet(
                 Icon(
                     imageVector = Icons.Outlined.EditNote,
                     contentDescription = null,
-                    tint = Color(0xFFF2F0EB),
+                    tint = Color(0xFFF5F5F7),
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Open in Note Canvas", color = Color(0xFFF2F0EB))
+                Text("Open in Note Canvas", color = Color(0xFFF5F5F7))
             }
 
             Text(
@@ -586,11 +586,11 @@ fun DocumentActionsBottomSheet(
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = null,
-                    tint = AccentTerracottaPrimary,
+                    tint = palette.errorRed,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Delete Note", color = AccentTerracottaPrimary)
+                Text("Delete Note", color = palette.errorRed)
             }
         }
     }
@@ -690,7 +690,7 @@ private fun FolderAccentHexPickerRow(
                         Icon(
                             imageVector = Icons.Outlined.Check,
                             contentDescription = null,
-                            tint = Color(0xFFF2F0EB),
+                            tint = Color(0xFFF5F5F7),
                             modifier = Modifier.size(11.dp)
                         )
                     }

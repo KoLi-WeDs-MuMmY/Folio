@@ -181,6 +181,7 @@ private fun VellumRootHost(
     var selectedRailTab by rememberSaveable { mutableStateOf(WorkspaceRailTab.KNOWLEDGE_BASE) }
     var filterMode by rememberSaveable { mutableStateOf(SidebarFilterMode.FOLDERS) }
     var isSidebarVisible by rememberSaveable { mutableStateOf(true) }
+    var isUnfiledSelected by rememberSaveable { mutableStateOf(false) }
     var activeSettingsCategory by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
 
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -263,16 +264,32 @@ private fun VellumRootHost(
                                 selectedRailTab = selectedRailTab,
                                 filterMode = filterMode,
                                 isSidebarVisible = isSidebarVisible,
+                                isUnfiledSelected = isUnfiledSelected,
                                 onSelectRailTab = { selectedRailTab = it },
                                 onSearchQueryChange = libraryViewModel::updateSearchQuery,
                                 onFilterModeChange = { filterMode = it },
-                                onSelectFolder = libraryViewModel::selectFolder,
+                                onSelectAllLibrary = {
+                                    isUnfiledSelected = false
+                                    libraryViewModel.selectFolder(null)
+                                },
+                                onSelectUnfiled = {
+                                    isUnfiledSelected = true
+                                    libraryViewModel.selectFolder(null)
+                                },
+                                onSelectFolder = { id ->
+                                    isUnfiledSelected = false
+                                    libraryViewModel.selectFolder(id)
+                                },
                                 onToggleExpand = libraryViewModel::toggleFolderExpanded,
                                 onFolderLongClick = { editingFolder = it },
-                                onSelectTag = libraryViewModel::selectTag,
+                                onSelectTag = { tag ->
+                                    isUnfiledSelected = false
+                                    libraryViewModel.selectTag(tag)
+                                },
                                 onClearTag = { libraryViewModel.selectTag(null) },
                                 onAddClick = { showCreateSheet = true },
                                 onToggleSidebar = { isSidebarVisible = !isSidebarVisible },
+                                onToggleTheme = { libraryViewModel.setAmoledDark(!settings.isAmoledDark) },
                                 onOpenSettings = {
                                     libraryViewModel.refreshStorageStats()
                                     currentRoute = AppRoute.Settings
@@ -282,7 +299,7 @@ private fun VellumRootHost(
                                     val next = entries[(uiState.sortOrder.ordinal + 1) % entries.size]
                                     libraryViewModel.updateSortOrder(next)
                                 },
-                                onToggleFilesViewMode = libraryViewModel::toggleViewMode,
+                                onSetFilesViewMode = libraryViewModel::updateViewMode,
                                 onDocumentClick = { doc -> openDocumentInCanvas(doc.id) },
                                 onDocumentLongClick = { doc -> actionsDocument = doc }
                             )
@@ -292,15 +309,31 @@ private fun VellumRootHost(
                                 settings = settings,
                                 selectedRailTab = selectedRailTab,
                                 filterMode = filterMode,
+                                isUnfiledSelected = isUnfiledSelected,
                                 onSelectRailTab = { selectedRailTab = it },
                                 onSearchQueryChange = libraryViewModel::updateSearchQuery,
                                 onFilterModeChange = { filterMode = it },
-                                onSelectFolder = libraryViewModel::selectFolder,
+                                onSelectAllLibrary = {
+                                    isUnfiledSelected = false
+                                    libraryViewModel.selectFolder(null)
+                                },
+                                onSelectUnfiled = {
+                                    isUnfiledSelected = true
+                                    libraryViewModel.selectFolder(null)
+                                },
+                                onSelectFolder = { id ->
+                                    isUnfiledSelected = false
+                                    libraryViewModel.selectFolder(id)
+                                },
                                 onToggleExpand = libraryViewModel::toggleFolderExpanded,
                                 onFolderLongClick = { editingFolder = it },
-                                onSelectTag = libraryViewModel::selectTag,
+                                onSelectTag = { tag ->
+                                    isUnfiledSelected = false
+                                    libraryViewModel.selectTag(tag)
+                                },
                                 onClearTag = { libraryViewModel.selectTag(null) },
                                 onAddClick = { showCreateSheet = true },
+                                onToggleTheme = { libraryViewModel.setAmoledDark(!settings.isAmoledDark) },
                                 onOpenSettings = {
                                     libraryViewModel.refreshStorageStats()
                                     currentRoute = AppRoute.Settings
@@ -310,7 +343,7 @@ private fun VellumRootHost(
                                     val next = entries[(uiState.sortOrder.ordinal + 1) % entries.size]
                                     libraryViewModel.updateSortOrder(next)
                                 },
-                                onToggleFilesViewMode = libraryViewModel::toggleViewMode,
+                                onSetFilesViewMode = libraryViewModel::updateViewMode,
                                 onDocumentClick = { doc -> openDocumentInCanvas(doc.id) },
                                 onDocumentLongClick = { doc -> actionsDocument = doc }
                             )

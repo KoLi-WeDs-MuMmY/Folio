@@ -39,7 +39,9 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderSpecial
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
@@ -84,21 +86,26 @@ fun KnowledgeBaseSidebar(
     allDocumentsCount: Int,
     tags: List<TagUiModel>,
     currentFolderId: String?,
+    isUnfiledSelected: Boolean,
     expandedFolderIds: Set<String>,
     filterMode: SidebarFilterMode,
     searchQuery: String,
     selectedTag: String?,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
+    onSelectAllLibrary: () -> Unit,
+    onSelectUnfiled: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onSelectTag: (String) -> Unit,
     onAddClick: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     onFolderLongClick: (FolderUiModel) -> Unit = {},
     showBottomBrandFooter: Boolean = false
 ) {
     val palette = VellumTheme.palette
+    val unfiledCount = (allDocumentsCount - folderTree.sumOf { it.fileCount }).coerceAtLeast(0)
 
     Column(
         modifier = modifier
@@ -142,7 +149,7 @@ fun KnowledgeBaseSidebar(
                 .padding(horizontal = 12.dp)
                 .height(44.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(palette.recessedWell.copy(alpha = if (palette.isDark) 0.72f else 0.90f))
+                .background(palette.recessedWell.copy(alpha = if (palette.isDark) 0.85f else 0.92f))
                 .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -214,8 +221,12 @@ fun KnowledgeBaseSidebar(
                     FolderTreeList(
                         folderTree = folderTree,
                         allDocumentsCount = allDocumentsCount,
+                        unfiledCount = unfiledCount,
                         currentFolderId = currentFolderId,
+                        isUnfiledSelected = isUnfiledSelected,
                         expandedFolderIds = expandedFolderIds,
+                        onSelectAllLibrary = onSelectAllLibrary,
+                        onSelectUnfiled = onSelectUnfiled,
                         onSelectFolder = onSelectFolder,
                         onToggleExpand = onToggleExpand,
                         onFolderLongClick = onFolderLongClick
@@ -231,18 +242,31 @@ fun KnowledgeBaseSidebar(
             }
         }
 
+        // Bottom-left anchor for Settings gear + Vellum V-folio logo (Portrait drawer)
         if (showBottomBrandFooter) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(start = 10.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("bottom_left_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.cd_open_settings),
+                        tint = palette.secondaryInk,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
                 VellumFolioLogo(
                     size = 24.dp,
                     contentDescription = stringResource(R.string.cd_brand_logo)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(9.dp))
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -340,14 +364,19 @@ private fun SegmentedFoldersTagsControl(
 private fun FolderTreeList(
     folderTree: List<FolderUiModel>,
     allDocumentsCount: Int,
+    unfiledCount: Int,
     currentFolderId: String?,
+    isUnfiledSelected: Boolean,
     expandedFolderIds: Set<String>,
+    onSelectAllLibrary: () -> Unit,
+    onSelectUnfiled: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onFolderLongClick: (FolderUiModel) -> Unit
 ) {
     val palette = VellumTheme.palette
-    val isRootSelected = currentFolderId == null
+    val isAllLibrarySelected = currentFolderId == null && !isUnfiledSelected
+    val isUnfiledBucketSelected = currentFolderId == null && isUnfiledSelected
 
     Column(
         modifier = Modifier
@@ -355,48 +384,29 @@ private fun FolderTreeList(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 2.dp)
     ) {
-        // Root Library row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isRootSelected) palette.selectedRowSurface else Color.Transparent)
-                .clickable { onSelectFolder(null) }
-                .padding(horizontal = 10.dp)
-                .testTag("tree_folder_root"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.FolderSpecial,
-                contentDescription = null,
-                tint = if (isRootSelected) palette.sageActive else palette.secondaryInk,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(9.dp))
-            Text(
-                text = "All Library",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = if (isRootSelected) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = if (isRootSelected) palette.primaryInk else palette.secondaryInk,
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                shape = CircleShape,
-                color = if (isRootSelected) palette.sageChipBg else palette.cardSurface,
-                modifier = if (!isRootSelected) Modifier.border(1.dp, palette.cardBorder, CircleShape) else Modifier
-            ) {
-                Text(
-                    text = allDocumentsCount.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
-                    color = if (isRootSelected) palette.sageActive else palette.secondaryInk,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-            }
-        }
+        // Bucket 1: All Library
+        SidebarBucketRow(
+            icon = Icons.Outlined.FolderSpecial,
+            label = "All Library",
+            count = allDocumentsCount,
+            selected = isAllLibrarySelected,
+            onClick = onSelectAllLibrary,
+            testTag = "tree_folder_root"
+        )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Bucket 2: Unfiled (synced to real DB root-note count)
+        SidebarBucketRow(
+            icon = Icons.Outlined.Inbox,
+            label = stringResource(R.string.label_unfiled),
+            count = unfiledCount,
+            selected = isUnfiledBucketSelected,
+            onClick = onSelectUnfiled,
+            testTag = "tree_bucket_unfiled"
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
 
         folderTree.forEach { folder ->
             FolderTreeBranch(
@@ -410,6 +420,57 @@ private fun FolderTreeList(
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SidebarBucketRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val palette = VellumTheme.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) palette.selectedRowSurface else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) palette.sageActive else palette.secondaryInk,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(9.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (selected) palette.primaryInk else palette.secondaryInk,
+            modifier = Modifier.weight(1f)
+        )
+        Surface(
+            shape = CircleShape,
+            color = if (selected) palette.sageChipBg else palette.cardSurface,
+            modifier = if (!selected) Modifier.border(1.dp, palette.cardBorder, CircleShape) else Modifier
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                color = if (selected) palette.sageActive else palette.secondaryInk,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 
