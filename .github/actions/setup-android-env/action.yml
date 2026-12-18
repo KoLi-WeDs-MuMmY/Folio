@@ -1,5 +1,5 @@
 name: "Setup Android Build Environment"
-description: "Configures JDK, Gradle caching, debug keystore, and .env defaults for Vellum Android CI/CD."
+description: "Configures JDK, Android SDK 37 & licenses, Gradle caching, debug keystore, and .env defaults for Vellum Android CI/CD."
 
 inputs:
   java-version:
@@ -16,16 +16,45 @@ runs:
         distribution: "temurin"
         java-version: ${{ inputs.java-version }}
 
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+
+    - name: Accept Android SDK licenses and ensure API 37 platform & build-tools
+      shell: bash
+      run: |
+        SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        mkdir -p "${SDK_DIR}/licenses"
+        yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+        AVAILABLE_PKGS=$(sdkmanager --list 2>/dev/null || true)
+        PLATFORM_PKG=$(echo "$AVAILABLE_PKGS" | grep -oE 'platforms;android-37(\.[0-9]+)?' | head -n 1 || true)
+        BUILD_TOOLS_PKG=$(echo "$AVAILABLE_PKGS" | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | head -n 1 || true)
+
+        sdkmanager "platform-tools" \
+          "${BUILD_TOOLS_PKG:-build-tools;37.0.0}" \
+          "${PLATFORM_PKG:-platforms;android-37.0}"
+
     - name: Prepare Gradle wrapper and local signing/env files
       shell: bash
       run: |
         chmod +x ./gradlew
-        if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-          base64 -d debug.keystore.base64 > debug.keystore
+        if [ ! -f debug.keystore ]; then
+          if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          else
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
         fi
         if [ ! -f .env ] && [ -f .env.example ]; then
           cp .env.example .env
         fi
+        echo "GRADLE_OPTS=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" >> "$GITHUB_ENV"
 
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@v4
