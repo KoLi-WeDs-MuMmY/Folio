@@ -12,7 +12,9 @@
     <string name="cd_clear_search">Clear search</string>
     <string name="cd_folder_dropdown">Switch active folder</string>
     <string name="cd_open_settings">Open workspace settings</string>
+    <string name="cd_back_to_library">Back to workspace</string>
     <string name="cd_close_sheet">Close sheet</string>
+    <string name="cd_folder_options">Folder options</string>
     <string name="label_library">Library</string>
     <string name="action_new_note">New Note</string>
     <string name="hint_search">Search…</string>

@@ -2,11 +2,20 @@ package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
 import com.example.data.VellumSampleData
+import com.example.model.AccentPreset
+import com.example.model.AppRoute
 import com.example.model.AvatarStyle
 import com.example.model.FileKind
+import com.example.model.FilesViewMode
 import com.example.model.FolderNode
+import com.example.model.FolderTint
 import com.example.model.IntegrationBadge
+import com.example.model.LibrarySortOrder
 import com.example.model.NoteFileItem
+import com.example.model.PaperTemplate
+import com.example.model.PressureCurve
+import com.example.model.PreviewCoverStyle
+import com.example.model.SettingsCategory
 import com.example.model.SidebarFilterMode
 import com.example.model.WorkspaceRailTab
 import com.example.model.WorkspaceTag
@@ -19,34 +28,96 @@ import java.util.UUID
 
 class VellumViewModel : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        createInitialState()
-    )
+    private val _uiState = MutableStateFlow(createInitialState())
     val uiState: StateFlow<WorkspaceUiState> = _uiState.asStateFlow()
 
     private fun createInitialState(): WorkspaceUiState {
         val folders = VellumSampleData.initialFolders
         val files = VellumSampleData.initialFiles
         return WorkspaceUiState(
-            isDarkTheme = true,
             folders = folders,
             files = files,
             folderCounts = computeRecursiveFolderCounts(folders, files)
         )
     }
 
-    fun setDarkTheme(isDark: Boolean) {
-        _uiState.update { it.copy(isDarkTheme = isDark) }
-    }
-
+    // Navigation & Full-Screen Settings
     fun openSettings() {
-        _uiState.update { it.copy(isSettingsOpen = true) }
+        _uiState.update { it.copy(currentRoute = AppRoute.SETTINGS, isPortraitDrawerOpen = false) }
     }
 
     fun closeSettings() {
-        _uiState.update { it.copy(isSettingsOpen = false) }
+        _uiState.update { it.copy(currentRoute = AppRoute.WORKSPACE) }
     }
 
+    fun selectSettingsCategory(category: SettingsCategory) {
+        _uiState.update { it.copy(activeSettingsCategory = category) }
+    }
+
+    // Settings Controls (Apply Live Across Workspace)
+    fun setDarkTheme(isDark: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(isAmoledDark = isDark)) }
+    }
+
+    fun setAccentPreset(preset: AccentPreset) {
+        _uiState.update { it.copy(settings = it.settings.copy(accentPreset = preset)) }
+    }
+
+    fun setFrostedGlassIntensity(intensity: Float) {
+        _uiState.update { it.copy(settings = it.settings.copy(frostedGlassIntensity = intensity.coerceIn(0.25f, 1f))) }
+    }
+
+    fun setPalmRejection(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(palmRejection = enabled)) }
+    }
+
+    fun setPressureCurve(curve: PressureCurve) {
+        _uiState.update { it.copy(settings = it.settings.copy(pressureCurve = curve)) }
+    }
+
+    fun setDefaultPaperTemplate(template: PaperTemplate) {
+        _uiState.update { it.copy(settings = it.settings.copy(defaultPaperTemplate = template)) }
+    }
+
+    fun setAutoCollapseToolbar(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(autoCollapseToolbar = enabled)) }
+    }
+
+    fun setDefaultFilesViewMode(mode: FilesViewMode) {
+        _uiState.update { it.copy(filesViewMode = mode) }
+    }
+
+    fun setDefaultSortOrder(order: LibrarySortOrder) {
+        _uiState.update { it.copy(settings = it.settings.copy(defaultSortOrder = order)) }
+    }
+
+    fun setLiveFolderPreviews(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(liveFolderPreviews = enabled)) }
+    }
+
+    fun setAutoSync(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(autoSyncEnabled = enabled)) }
+    }
+
+    fun triggerManualBackup() {
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(lastSyncedLabel = "Backed up just now"),
+                statusMessage = "Exported archival backup (${it.files.size} files)"
+            )
+        }
+    }
+
+    fun clearThumbnailCache() {
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(thumbnailCacheMb = 0.0f),
+                statusMessage = "Cleared thumbnail cache"
+            )
+        }
+    }
+
+    // Workspace Controls
     fun selectRailTab(tab: WorkspaceRailTab) {
         _uiState.update { it.copy(selectedRailTab = tab) }
     }
@@ -62,11 +133,7 @@ class VellumViewModel : ViewModel() {
 
     fun toggleFilesViewMode() {
         _uiState.update { state ->
-            val next = if (state.filesViewMode == com.example.model.FilesViewMode.GRID) {
-                com.example.model.FilesViewMode.LIST
-            } else {
-                com.example.model.FilesViewMode.GRID
-            }
+            val next = if (state.filesViewMode == FilesViewMode.GRID) FilesViewMode.LIST else FilesViewMode.GRID
             state.copy(filesViewMode = next)
         }
     }
@@ -107,10 +174,6 @@ class VellumViewModel : ViewModel() {
         _uiState.update { it.copy(isSidebarVisible = !it.isSidebarVisible) }
     }
 
-    fun togglePortraitDrawer() {
-        _uiState.update { it.copy(isPortraitDrawerOpen = !it.isPortraitDrawerOpen) }
-    }
-
     fun setPortraitDrawerOpen(open: Boolean) {
         _uiState.update { it.copy(isPortraitDrawerOpen = open) }
     }
@@ -131,21 +194,44 @@ class VellumViewModel : ViewModel() {
         _uiState.update { it.copy(isCreateSheetOpen = false) }
     }
 
-    fun createFolder(name: String) {
+    fun openFolderOptions(folder: FolderNode) {
+        _uiState.update { it.copy(editingFolder = folder) }
+    }
+
+    fun closeFolderOptions() {
+        _uiState.update { it.copy(editingFolder = null) }
+    }
+
+    fun updateFolder(folderId: String, newName: String, newTint: FolderTint) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.update { state ->
+            val updatedFolders = state.folders.map { folder ->
+                if (folder.id == folderId) folder.copy(name = trimmed, tint = newTint) else folder
+            }
+            state.copy(
+                folders = updatedFolders,
+                editingFolder = null,
+                statusMessage = "Updated folder \"$trimmed\""
+            )
+        }
+    }
+
+    /**
+     * Creates a new empty folder (0 files, empty previewDocuments so ZERO peeking sheets render).
+     */
+    fun createFolder(name: String, tint: FolderTint = FolderTint.SAGE) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         _uiState.update { state ->
             val newId = "folder_${UUID.randomUUID().toString().take(6)}"
-            val tints = com.example.model.FolderTint.entries
-            val tint = tints[state.folders.size % tints.size]
             val newFolder = FolderNode(
                 id = newId,
                 name = trimmed,
                 parentId = state.activeFolderId,
                 tint = tint,
-                peekStyle = com.example.model.PreviewCoverStyle.LINED_NOTES,
+                previewDocuments = emptyList(), // 0 files => zero peeking documents
                 badges = listOf(IntegrationBadge.VELLUM_INK),
-                hasPeekingPages = true,
                 tags = listOf("notes")
             )
             val updatedFolders = state.folders + newFolder
@@ -159,35 +245,54 @@ class VellumViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Creates a new note and updates ONLY the target folder's (and its ancestors') saved preview snapshot.
+     */
     fun createNote(title: String, summary: String) {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
         val normalizedName = if (trimmed.contains(".")) trimmed else "$trimmed.vellum"
+        val coverStyle = when (uiState.value.settings.defaultPaperTemplate) {
+            PaperTemplate.RULED -> PreviewCoverStyle.LINED_NOTES
+            PaperTemplate.GRID, PaperTemplate.DOTTED -> PreviewCoverStyle.FLOWCHART_DIAGRAM
+            PaperTemplate.BLANK -> PreviewCoverStyle.HANDWRITTEN_SKETCH
+        }
         _uiState.update { state ->
             val newFile = NoteFileItem(
                 id = "note_${UUID.randomUUID().toString().take(6)}",
                 folderId = state.activeFolderId,
                 name = normalizedName,
                 kind = FileKind.NOTE,
-                coverStyle = com.example.model.PreviewCoverStyle.HANDWRITTEN_SKETCH,
+                coverStyle = coverStyle,
                 addedByName = "You",
                 addedByEmail = "studio@vellum.io",
                 avatarInitials = "V",
                 avatarStyle = AvatarStyle.SAGE_INITIAL,
                 modifiedRelative = "Just now",
+                modifiedOrder = 0,
                 pageCount = 1,
                 tags = listOf("notes", "draft"),
                 previewHeading = trimmed,
                 previewSummary = summary.ifBlank { "Fresh blank archival sheet ready for handwriting, diagrams, and structured highlights." },
                 previewSections = listOf(
                     "01 · Initial Capture — Added inside ${state.folders.find { it.id == state.activeFolderId }?.name ?: "Library"}.",
-                    "02 · Next Step — Tap to expand ink tools and margin annotations in Phase 2."
+                    "02 · Template — Created with ${state.settings.defaultPaperTemplate.label} paper preset."
                 )
             )
             val updatedFiles = listOf(newFile) + state.files
+            val ancestorIds = collectAncestorIds(state.activeFolderId, state.folders)
+            val updatedFolders = state.folders.map { folder ->
+                if (folder.id in ancestorIds) {
+                    val nextDocs = (listOf(coverStyle) + folder.previewDocuments).distinct().take(2)
+                    folder.copy(previewDocuments = nextDocs)
+                } else {
+                    folder
+                }
+            }
             state.copy(
+                folders = updatedFolders,
                 files = updatedFiles,
-                folderCounts = computeRecursiveFolderCounts(state.folders, updatedFiles),
+                folderCounts = computeRecursiveFolderCounts(updatedFolders, updatedFiles),
                 isCreateSheetOpen = false,
                 previewFile = newFile,
                 statusMessage = "Added \"$normalizedName\""
@@ -231,7 +336,7 @@ class VellumViewModel : ViewModel() {
     fun visibleFiles(state: WorkspaceUiState): List<NoteFileItem> {
         val query = state.searchQuery.trim()
         val tag = state.selectedTag
-        return state.files.filter { file ->
+        val filtered = state.files.filter { file ->
             val matchesQuery = query.isEmpty() ||
                 file.name.contains(query, ignoreCase = true) ||
                 file.previewHeading.contains(query, ignoreCase = true)
@@ -243,9 +348,24 @@ class VellumViewModel : ViewModel() {
             }
             matchesQuery && matchesTag && matchesFolder
         }
+        return when (state.settings.defaultSortOrder) {
+            LibrarySortOrder.MODIFIED -> filtered.sortedBy { it.modifiedOrder }
+            LibrarySortOrder.NAME -> filtered.sortedBy { it.previewHeading.lowercase() }
+            LibrarySortOrder.PAGES -> filtered.sortedByDescending { it.pageCount }
+        }
     }
 
     companion object {
+        private fun collectAncestorIds(startFolderId: String, folders: List<FolderNode>): Set<String> {
+            val map = folders.associateBy { it.id }
+            val result = mutableSetOf<String>()
+            var current: FolderNode? = map[startFolderId]
+            while (current != null && result.add(current.id)) {
+                current = current.parentId?.let { map[it] }
+            }
+            return result
+        }
+
         fun computeRecursiveFolderCounts(
             folders: List<FolderNode>,
             files: List<NoteFileItem>

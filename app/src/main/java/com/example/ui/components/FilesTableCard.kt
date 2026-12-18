@@ -54,21 +54,15 @@ fun FilesTableCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (!palette.isDark) {
-                    Modifier.shadow(
-                        elevation = palette.cardShadowElevation,
-                        shape = RoundedCornerShape(14.dp),
-                        ambientColor = palette.shadowTint.copy(alpha = 0.08f),
-                        spotColor = palette.shadowTint.copy(alpha = 0.12f)
-                    )
-                } else {
-                    Modifier
-                }
+            .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = palette.shadowColor,
+                spotColor = palette.shadowColor
             )
-            .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(16.dp))
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = palette.cardSurface
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -76,7 +70,7 @@ fun FilesTableCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.railSidebarSurface.copy(alpha = if (palette.isDark) 0.55f else 0.45f))
+                    .background(palette.selectedRowSurface.copy(alpha = 0.60f))
                     .padding(horizontal = 18.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

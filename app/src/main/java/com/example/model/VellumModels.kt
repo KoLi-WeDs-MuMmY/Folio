@@ -1,5 +1,10 @@
 package com.example.model
 
+enum class AppRoute {
+    WORKSPACE,
+    SETTINGS
+}
+
 enum class WorkspaceRailTab {
     HOME,
     KNOWLEDGE_BASE,
@@ -15,6 +20,40 @@ enum class SidebarFilterMode {
 enum class FilesViewMode {
     GRID,
     LIST
+}
+
+enum class LibrarySortOrder {
+    MODIFIED,
+    NAME,
+    PAGES
+}
+
+enum class AccentPreset(val label: String) {
+    SAGE("Sage"),
+    SLATE_BLUE("Slate Blue"),
+    WARM_OCHRE("Warm Ochre"),
+    TERRACOTTA("Terracotta")
+}
+
+enum class PressureCurve(val label: String) {
+    SOFT("Soft"),
+    BALANCED("Balanced"),
+    FIRM("Firm")
+}
+
+enum class PaperTemplate(val label: String) {
+    BLANK("Blank"),
+    RULED("Ruled"),
+    GRID("Grid"),
+    DOTTED("Dotted")
+}
+
+enum class SettingsCategory(val label: String) {
+    APPEARANCE("Appearance"),
+    CANVAS_STYLUS("Canvas & Stylus"),
+    LIBRARY_FOLDERS("Library & Folders"),
+    SYNC_BACKUP("Sync & Backup"),
+    STORAGE_ABOUT("Storage & About")
 }
 
 enum class FolderTint {
@@ -59,9 +98,8 @@ data class FolderNode(
     val name: String,
     val parentId: String?,
     val tint: FolderTint = FolderTint.SAGE,
-    val peekStyle: PreviewCoverStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
-    val badges: List<IntegrationBadge>,
-    val hasPeekingPages: Boolean = true,
+    val previewDocuments: List<PreviewCoverStyle> = emptyList(),
+    val badges: List<IntegrationBadge> = emptyList(),
     val tags: List<String> = emptyList()
 )
 
@@ -76,6 +114,7 @@ data class NoteFileItem(
     val avatarInitials: String,
     val avatarStyle: AvatarStyle,
     val modifiedRelative: String,
+    val modifiedOrder: Int,
     val pageCount: Int,
     val tags: List<String>,
     val previewHeading: String,
@@ -88,8 +127,28 @@ data class WorkspaceTag(
     val count: Int
 )
 
+data class WorkspaceSettingsState(
+    val isAmoledDark: Boolean = true,
+    val accentPreset: AccentPreset = AccentPreset.SAGE,
+    val frostedGlassIntensity: Float = 0.72f,
+    val palmRejection: Boolean = true,
+    val pressureCurve: PressureCurve = PressureCurve.BALANCED,
+    val defaultPaperTemplate: PaperTemplate = PaperTemplate.RULED,
+    val autoCollapseToolbar: Boolean = false,
+    val defaultSortOrder: LibrarySortOrder = LibrarySortOrder.MODIFIED,
+    val liveFolderPreviews: Boolean = true,
+    val autoSyncEnabled: Boolean = true,
+    val cloudProviderLabel: String = "Vellum Cloud · Connected",
+    val lastSyncedLabel: String = "Synced 2m ago",
+    val thumbnailCacheMb: Float = 38.4f,
+    val notesStorageMb: Float = 214.0f,
+    val pdfStorageMb: Float = 492.5f
+)
+
 data class WorkspaceUiState(
-    val isDarkTheme: Boolean = true,
+    val currentRoute: AppRoute = AppRoute.WORKSPACE,
+    val activeSettingsCategory: SettingsCategory = SettingsCategory.APPEARANCE,
+    val settings: WorkspaceSettingsState = WorkspaceSettingsState(),
     val selectedRailTab: WorkspaceRailTab = WorkspaceRailTab.KNOWLEDGE_BASE,
     val filterMode: SidebarFilterMode = SidebarFilterMode.FOLDERS,
     val filesViewMode: FilesViewMode = FilesViewMode.GRID,
@@ -104,6 +163,6 @@ data class WorkspaceUiState(
     val isPortraitDrawerOpen: Boolean = false,
     val previewFile: NoteFileItem? = null,
     val isCreateSheetOpen: Boolean = false,
-    val isSettingsOpen: Boolean = false,
+    val editingFolder: FolderNode? = null,
     val statusMessage: String? = null
 )

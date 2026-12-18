@@ -31,9 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AvatarStyle
 import com.example.model.IntegrationBadge
-import com.example.ui.theme.MutedOchre
-import com.example.ui.theme.MutedSlateBlue
-import com.example.ui.theme.MutedTerracotta
+import com.example.ui.theme.AccentOchrePrimary
+import com.example.ui.theme.AccentSlateBluePrimary
+import com.example.ui.theme.AccentTerracottaPrimary
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumSansFamily
 import com.example.ui.theme.VellumTheme
@@ -124,8 +124,8 @@ private fun IntegrationBadgeDot(badge: IntegrationBadge) {
         IntegrationBadge.DRIVE -> Color(0xFF282D2F)
         IntegrationBadge.NOTION -> Color(0xFF202426)
         IntegrationBadge.SLACK -> Color(0xFF2F463B)
-        IntegrationBadge.WORD -> MutedSlateBlue
-        IntegrationBadge.SLIDES -> MutedTerracotta
+        IntegrationBadge.WORD -> AccentSlateBluePrimary
+        IntegrationBadge.SLIDES -> AccentTerracottaPrimary
         IntegrationBadge.VELLUM_INK -> palette.sageAccent
     }
     Box(
@@ -244,10 +244,10 @@ fun OwnerAvatarBadge(
             InitialCircle(initials = initials, bg = palette.sageChipBg, fg = palette.sageActive, modifier = modifier)
         }
         AvatarStyle.OCHRE_INITIAL -> {
-            InitialCircle(initials = initials, bg = MutedOchre.copy(alpha = 0.22f), fg = MutedOchre, modifier = modifier)
+            InitialCircle(initials = initials, bg = AccentOchrePrimary.copy(alpha = 0.22f), fg = AccentOchrePrimary, modifier = modifier)
         }
         AvatarStyle.SLATE_INITIAL -> {
-            InitialCircle(initials = initials, bg = MutedSlateBlue.copy(alpha = 0.25f), fg = palette.primaryInk, modifier = modifier)
+            InitialCircle(initials = initials, bg = AccentSlateBluePrimary.copy(alpha = 0.25f), fg = palette.primaryInk, modifier = modifier)
         }
     }
 }

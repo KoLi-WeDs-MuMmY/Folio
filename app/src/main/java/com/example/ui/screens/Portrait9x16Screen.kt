@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,16 +31,11 @@ import androidx.compose.material.icons.outlined.ViewSidebar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
@@ -49,10 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.FolderNode
 import com.example.model.NoteFileItem
@@ -60,16 +59,17 @@ import com.example.model.SidebarFilterMode
 import com.example.model.WorkspaceRailTab
 import com.example.model.WorkspaceTag
 import com.example.model.WorkspaceUiState
+import com.example.ui.components.FloatingIslandSurface
+import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
-import com.example.ui.components.VellumFolioLogo
 import com.example.ui.components.WorkspaceMainCanvas
-import com.example.ui.theme.EditorialSerifFamily
 import com.example.ui.theme.VellumTheme
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated 9:16 Portrait Screen.
- * Fixed top-left sidebar toggle immediately right of the V-folio logo opens ModalNavigationDrawer.
+ * Dedicated 9:16 Portrait Workspace Screen on pure #000000 AMOLED black.
+ * Detached floating Top Bar (R=24dp), Main Workspace Island (R=24dp), and Floating Pill Bottom Dock (R=28dp).
+ * VellumFolioLogo sits in the bottom-left of the Library drawer and subtly in the workspace bottom-right footer.
  */
 @Composable
 fun Portrait9x16Screen(
@@ -83,6 +83,7 @@ fun Portrait9x16Screen(
     onFilterModeChange: (SidebarFilterMode) -> Unit,
     onSelectFolder: (String) -> Unit,
     onToggleExpand: (String) -> Unit,
+    onFolderLongClick: (FolderNode) -> Unit,
     onSelectTag: (String) -> Unit,
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
@@ -111,11 +112,15 @@ fun Portrait9x16Screen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        modifier = Modifier.testTag("portrait_9x16_root"),
+        scrimColor = Color.Black.copy(alpha = 0.72f),
+        modifier = Modifier
+            .background(palette.rootBackdrop)
+            .testTag("portrait_9x16_root"),
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = palette.railSidebarSurface,
-                drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                drawerContainerColor = palette.islandTop,
+                drawerContentColor = palette.primaryInk,
+                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
                 modifier = Modifier
                     .width(304.dp)
                     .fillMaxHeight()
@@ -136,6 +141,10 @@ fun Portrait9x16Screen(
                         scope.launch { drawerState.close() }
                     },
                     onToggleExpand = onToggleExpand,
+                    onFolderLongClick = { folder ->
+                        scope.launch { drawerState.close() }
+                        onFolderLongClick(folder)
+                    },
                     onSelectTag = { tag ->
                         onSelectTag(tag)
                         scope.launch { drawerState.close() }
@@ -143,176 +152,110 @@ fun Portrait9x16Screen(
                     onAddClick = {
                         scope.launch { drawerState.close() }
                         onAddClick()
-                    }
+                    },
+                    showBottomBrandFooter = true
                 )
             }
         }
     ) {
-        Scaffold(
-            containerColor = palette.canvasBackground,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
-                Surface(
-                    color = palette.railSidebarSurface,
-                    shadowElevation = 0.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.rootBackdrop)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 12.dp)
+        ) {
+            // Detached Floating Top Bar Island (R=24.dp, 12.dp horizontal margin)
+            FloatingIslandSurface(
+                cornerRadius = 24.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .height(58.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 6.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                if (drawerState.isOpen) drawerState.close() else drawerState.open()
+                            }
+                        },
+                        modifier = Modifier.testTag("fixed_sidebar_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ViewSidebar,
+                            contentDescription = stringResource(R.string.cd_toggle_sidebar),
+                            tint = palette.secondaryInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    FolderBreadcrumbDropdown(
+                        activeFolder = activeFolder,
+                        allFolders = uiState.folders,
+                        folderCounts = uiState.folderCounts,
+                        onSelectFolder = onSelectFolder,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.sageAccent,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onAddClick)
+                            .testTag("topbar_new_note_button")
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .padding(start = 14.dp, end = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            VellumFolioLogo(
-                                size = 24.dp,
-                                contentDescription = stringResource(R.string.cd_brand_logo)
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = null,
+                                tint = Color(0xFFF2F0EB),
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            // Fixed-position toggle button immediately right of the V-folio logo
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        if (drawerState.isOpen) drawerState.close() else drawerState.open()
-                                    }
-                                },
-                                modifier = Modifier.testTag("fixed_sidebar_toggle_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ViewSidebar,
-                                    contentDescription = stringResource(R.string.cd_toggle_sidebar),
-                                    tint = palette.secondaryInk,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
                             Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = EditorialSerifFamily,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = palette.primaryInk
+                                text = stringResource(R.string.action_new_note),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFF2F0EB)
                             )
-
-                            Spacer(modifier = Modifier.weight(1f))
-
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = palette.sageAccent,
-                                modifier = Modifier
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onAddClick)
-                                    .testTag("topbar_new_note_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF2F0EB),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.action_new_note),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color(0xFFF2F0EB)
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier.testTag("topbar_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = stringResource(R.string.cd_open_settings),
-                                    tint = palette.secondaryInk,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
                         }
-                        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
                     }
-                }
-            },
-            bottomBar = {
-                Surface(
-                    color = palette.railSidebarSurface,
-                    shadowElevation = 0.dp
-                ) {
-                    Column {
-                        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
-                        NavigationBar(
-                            containerColor = palette.railSidebarSurface,
-                            windowInsets = WindowInsets.navigationBars,
-                            tonalElevation = 0.dp
-                        ) {
-                            NavigationBarItem(
-                                selected = uiState.selectedRailTab == WorkspaceRailTab.HOME,
-                                onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (uiState.selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
-                                        contentDescription = stringResource(R.string.cd_rail_home)
-                                    )
-                                },
-                                label = { Text("Home") },
-                                colors = portraitNavColors()
-                            )
-                            NavigationBarItem(
-                                selected = uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
-                                onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
-                                        contentDescription = stringResource(R.string.cd_rail_library)
-                                    )
-                                },
-                                label = { Text("Library") },
-                                colors = portraitNavColors()
-                            )
-                            NavigationBarItem(
-                                selected = uiState.selectedRailTab == WorkspaceRailTab.SYNC,
-                                onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.SwapHoriz,
-                                        contentDescription = stringResource(R.string.cd_rail_sync)
-                                    )
-                                },
-                                label = { Text("Sync") },
-                                colors = portraitNavColors()
-                            )
-                            NavigationBarItem(
-                                selected = uiState.selectedRailTab == WorkspaceRailTab.INSIGHTS,
-                                onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.BarChart,
-                                        contentDescription = stringResource(R.string.cd_rail_insights)
-                                    )
-                                },
-                                label = { Text("Stats") },
-                                colors = portraitNavColors()
-                            )
-                        }
+
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("topbar_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.cd_open_settings),
+                            tint = palette.secondaryInk,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
-        ) { innerPadding ->
-            Box(
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Detached Main Workspace Island (R=24.dp, 12.dp horizontal margin)
+            FloatingIslandSurface(
+                cornerRadius = 24.dp,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
             ) {
                 WorkspaceMainCanvas(
                     selectedRailTab = uiState.selectedRailTab,
@@ -324,25 +267,116 @@ fun Portrait9x16Screen(
                     visibleFiles = visibleFiles,
                     selectedTag = uiState.selectedTag,
                     filesViewMode = uiState.filesViewMode,
+                    frostedIntensity = uiState.settings.frostedGlassIntensity,
+                    showLiveFolderPreviews = uiState.settings.liveFolderPreviews,
                     compactMode = true,
-                    folderCardWidth = 186.dp,
-                    folderCardHeight = 152.dp,
+                    folderCardWidth = 188.dp,
+                    folderCardHeight = 132.dp,
                     onSelectFolder = onSelectFolder,
+                    onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
                     onToggleFilesViewMode = onToggleFilesViewMode,
                     onFileClick = onFileClick,
-                    onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }
+                    onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
+                    showBottomRightLogo = drawerState.isClosed
                 )
+            }
+
+            // Floating Detached Pill Dock (R=28.dp) with 16.dp horizontal and 12.dp bottom margin
+            FloatingIslandSurface(
+                cornerRadius = 28.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    .height(64.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    FloatingDockItem(
+                        selected = uiState.selectedRailTab == WorkspaceRailTab.HOME,
+                        icon = if (uiState.selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
+                        label = "Home",
+                        contentDescription = stringResource(R.string.cd_rail_home),
+                        onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
+                        modifier = Modifier.weight(1f).testTag("portrait_dock_home")
+                    )
+                    FloatingDockItem(
+                        selected = uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
+                        icon = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
+                        label = "Library",
+                        contentDescription = stringResource(R.string.cd_rail_library),
+                        onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
+                        modifier = Modifier.weight(1f).testTag("portrait_dock_library")
+                    )
+                    FloatingDockItem(
+                        selected = uiState.selectedRailTab == WorkspaceRailTab.SYNC,
+                        icon = Icons.Outlined.SwapHoriz,
+                        label = "Sync",
+                        contentDescription = stringResource(R.string.cd_rail_sync),
+                        onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
+                        modifier = Modifier.weight(1f).testTag("portrait_dock_sync")
+                    )
+                    FloatingDockItem(
+                        selected = uiState.selectedRailTab == WorkspaceRailTab.INSIGHTS,
+                        icon = Icons.Outlined.BarChart,
+                        label = "Stats",
+                        contentDescription = stringResource(R.string.cd_rail_insights),
+                        onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
+                        modifier = Modifier.weight(1f).testTag("portrait_dock_stats")
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun portraitNavColors() = NavigationBarItemDefaults.colors(
-    selectedIconColor = VellumTheme.palette.sageActive,
-    selectedTextColor = VellumTheme.palette.primaryInk,
-    indicatorColor = VellumTheme.palette.sageChipBg,
-    unselectedIconColor = VellumTheme.palette.secondaryInk,
-    unselectedTextColor = VellumTheme.palette.secondaryInk
-)
+private fun FloatingDockItem(
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = VellumTheme.palette
+    Column(
+        modifier = modifier
+            .height(50.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) palette.sageChipBg else Color.Transparent)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, palette.sageBorder, RoundedCornerShape(20.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (selected) palette.sageActive else palette.secondaryInk,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (selected) palette.primaryInk else palette.secondaryInk,
+            maxLines = 1
+        )
+    }
+}

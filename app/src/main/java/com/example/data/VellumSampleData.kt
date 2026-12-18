@@ -15,9 +15,11 @@ object VellumSampleData {
             name = "General Knowledge",
             parentId = null,
             tint = FolderTint.SAGE,
-            peekStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
+            previewDocuments = listOf(
+                PreviewCoverStyle.HANDWRITTEN_SKETCH,
+                PreviewCoverStyle.EDITORIAL_PDF
+            ),
             badges = listOf(IntegrationBadge.NOTION, IntegrationBadge.DRIVE),
-            hasPeekingPages = true,
             tags = listOf("onboarding", "architecture", "handbook")
         ),
         FolderNode(
@@ -25,9 +27,11 @@ object VellumSampleData {
             name = "Onboarding",
             parentId = "general_knowledge",
             tint = FolderTint.SAGE,
-            peekStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
+            previewDocuments = listOf(
+                PreviewCoverStyle.HANDWRITTEN_SKETCH,
+                PreviewCoverStyle.EDITORIAL_PDF
+            ),
             badges = listOf(IntegrationBadge.DRIVE, IntegrationBadge.NOTION),
-            hasPeekingPages = true,
             tags = listOf("onboarding", "handbook")
         ),
         FolderNode(
@@ -35,9 +39,8 @@ object VellumSampleData {
             name = "Subfolder 1",
             parentId = "onboarding",
             tint = FolderTint.SLATE_BLUE,
-            peekStyle = PreviewCoverStyle.FLOWCHART_DIAGRAM,
+            previewDocuments = listOf(PreviewCoverStyle.HANDWRITTEN_SKETCH),
             badges = listOf(IntegrationBadge.VELLUM_INK, IntegrationBadge.NOTION),
-            hasPeekingPages = true,
             tags = listOf("onboarding", "research")
         ),
         FolderNode(
@@ -45,9 +48,8 @@ object VellumSampleData {
             name = "Subfolder 2",
             parentId = "onboarding",
             tint = FolderTint.AMBER,
-            peekStyle = PreviewCoverStyle.LINED_NOTES,
+            previewDocuments = listOf(PreviewCoverStyle.ROADMAP_DOC),
             badges = listOf(IntegrationBadge.DRIVE, IntegrationBadge.SLACK),
-            hasPeekingPages = true,
             tags = listOf("onboarding", "sync")
         ),
         FolderNode(
@@ -55,9 +57,8 @@ object VellumSampleData {
             name = "Integrations",
             parentId = "general_knowledge",
             tint = FolderTint.SLATE_BLUE,
-            peekStyle = PreviewCoverStyle.FLOWCHART_DIAGRAM,
+            previewDocuments = listOf(PreviewCoverStyle.FLOWCHART_DIAGRAM),
             badges = listOf(IntegrationBadge.NOTION, IntegrationBadge.SLACK, IntegrationBadge.DRIVE),
-            hasPeekingPages = true,
             tags = listOf("sync", "architecture")
         ),
         FolderNode(
@@ -65,9 +66,8 @@ object VellumSampleData {
             name = "Documents",
             parentId = "general_knowledge",
             tint = FolderTint.AMBER,
-            peekStyle = PreviewCoverStyle.LINED_NOTES,
+            previewDocuments = listOf(PreviewCoverStyle.LINED_NOTES),
             badges = listOf(IntegrationBadge.WORD, IntegrationBadge.SLIDES),
-            hasPeekingPages = true,
             tags = listOf("roadmap", "handbook")
         ),
         FolderNode(
@@ -75,9 +75,8 @@ object VellumSampleData {
             name = "Onboarding Design",
             parentId = null,
             tint = FolderTint.TERRACOTTA,
-            peekStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
+            previewDocuments = listOf(PreviewCoverStyle.HANDWRITTEN_SKETCH),
             badges = listOf(IntegrationBadge.VELLUM_INK, IntegrationBadge.SLIDES),
-            hasPeekingPages = true,
             tags = listOf("design", "onboarding")
         ),
         FolderNode(
@@ -85,9 +84,8 @@ object VellumSampleData {
             name = "Team Interviews",
             parentId = null,
             tint = FolderTint.SLATE_BLUE,
-            peekStyle = PreviewCoverStyle.LINED_NOTES,
+            previewDocuments = listOf(PreviewCoverStyle.EDITORIAL_PDF),
             badges = listOf(IntegrationBadge.NOTION, IntegrationBadge.VELLUM_INK),
-            hasPeekingPages = true,
             tags = listOf("research", "interviews")
         )
     )
@@ -104,6 +102,7 @@ object VellumSampleData {
             avatarInitials = "KP",
             avatarStyle = AvatarStyle.PORTRAIT_PHOTO,
             modifiedRelative = "2h ago",
+            modifiedOrder = 1,
             pageCount = 14,
             tags = listOf("onboarding", "handbook"),
             previewHeading = "Workspace Onboarding Guide",
@@ -125,12 +124,13 @@ object VellumSampleData {
             avatarInitials = "A",
             avatarStyle = AvatarStyle.SAGE_INITIAL,
             modifiedRelative = "Yesterday",
+            modifiedOrder = 3,
             pageCount = 8,
             tags = listOf("roadmap", "architecture"),
             previewHeading = "Vellum Q3–Q4 Product Roadmap",
-            previewSummary = "Phase-by-phase blueprint outlining spatial folder ergonomics, dark studio surface hierarchy, and multi-device ink synchronization.",
+            previewSummary = "Phase-by-phase blueprint outlining spatial folder ergonomics, AMOLED studio surface hierarchy, and multi-device ink synchronization.",
             previewSections = listOf(
-                "Phase 1 · Tactile Library UI — Dark obsidian workspace, fixed sidebar ergonomics, and synced recursive folder hierarchy.",
+                "Phase 1 · Tactile Library UI — Pure #000000 AMOLED islands, fixed sidebar ergonomics, and synced recursive folder hierarchy.",
                 "Phase 2 · Infinite Note Canvas — Vector ink engine, pressure curves, and real-time collaborative PDF markup.",
                 "Phase 3 · Contextual Indexing — Instant tag clustering and cross-notebook citation backlinks."
             )
@@ -146,13 +146,14 @@ object VellumSampleData {
             avatarInitials = "C",
             avatarStyle = AvatarStyle.OCHRE_INITIAL,
             modifiedRelative = "5h ago",
+            modifiedOrder = 2,
             pageCount = 6,
             tags = listOf("design", "architecture"),
             previewHeading = "Spatial Canvas & Frosted Pocket Sketches",
             previewSummary = "Handwritten architectural notebook exploring frosted pocket folders, ink pressure curves, and cover grid density.",
             previewSections = listOf(
                 "• Frosted front flap softly blurs lower 40% of peeking sheets while keeping top headers razor sharp.",
-                "• 3:4 portrait cover thumbnails make PDFs and handwritten notes effortless to recognize at a glance."
+                "• Tall cover thumbnails make PDFs and handwritten notes effortless to recognize at a glance."
             )
         ),
         NoteFileItem(
@@ -166,6 +167,7 @@ object VellumSampleData {
             avatarInitials = "M",
             avatarStyle = AvatarStyle.SLATE_INITIAL,
             modifiedRelative = "1d ago",
+            modifiedOrder = 4,
             pageCount = 5,
             tags = listOf("sync", "architecture"),
             previewHeading = "Sync Pipeline & State Flow",
@@ -186,6 +188,7 @@ object VellumSampleData {
             avatarInitials = "KP",
             avatarStyle = AvatarStyle.PORTRAIT_PHOTO,
             modifiedRelative = "4h ago",
+            modifiedOrder = 2,
             pageCount = 4,
             tags = listOf("onboarding", "handbook"),
             previewHeading = "First-Week Rituals & Setup",
@@ -207,6 +210,7 @@ object VellumSampleData {
             avatarInitials = "C",
             avatarStyle = AvatarStyle.OCHRE_INITIAL,
             modifiedRelative = "3d ago",
+            modifiedOrder = 6,
             pageCount = 6,
             tags = listOf("onboarding", "research"),
             previewHeading = "Archival Terminology & Tags",
@@ -227,6 +231,7 @@ object VellumSampleData {
             avatarInitials = "A",
             avatarStyle = AvatarStyle.SAGE_INITIAL,
             modifiedRelative = "1d ago",
+            modifiedOrder = 4,
             pageCount = 5,
             tags = listOf("design", "research"),
             previewHeading = "Editorial Font Pairing Notes",
@@ -247,6 +252,7 @@ object VellumSampleData {
             avatarInitials = "KP",
             avatarStyle = AvatarStyle.PORTRAIT_PHOTO,
             modifiedRelative = "5d ago",
+            modifiedOrder = 7,
             pageCount = 9,
             tags = listOf("onboarding", "interviews"),
             previewHeading = "Mentor Pairing & Check-in Notes",
@@ -267,6 +273,7 @@ object VellumSampleData {
             avatarInitials = "M",
             avatarStyle = AvatarStyle.SLATE_INITIAL,
             modifiedRelative = "6h ago",
+            modifiedOrder = 3,
             pageCount = 11,
             tags = listOf("sync", "architecture"),
             previewHeading = "Cloud Bridge & Badge Mapping",
@@ -287,6 +294,7 @@ object VellumSampleData {
             avatarInitials = "A",
             avatarStyle = AvatarStyle.SAGE_INITIAL,
             modifiedRelative = "2d ago",
+            modifiedOrder = 5,
             pageCount = 18,
             tags = listOf("roadmap", "handbook"),
             previewHeading = "2026 Studio Architecture Brief",
@@ -307,13 +315,14 @@ object VellumSampleData {
             avatarInitials = "C",
             avatarStyle = AvatarStyle.OCHRE_INITIAL,
             modifiedRelative = "3h ago",
+            modifiedOrder = 2,
             pageCount = 7,
             tags = listOf("design", "onboarding"),
             previewHeading = "Folder Card Elevation & Peeking Pages",
             previewSummary = "Visual explorations of stacked paper corners, crisp borders, and folder hover lift.",
             previewSections = listOf(
-                "Layer 1: Precision 1.dp borders framing dark slate cards.",
-                "Layer 2: Tilted ivory PDF and note sheets tucked behind the front tab."
+                "Layer 1: Precision specular bevels framing AMOLED floating islands.",
+                "Layer 2: Tilted ivory PDF and note sheets tucked behind the frosted front flap."
             )
         ),
         NoteFileItem(
@@ -327,6 +336,7 @@ object VellumSampleData {
             avatarInitials = "M",
             avatarStyle = AvatarStyle.SLATE_INITIAL,
             modifiedRelative = "1d ago",
+            modifiedOrder = 4,
             pageCount = 12,
             tags = listOf("research", "interviews"),
             previewHeading = "Customer Interview Takeaways",

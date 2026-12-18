@@ -11,9 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,7 +42,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +72,7 @@ import com.example.R
 import com.example.model.FolderNode
 import com.example.model.SidebarFilterMode
 import com.example.model.WorkspaceTag
+import com.example.ui.theme.EditorialSerifFamily
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 
@@ -90,27 +92,29 @@ fun KnowledgeBaseSidebar(
     onToggleExpand: (String) -> Unit,
     onSelectTag: (String) -> Unit,
     onAddClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFolderLongClick: (FolderNode) -> Unit = {},
+    showBottomBrandFooter: Boolean = false
 ) {
     val palette = VellumTheme.palette
 
     Column(
         modifier = modifier
-            .background(palette.railSidebarSurface)
             .fillMaxHeight()
+            .padding(vertical = 4.dp)
     ) {
-        // Clean sidebar header ("Library" + "+"), no sidebar toggle inside so title never truncates
+        // Clean sidebar header ("Library" + "+") without full-bleed edge-to-edge dividers
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
-                .padding(start = 18.dp, end = 6.dp),
+                .height(52.dp)
+                .padding(start = 18.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.label_library),
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = palette.primaryInk,
@@ -131,24 +135,25 @@ fun KnowledgeBaseSidebar(
             }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
-
-        // Search input row
+        // Recessed pill search bar (replaces full-bleed dividers)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .background(palette.canvasBackground.copy(alpha = if (palette.isDark) 0.55f else 0.7f))
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 12.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.recessedWell.copy(alpha = if (palette.isDark) 0.72f else 0.90f))
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = stringResource(R.string.cd_search_icon),
                 tint = palette.mutedInk,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
@@ -186,8 +191,6 @@ fun KnowledgeBaseSidebar(
             }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
-
         Spacer(modifier = Modifier.height(12.dp))
 
         SegmentedFoldersTagsControl(
@@ -214,7 +217,8 @@ fun KnowledgeBaseSidebar(
                         activeFolderId = activeFolderId,
                         expandedFolderIds = expandedFolderIds,
                         onSelectFolder = onSelectFolder,
-                        onToggleExpand = onToggleExpand
+                        onToggleExpand = onToggleExpand,
+                        onFolderLongClick = onFolderLongClick
                     )
                 }
                 SidebarFilterMode.TAGS -> {
@@ -224,6 +228,29 @@ fun KnowledgeBaseSidebar(
                         onSelectTag = onSelectTag
                     )
                 }
+            }
+        }
+
+        if (showBottomBrandFooter) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VellumFolioLogo(
+                    size = 24.dp,
+                    contentDescription = stringResource(R.string.cd_brand_logo)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = EditorialSerifFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = palette.secondaryInk
+                )
             }
         }
     }
@@ -259,26 +286,15 @@ private fun SegmentedFoldersTagsControl(
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .then(
-                    if (!palette.isDark) {
-                        Modifier.shadow(
-                            elevation = 2.dp,
-                            shape = RoundedCornerShape(8.dp),
-                            ambientColor = palette.shadowTint.copy(alpha = 0.12f)
-                        )
-                    } else {
-                        Modifier
-                    }
+                .shadow(
+                    elevation = 4.dp,
+                    shape = RoundedCornerShape(8.dp),
+                    ambientColor = palette.shadowColor,
+                    spotColor = palette.shadowColor
                 )
                 .clip(RoundedCornerShape(8.dp))
                 .background(palette.cardSurface)
-                .then(
-                    if (palette.isDark) {
-                        Modifier.border(1.dp, palette.cardBorder, RoundedCornerShape(8.dp))
-                    } else {
-                        Modifier
-                    }
-                )
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(8.dp))
         )
 
         Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
@@ -327,7 +343,8 @@ private fun FolderTreeList(
     activeFolderId: String,
     expandedFolderIds: Set<String>,
     onSelectFolder: (String) -> Unit,
-    onToggleExpand: (String) -> Unit
+    onToggleExpand: (String) -> Unit,
+    onFolderLongClick: (FolderNode) -> Unit
 ) {
     val rootFolders = folders.filter { it.parentId == null }
     Column(
@@ -345,13 +362,15 @@ private fun FolderTreeList(
                 activeFolderId = activeFolderId,
                 expandedFolderIds = expandedFolderIds,
                 onSelectFolder = onSelectFolder,
-                onToggleExpand = onToggleExpand
+                onToggleExpand = onToggleExpand,
+                onFolderLongClick = onFolderLongClick
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderTreeBranch(
     folder: FolderNode,
@@ -361,7 +380,8 @@ private fun FolderTreeBranch(
     activeFolderId: String,
     expandedFolderIds: Set<String>,
     onSelectFolder: (String) -> Unit,
-    onToggleExpand: (String) -> Unit
+    onToggleExpand: (String) -> Unit,
+    onFolderLongClick: (FolderNode) -> Unit
 ) {
     val palette = VellumTheme.palette
     val children = allFolders.filter { it.parentId == folder.id }
@@ -421,9 +441,12 @@ private fun FolderTreeBranch(
                 }
             }
             .padding(start = indentDp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(if (isSelected) palette.selectedRowSurface else Color.Transparent)
-            .clickable { onSelectFolder(folder.id) }
+            .combinedClickable(
+                onClick = { onSelectFolder(folder.id) },
+                onLongClick = { onFolderLongClick(folder) }
+            )
             .padding(start = 6.dp, end = 8.dp)
             .testTag("tree_folder_${folder.id}"),
         verticalAlignment = Alignment.CenterVertically
@@ -511,7 +534,8 @@ private fun FolderTreeBranch(
                     activeFolderId = activeFolderId,
                     expandedFolderIds = expandedFolderIds,
                     onSelectFolder = onSelectFolder,
-                    onToggleExpand = onToggleExpand
+                    onToggleExpand = onToggleExpand,
+                    onFolderLongClick = onFolderLongClick
                 )
             }
         }
@@ -538,7 +562,7 @@ private fun TagFilterList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(if (isSelected) palette.sageChipBg else Color.Transparent)
                     .clickable { onSelectTag(tag.name) }
                     .padding(horizontal = 12.dp)
