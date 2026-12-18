@@ -87,35 +87,49 @@ class LibraryWebCacheManager(private val appContext: Context) {
         uiState: LibraryUiState,
         settings: VellumSettingsState,
         isUnfiledSelected: Boolean,
+        isTrashSelected: Boolean,
         allFoldersRaw: List<FolderEntity>,
         allDocsRaw: List<DocumentEntity>
     ): SnapshotBuildResult = withContext(Dispatchers.IO) {
-        val docsByFolder = allDocsRaw.groupBy { it.folderId }
-        val childrenByParent = allFoldersRaw.groupBy { it.parentId }
+        val activeFoldersRaw = allFoldersRaw.filter { !it.isTrashed }
+        val activeDocsRaw = allDocsRaw.filter { !it.isTrashed }
+        val docsByFolder = activeDocsRaw.groupBy { it.folderId }
+        val childrenByParent = activeFoldersRaw.groupBy { it.parentId }
 
-        val visibleFolders = if (isUnfiledSelected && uiState.currentFolderId == null && uiState.searchQuery.isBlank()) {
-            emptyList()
-        } else {
-            uiState.childFolders
+        val visibleFolders = when {
+            isTrashSelected -> uiState.trashedFolders
+            isUnfiledSelected && uiState.currentFolderId == null && uiState.searchQuery.isBlank() -> emptyList()
+            else -> uiState.childFolders
         }
 
-        val activeFolder = uiState.currentFolderId?.let { id ->
-            uiState.allFoldersFlat.firstOrNull { it.id == id }
+        val visibleDocs = if (isTrashSelected) uiState.trashedDocuments else uiState.documents
+
+        val activeFolder = if (isTrashSelected) {
+            null
+        } else {
+            uiState.currentFolderId?.let { id ->
+                uiState.allFoldersFlat.firstOrNull { it.id == id }
+            }
         }
 
         val foldersArray = JSONArray()
         visibleFolders.forEach { folder ->
+            val docsForPreview = if (isTrashSelected) {
+                allDocsRaw.filter { it.folderId == folder.id }
+            } else {
+                collectBranchDocuments(folder.id, childrenByParent, docsByFolder)
+            }
             val cachedFolderJson = getOrBuildFolderEntry(
                 folder = folder,
-                docsInBranch = collectBranchDocuments(folder.id, childrenByParent, docsByFolder),
-                childFolders = childrenByParent[folder.id].orEmpty(),
+                docsInBranch = docsForPreview,
+                childFolders = if (isTrashSelected) emptyList() else childrenByParent[folder.id].orEmpty(),
                 showLivePreviews = settings.liveFolderPreviews
             )
             foldersArray.put(cachedFolderJson)
         }
 
         val filesArray = JSONArray()
-        uiState.documents.forEachIndexed { index, doc ->
+        visibleDocs.forEachIndexed { index, doc ->
             val cachedDocJson = getOrBuildDocumentEntry(doc, index)
             filesArray.put(cachedDocJson)
         }
@@ -128,14 +142,20 @@ class LibraryWebCacheManager(private val appContext: Context) {
             put("themeMode", themeMode)
             put("frostedBlurEnabled", settings.frostedBlurEnabled)
             put("frostedGlassIntensity", frostedIntensity.toDouble())
-            put("currentFolderId", uiState.currentFolderId ?: JSONObject.NULL)
-            put("currentFolderName", uiState.currentFolderName)
-            put("isUnfiledSelected", isUnfiledSelected && uiState.currentFolderId == null)
-            put("selectedTag", uiState.selectedTag ?: JSONObject.NULL)
+            put("currentFolderId", if (isTrashSelected) JSONObject.NULL else (uiState.currentFolderId ?: JSONObject.NULL))
+            put("currentFolderName", when {
+                isTrashSelected -> "Trash"
+                isUnfiledSelected && uiState.currentFolderId == null -> "Unfiled"
+                else -> uiState.currentFolderName
+            })
+            put("isUnfiledSelected", !isTrashSelected && isUnfiledSelected && uiState.currentFolderId == null)
+            put("isTrashSelected", isTrashSelected)
+            put("trashedCount", uiState.trashedCount)
+            put("selectedTag", if (isTrashSelected) JSONObject.NULL else (uiState.selectedTag ?: JSONObject.NULL))
             put("searchQuery", uiState.searchQuery)
             put("sortOrderLabel", uiState.sortOrder.label)
             put("viewMode", viewMode)
-            put("showActiveFolderBanner", activeFolder != null && visibleFolders.isEmpty())
+            put("showActiveFolderBanner", !isTrashSelected && activeFolder != null && visibleFolders.isEmpty())
             if (activeFolder != null) {
                 put("activeFolder", JSONObject().apply {
                     put("id", activeFolder.id)
@@ -159,6 +179,16 @@ class LibraryWebCacheManager(private val appContext: Context) {
             lastSnapshotJson = jsonString
         }
         SnapshotBuildResult(jsonString = jsonString, snapshotHash = rawPreHash)
+    }
+
+    fun removeCachedDocument(docId: String) {
+        val safeDoc = sanitizeFileName(docId)
+        memoryFileCache.remove(docId)
+        File(filesCacheDir, "$safeDoc.json").delete()
+        coversCacheDir.listFiles()?.forEach { existing ->
+            if (existing.name.startsWith("${safeDoc}_v")) existing.delete()
+        }
+        lastSnapshotHash = null
     }
 
     fun clearCoverCache() {

@@ -25,5 +25,7 @@ data class FolderEntity(
     val parentId: String? = null,
     val accentColorHex: String = "#5B7E6C",
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val isTrashed: Boolean = false,
+    val trashedAt: Long? = null
 )

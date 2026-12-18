@@ -109,6 +109,7 @@ fun SettingsScreen(
     onSetAccentPreset: (AccentPreset) -> Unit,
     onSetFrostedBlurEnabled: (Boolean) -> Unit,
     onSetFrostedIntensity: (Float) -> Unit,
+    onSetLaunchSoundEnabled: (Boolean) -> Unit = {},
     onSetPalmRejection: (Boolean) -> Unit,
     onSetPressureCurve: (PressureCurve) -> Unit,
     onSetPaperTemplate: (PageTemplate) -> Unit,
@@ -284,6 +285,7 @@ fun SettingsScreen(
                             onSetAccentPreset = onSetAccentPreset,
                             onSetFrostedBlurEnabled = onSetFrostedBlurEnabled,
                             onSetFrostedIntensity = onSetFrostedIntensity,
+                            onSetLaunchSoundEnabled = onSetLaunchSoundEnabled,
                             onSetPalmRejection = onSetPalmRejection,
                             onSetPressureCurve = onSetPressureCurve,
                             onSetPaperTemplate = onSetPaperTemplate,
@@ -320,6 +322,7 @@ fun SettingsScreen(
                                 onSetAccentPreset = onSetAccentPreset,
                                 onSetFrostedBlurEnabled = onSetFrostedBlurEnabled,
                                 onSetFrostedIntensity = onSetFrostedIntensity,
+                                onSetLaunchSoundEnabled = onSetLaunchSoundEnabled,
                                 onSetPalmRejection = onSetPalmRejection,
                                 onSetPressureCurve = onSetPressureCurve,
                                 onSetPaperTemplate = onSetPaperTemplate,
@@ -350,6 +353,7 @@ private fun SettingsSectionContent(
     onSetAccentPreset: (AccentPreset) -> Unit,
     onSetFrostedBlurEnabled: (Boolean) -> Unit,
     onSetFrostedIntensity: (Float) -> Unit,
+    onSetLaunchSoundEnabled: (Boolean) -> Unit,
     onSetPalmRejection: (Boolean) -> Unit,
     onSetPressureCurve: (PressureCurve) -> Unit,
     onSetPaperTemplate: (PageTemplate) -> Unit,
@@ -468,6 +472,14 @@ private fun SettingsSectionContent(
                         modifier = Modifier.testTag("settings_frost_slider")
                     )
                 }
+
+                SettingsToggleRow(
+                    title = "Launch Sound Effects",
+                    subtitle = "Play soft editorial chime and stroke draw during app opening",
+                    checked = settings.launchSoundEnabled,
+                    onCheckedChange = onSetLaunchSoundEnabled,
+                    testTag = "settings_launch_sound_switch"
+                )
             }
 
             SettingsCategory.CANVAS_STYLUS -> {

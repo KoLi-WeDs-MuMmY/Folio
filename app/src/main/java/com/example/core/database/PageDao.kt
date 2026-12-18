@@ -17,6 +17,9 @@ interface PageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPages(pages: List<PageEntity>)
 
+    @Query("SELECT * FROM pages WHERE documentId = :documentId ORDER BY pageIndex ASC")
+    suspend fun getPagesForDocument(documentId: String): List<PageEntity>
+
     @Query("DELETE FROM pages WHERE documentId = :documentId")
     suspend fun deletePagesForDocument(documentId: String)
 }

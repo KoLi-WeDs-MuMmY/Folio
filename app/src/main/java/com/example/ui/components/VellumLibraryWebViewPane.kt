@@ -5,6 +5,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -23,7 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
@@ -37,11 +42,9 @@ private const val VELLUM_VIRTUAL_HOST = "vellum.local"
 private const val VELLUM_ENTRY_URL = "https://vellum.local/assets/index.html"
 
 /**
- * Offline-capable Android WebView hosting the exact HTML/CSS/JS Vellum Folders & Files
- * browser pane over a local virtual origin (https://vellum.local/).
- *
- * Reads cached snapshots & cover PNGs directly via shouldInterceptRequest with zero per-item
- * JS-bridge queries, and syncs live AMOLED/Light theme changes and user actions cleanly.
+ * Offline-capable Android WebView hosting the Vellum Folders & Files browser pane over
+ * https://vellum.local/ with direct-access caching, 3-stage touch gestures (260ms anim/drag,
+ * 700ms options), cross-boundary drag-and-drop coordinates, and web-ready signaling.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -56,9 +59,16 @@ fun VellumLibraryWebViewPane(
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onCycleSortOrder: () -> Unit,
     onClearTag: () -> Unit,
+    onEmptyTrash: () -> Unit = {},
+    onDropItemOnFolder: (itemType: String, itemId: String, targetFolderId: String) -> Unit = { _, _, _ -> },
+    onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit = { _, _, _ -> },
+    onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit = { _, _, _ -> },
+    onExternalDragCancel: () -> Unit = {},
+    onWebReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
 
     val currentOnOpenFolder by rememberUpdatedState(onOpenFolder)
     val currentOnFolderLongPress by rememberUpdatedState(onFolderLongPress)
@@ -67,9 +77,17 @@ fun VellumLibraryWebViewPane(
     val currentOnSetFilesViewMode by rememberUpdatedState(onSetFilesViewMode)
     val currentOnCycleSortOrder by rememberUpdatedState(onCycleSortOrder)
     val currentOnClearTag by rememberUpdatedState(onClearTag)
+    val currentOnEmptyTrash by rememberUpdatedState(onEmptyTrash)
+    val currentOnDropItemOnFolder by rememberUpdatedState(onDropItemOnFolder)
+    val currentOnExternalDragMove by rememberUpdatedState(onExternalDragMove)
+    val currentOnExternalDragEnd by rememberUpdatedState(onExternalDragEnd)
+    val currentOnExternalDragCancel by rememberUpdatedState(onExternalDragCancel)
+    val currentOnWebReady by rememberUpdatedState(onWebReady)
 
     var isPageLoaded by remember { mutableStateOf(false) }
     var lastPushedSnapshotHash by remember { mutableStateOf<String?>(null) }
+    var webViewRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val webBridge: VellumWebBridge = remember<VellumWebBridge> {
         VellumWebBridge(
@@ -86,7 +104,36 @@ fun VellumLibraryWebViewPane(
                 currentOnSetFilesViewMode(mapped)
             },
             onCycleSortAction = { currentOnCycleSortOrder() },
-            onClearTagAction = { currentOnClearTag() }
+            onClearTagAction = { currentOnClearTag() },
+            onEmptyTrashAction = { currentOnEmptyTrash() },
+            onDropOnFolderAction = { itemType, itemId, targetId ->
+                currentOnDropItemOnFolder(itemType, itemId, targetId)
+            },
+            onDragMoveAction = { itemType, itemId, cssX, cssY ->
+                val rootPx = Offset(
+                    x = webViewRootOrigin.x + cssX * density.density,
+                    y = webViewRootOrigin.y + cssY * density.density
+                )
+                currentOnExternalDragMove(itemType, itemId, rootPx)
+            },
+            onDragEndAction = { itemType, itemId, cssX, cssY ->
+                val rootPx = Offset(
+                    x = webViewRootOrigin.x + cssX * density.density,
+                    y = webViewRootOrigin.y + cssY * density.density
+                )
+                currentOnExternalDragEnd(itemType, itemId, rootPx)
+            },
+            onDragCancelAction = { currentOnExternalDragCancel() },
+            onHapticAction = { kind ->
+                val view = webViewRef ?: return@VellumWebBridge
+                val feedback = if (kind == "medium") {
+                    HapticFeedbackConstants.LONG_PRESS
+                } else {
+                    HapticFeedbackConstants.CLOCK_TICK
+                }
+                view.performHapticFeedback(feedback)
+            },
+            onWebReadyAction = { currentOnWebReady() }
         )
     }
 
@@ -151,7 +198,9 @@ fun VellumLibraryWebViewPane(
     }
 
     DisposableEffect(webView) {
+        webViewRef = webView
         onDispose {
+            webViewRef = null
             webView.stopLoading()
             webView.removeJavascriptInterface("VellumBridge")
             webView.destroy()
@@ -183,6 +232,9 @@ fun VellumLibraryWebViewPane(
         factory = { webView },
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                webViewRootOrigin = coords.positionInRoot()
+            }
             .testTag("vellum_library_webview")
     )
 }
@@ -198,7 +250,14 @@ private class VellumWebBridge(
     private val onDocumentLongPressAction: (String) -> Unit,
     private val onSetViewModeAction: (String) -> Unit,
     private val onCycleSortAction: () -> Unit,
-    private val onClearTagAction: () -> Unit
+    private val onClearTagAction: () -> Unit,
+    private val onEmptyTrashAction: () -> Unit,
+    private val onDropOnFolderAction: (String, String, String) -> Unit,
+    private val onDragMoveAction: (String, String, Float, Float) -> Unit,
+    private val onDragEndAction: (String, String, Float, Float) -> Unit,
+    private val onDragCancelAction: () -> Unit,
+    private val onHapticAction: (String) -> Unit,
+    private val onWebReadyAction: () -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -235,6 +294,41 @@ private class VellumWebBridge(
     @JavascriptInterface
     fun onClearTag() {
         mainHandler.post { onClearTagAction() }
+    }
+
+    @JavascriptInterface
+    fun onEmptyTrash() {
+        mainHandler.post { onEmptyTrashAction() }
+    }
+
+    @JavascriptInterface
+    fun onDropItemOnFolder(itemType: String, itemId: String, targetFolderId: String) {
+        mainHandler.post { onDropOnFolderAction(itemType, itemId, targetFolderId) }
+    }
+
+    @JavascriptInterface
+    fun onDragMove(itemType: String, itemId: String, cssX: Float, cssY: Float, vw: Float, vh: Float) {
+        mainHandler.post { onDragMoveAction(itemType, itemId, cssX, cssY) }
+    }
+
+    @JavascriptInterface
+    fun onDragEnd(itemType: String, itemId: String, cssX: Float, cssY: Float) {
+        mainHandler.post { onDragEndAction(itemType, itemId, cssX, cssY) }
+    }
+
+    @JavascriptInterface
+    fun onDragCancel() {
+        mainHandler.post { onDragCancelAction() }
+    }
+
+    @JavascriptInterface
+    fun onHapticTick(kind: String) {
+        mainHandler.post { onHapticAction(kind) }
+    }
+
+    @JavascriptInterface
+    fun onWebReady() {
+        mainHandler.post { onWebReadyAction() }
     }
 }
 

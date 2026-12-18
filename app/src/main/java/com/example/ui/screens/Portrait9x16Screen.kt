@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,14 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,13 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.data.LibraryWebCacheManager
@@ -59,7 +51,6 @@ import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SidebarFilterMode
-import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
@@ -68,9 +59,9 @@ import com.example.ui.theme.VellumTheme
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated 9:16 Portrait Workspace Screen on pure #000000 AMOLED black (or #EEF1F5 Stitch Light).
- * Detached floating Top Bar (R=24dp), Main Workspace Island (R=24dp), and Floating Pill Bottom Dock (R=28dp).
- * Settings gear + VellumFolioLogo sit anchored at bottom-left of the Library drawer.
+ * Dedicated 9:16 Portrait Workspace Screen with zero bottom navigation dock —
+ * Library is the sole workspace canvas with a slide-over 3D drawer hosting the
+ * collapsible tree, Trash bucket, and bottom-left Settings + brand footer.
  */
 @Composable
 fun Portrait9x16Screen(
@@ -78,14 +69,16 @@ fun Portrait9x16Screen(
     settings: VellumSettingsState,
     cacheManager: LibraryWebCacheManager,
     webSnapshot: LibraryWebCacheManager.SnapshotBuildResult?,
-    selectedRailTab: WorkspaceRailTab,
     filterMode: SidebarFilterMode,
     isUnfiledSelected: Boolean,
-    onSelectRailTab: (WorkspaceRailTab) -> Unit,
+    isTrashSelected: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
     onSelectAllLibrary: () -> Unit,
     onSelectUnfiled: () -> Unit,
+    onSelectTrash: () -> Unit,
+    onTrashLongClick: () -> Unit,
+    onEmptyTrash: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onFolderLongClick: (FolderUiModel) -> Unit,
@@ -97,7 +90,12 @@ fun Portrait9x16Screen(
     onCycleSortOrder: () -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onDocumentClick: (DocumentUiModel) -> Unit,
-    onDocumentLongClick: (DocumentUiModel) -> Unit
+    onDocumentLongClick: (DocumentUiModel) -> Unit,
+    onDropItemOnFolder: (itemType: String, itemId: String, targetFolderId: String) -> Unit,
+    onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
+    onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
+    onExternalDragCancel: () -> Unit,
+    onWebReady: () -> Unit
 ) {
     val palette = VellumTheme.palette
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -105,7 +103,7 @@ fun Portrait9x16Screen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        scrimColor = Color.Black.copy(alpha = 0.72f),
+        scrimColor = Color.Black.copy(alpha = if (palette.isDark) 0.78f else 0.44f),
         modifier = Modifier
             .background(palette.rootBackdrop)
             .testTag("portrait_9x16_root"),
@@ -113,17 +111,20 @@ fun Portrait9x16Screen(
             ModalDrawerSheet(
                 drawerContainerColor = palette.islandTop,
                 drawerContentColor = palette.primaryInk,
-                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                 modifier = Modifier
-                    .width(304.dp)
+                    .width(308.dp)
                     .fillMaxHeight()
             ) {
                 KnowledgeBaseSidebar(
                     folderTree = uiState.folderTree,
                     allDocumentsCount = uiState.allDocumentsCount,
+                    unfiledCount = uiState.unfiledDocumentsCount,
+                    trashedCount = uiState.trashedCount,
                     tags = uiState.tags,
                     currentFolderId = uiState.currentFolderId,
                     isUnfiledSelected = isUnfiledSelected,
+                    isTrashSelected = isTrashSelected,
                     expandedFolderIds = uiState.expandedFolderIds,
                     filterMode = filterMode,
                     searchQuery = uiState.searchQuery,
@@ -137,6 +138,14 @@ fun Portrait9x16Screen(
                     onSelectUnfiled = {
                         onSelectUnfiled()
                         scope.launch { drawerState.close() }
+                    },
+                    onSelectTrash = {
+                        onSelectTrash()
+                        scope.launch { drawerState.close() }
+                    },
+                    onTrashLongClick = {
+                        scope.launch { drawerState.close() }
+                        onTrashLongClick()
                     },
                     onSelectFolder = { id ->
                         onSelectFolder(id)
@@ -169,15 +178,16 @@ fun Portrait9x16Screen(
                 .fillMaxSize()
                 .background(palette.rootBackdrop)
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 12.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
-            // Detached Floating Top Bar Island (R=24.dp, 12.dp horizontal margin)
+            // Detached Floating Top Bar Island (R=26.dp)
             FloatingIslandSurface(
-                cornerRadius = 24.dp,
+                cornerRadius = 26.dp,
+                shadowElevation = if (palette.isDark) 18.dp else 14.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .height(58.dp)
+                    .height(60.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -205,10 +215,13 @@ fun Portrait9x16Screen(
                         currentFolderName = uiState.currentFolderName,
                         currentFolderId = uiState.currentFolderId,
                         isUnfiledSelected = isUnfiledSelected,
+                        isTrashSelected = isTrashSelected,
                         allFolders = uiState.allFoldersFlat,
                         allDocumentsCount = uiState.allDocumentsCount,
+                        trashedCount = uiState.trashedCount,
                         onSelectAllLibrary = onSelectAllLibrary,
                         onSelectUnfiled = onSelectUnfiled,
+                        onSelectTrash = onSelectTrash,
                         onSelectFolder = onSelectFolder,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -228,17 +241,23 @@ fun Portrait9x16Screen(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = palette.sageAccent,
                         modifier = Modifier
                             .height(48.dp)
                             .padding(vertical = 5.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .shadow(
+                                elevation = if (palette.isDark) 8.dp else 6.dp,
+                                shape = RoundedCornerShape(14.dp),
+                                ambientColor = palette.sageAccent.copy(alpha = 0.45f),
+                                spotColor = palette.sageAccent.copy(alpha = 0.45f)
+                            )
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable(onClick = onAddClick)
                             .testTag("topbar_new_note_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -258,133 +277,36 @@ fun Portrait9x16Screen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Detached Main Workspace Island (R=24.dp, 12.dp horizontal margin)
+            // Full-Height Detached Main Library Island (R=26.dp) — no bottom dock!
             FloatingIslandSurface(
-                cornerRadius = 24.dp,
+                cornerRadius = 26.dp,
+                shadowElevation = if (palette.isDark) 20.dp else 16.dp,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
             ) {
                 WorkspaceMainCanvas(
-                    selectedRailTab = selectedRailTab,
                     uiState = uiState,
                     settings = settings,
                     cacheManager = cacheManager,
                     webSnapshot = webSnapshot,
-                    compactMode = true,
-                    isUnfiledSelected = isUnfiledSelected,
-                    folderCardWidth = 164.dp,
-                    folderCardHeight = 116.dp,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
+                    onEmptyTrash = onEmptyTrash,
                     onCycleSortOrder = onCycleSortOrder,
                     onSetFilesViewMode = onSetFilesViewMode,
                     onDocumentClick = onDocumentClick,
                     onDocumentLongClick = onDocumentLongClick,
-                    onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
-                    showBottomRightLogo = drawerState.isClosed
+                    onDropItemOnFolder = onDropItemOnFolder,
+                    onExternalDragMove = onExternalDragMove,
+                    onExternalDragEnd = onExternalDragEnd,
+                    onExternalDragCancel = onExternalDragCancel,
+                    onWebReady = onWebReady
                 )
             }
-
-            // Floating Detached Pill Dock (R=28.dp) with 16.dp horizontal and 12.dp bottom margin
-            FloatingIslandSurface(
-                cornerRadius = 28.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
-                    .height(64.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    FloatingDockItem(
-                        selected = selectedRailTab == WorkspaceRailTab.HOME,
-                        icon = if (selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
-                        label = "Home",
-                        contentDescription = stringResource(R.string.cd_rail_home),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
-                        modifier = Modifier.weight(1f).testTag("portrait_dock_home")
-                    )
-                    FloatingDockItem(
-                        selected = selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
-                        icon = if (selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
-                        label = "Library",
-                        contentDescription = stringResource(R.string.cd_rail_library),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
-                        modifier = Modifier.weight(1f).testTag("portrait_dock_library")
-                    )
-                    FloatingDockItem(
-                        selected = selectedRailTab == WorkspaceRailTab.SYNC,
-                        icon = Icons.Outlined.SwapHoriz,
-                        label = "Sync",
-                        contentDescription = stringResource(R.string.cd_rail_sync),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
-                        modifier = Modifier.weight(1f).testTag("portrait_dock_sync")
-                    )
-                    FloatingDockItem(
-                        selected = selectedRailTab == WorkspaceRailTab.INSIGHTS,
-                        icon = Icons.Outlined.BarChart,
-                        label = "Stats",
-                        contentDescription = stringResource(R.string.cd_rail_insights),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
-                        modifier = Modifier.weight(1f).testTag("portrait_dock_stats")
-                    )
-                }
-            }
         }
-    }
-}
-
-@Composable
-private fun FloatingDockItem(
-    selected: Boolean,
-    icon: ImageVector,
-    label: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = VellumTheme.palette
-    Column(
-        modifier = modifier
-            .height(50.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) palette.sageChipBg else Color.Transparent)
-            .then(
-                if (selected) {
-                    Modifier.border(1.dp, palette.sageBorder, RoundedCornerShape(20.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (selected) palette.sageActive else palette.secondaryInk,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = if (selected) palette.primaryInk else palette.secondaryInk,
-            maxLines = 1
-        )
     }
 }

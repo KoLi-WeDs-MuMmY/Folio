@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,15 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,18 +53,16 @@ import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SidebarFilterMode
-import com.example.feature.library.model.WorkspaceRailTab
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
-import com.example.ui.components.VellumFolioLogo
 import com.example.ui.components.WorkspaceMainCanvas
 import com.example.ui.theme.VellumTheme
 
 /**
- * Dedicated 16:9 Landscape Workspace Screen on pure #000000 AMOLED black (or #EEF1F5 Stitch Light).
- * Top-left header contains ONLY the fixed sidebar toggle and active folder breadcrumb dropdown;
- * Settings gear and VellumFolioLogo sit anchored at the bottom-left of the Left Navigation Rail.
+ * Dedicated 16:9 Landscape Workspace Screen with zero navigation rail —
+ * Library is the sole workspace canvas with a collapsible 3D Sidebar Island
+ * (hosting Settings gear + Vellum brand footer at bottom-left).
  */
 @Composable
 fun Landscape16x9Screen(
@@ -78,15 +70,19 @@ fun Landscape16x9Screen(
     settings: VellumSettingsState,
     cacheManager: LibraryWebCacheManager,
     webSnapshot: LibraryWebCacheManager.SnapshotBuildResult?,
-    selectedRailTab: WorkspaceRailTab,
     filterMode: SidebarFilterMode,
     isSidebarVisible: Boolean,
     isUnfiledSelected: Boolean,
-    onSelectRailTab: (WorkspaceRailTab) -> Unit,
+    isTrashSelected: Boolean,
+    highlightedDropKey: String?,
+    onSidebarRowBoundsChanged: (key: String, bounds: Rect) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (SidebarFilterMode) -> Unit,
     onSelectAllLibrary: () -> Unit,
     onSelectUnfiled: () -> Unit,
+    onSelectTrash: () -> Unit,
+    onTrashLongClick: () -> Unit,
+    onEmptyTrash: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onFolderLongClick: (FolderUiModel) -> Unit,
@@ -99,12 +95,18 @@ fun Landscape16x9Screen(
     onCycleSortOrder: () -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onDocumentClick: (DocumentUiModel) -> Unit,
-    onDocumentLongClick: (DocumentUiModel) -> Unit
+    onDocumentLongClick: (DocumentUiModel) -> Unit,
+    onDropItemOnFolder: (itemType: String, itemId: String, targetFolderId: String) -> Unit,
+    onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
+    onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
+    onExternalDragCancel: () -> Unit,
+    onWebReady: () -> Unit
 ) {
     val palette = VellumTheme.palette
-    val sidebarWidth = 272.dp
+    val sidebarWidth = 278.dp
+    val islandGap = 14.dp
     val animatedSidebarSlotWidth by animateDpAsState(
-        targetValue = if (isSidebarVisible) sidebarWidth + 12.dp else 0.dp,
+        targetValue = if (isSidebarVisible) sidebarWidth + islandGap else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -117,16 +119,17 @@ fun Landscape16x9Screen(
             .fillMaxSize()
             .background(palette.rootBackdrop)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(12.dp)
+            .padding(islandGap)
             .testTag("landscape_16x9_root"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(islandGap)
     ) {
-        // Detached Top Bar Island (R=24.dp): Fixed Toggle + Breadcrumb on left (NO logo)
+        // Detached Top Bar Island (R=26.dp)
         FloatingIslandSurface(
-            cornerRadius = 24.dp,
+            cornerRadius = 26.dp,
+            shadowElevation = if (palette.isDark) 18.dp else 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .height(60.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -152,10 +155,13 @@ fun Landscape16x9Screen(
                     currentFolderName = uiState.currentFolderName,
                     currentFolderId = uiState.currentFolderId,
                     isUnfiledSelected = isUnfiledSelected,
+                    isTrashSelected = isTrashSelected,
                     allFolders = uiState.allFoldersFlat,
                     allDocumentsCount = uiState.allDocumentsCount,
+                    trashedCount = uiState.trashedCount,
                     onSelectAllLibrary = onSelectAllLibrary,
                     onSelectUnfiled = onSelectUnfiled,
+                    onSelectTrash = onSelectTrash,
                     onSelectFolder = onSelectFolder
                 )
 
@@ -173,15 +179,21 @@ fun Landscape16x9Screen(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = palette.sageAccent,
                     modifier = Modifier
                         .height(48.dp)
                         .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .shadow(
+                            elevation = if (palette.isDark) 8.dp else 6.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            ambientColor = palette.sageAccent.copy(alpha = 0.45f),
+                            spotColor = palette.sageAccent.copy(alpha = 0.45f)
+                        )
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable(onClick = onAddClick)
                         .testTag("topbar_new_note_button")
                 ) {
@@ -206,80 +218,8 @@ fun Landscape16x9Screen(
             }
         }
 
-        // Detached 3-Pane Floating Islands Row (12.dp pure backdrop gaps)
+        // 2-Island Body Row: Collapsible Sidebar Island + Main Library Island
         Row(modifier = Modifier.fillMaxSize()) {
-            // Island 1: Left Navigation Rail (R=26.dp) with Settings Gear + VellumFolioLogo anchored at bottom-left
-            FloatingIslandSurface(
-                cornerRadius = 26.dp,
-                modifier = Modifier
-                    .width(64.dp)
-                    .fillMaxHeight()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RailIconButton(
-                        selected = selectedRailTab == WorkspaceRailTab.HOME,
-                        icon = if (selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
-                        contentDescription = stringResource(R.string.cd_rail_home),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
-                        testTag = "rail_tab_home"
-                    )
-                    RailIconButton(
-                        selected = selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
-                        icon = if (selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
-                        contentDescription = stringResource(R.string.cd_rail_library),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
-                        testTag = "rail_tab_kb"
-                    )
-                    RailIconButton(
-                        selected = selectedRailTab == WorkspaceRailTab.SYNC,
-                        icon = Icons.Outlined.SwapHoriz,
-                        contentDescription = stringResource(R.string.cd_rail_sync),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
-                        testTag = "rail_tab_sync"
-                    )
-                    RailIconButton(
-                        selected = selectedRailTab == WorkspaceRailTab.INSIGHTS,
-                        icon = Icons.Outlined.BarChart,
-                        contentDescription = stringResource(R.string.cd_rail_insights),
-                        onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
-                        testTag = "rail_tab_insights"
-                    )
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("bottom_left_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.cd_open_settings),
-                            tint = palette.secondaryInk,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier.padding(bottom = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        VellumFolioLogo(
-                            size = 28.dp,
-                            contentDescription = stringResource(R.string.cd_brand_logo)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            // Island 2: Collapsible Library Sidebar (R=24.dp)
             if (animatedSidebarSlotWidth > 0.dp) {
                 Box(
                     modifier = Modifier
@@ -288,98 +228,73 @@ fun Landscape16x9Screen(
                         .clipToBounds()
                 ) {
                     FloatingIslandSurface(
-                        cornerRadius = 24.dp,
+                        cornerRadius = 26.dp,
+                        shadowElevation = if (palette.isDark) 18.dp else 14.dp,
                         modifier = Modifier
-                            .padding(end = 12.dp)
+                            .padding(end = islandGap)
                             .width(sidebarWidth)
                             .fillMaxHeight()
                     ) {
                         KnowledgeBaseSidebar(
                             folderTree = uiState.folderTree,
                             allDocumentsCount = uiState.allDocumentsCount,
+                            unfiledCount = uiState.unfiledDocumentsCount,
+                            trashedCount = uiState.trashedCount,
                             tags = uiState.tags,
                             currentFolderId = uiState.currentFolderId,
                             isUnfiledSelected = isUnfiledSelected,
+                            isTrashSelected = isTrashSelected,
                             expandedFolderIds = uiState.expandedFolderIds,
                             filterMode = filterMode,
                             searchQuery = uiState.searchQuery,
                             selectedTag = uiState.selectedTag,
+                            highlightedDropKey = highlightedDropKey,
+                            onRowBoundsChanged = onSidebarRowBoundsChanged,
                             onSearchQueryChange = onSearchQueryChange,
                             onFilterModeChange = onFilterModeChange,
                             onSelectAllLibrary = onSelectAllLibrary,
                             onSelectUnfiled = onSelectUnfiled,
+                            onSelectTrash = onSelectTrash,
+                            onTrashLongClick = onTrashLongClick,
                             onSelectFolder = onSelectFolder,
                             onToggleExpand = onToggleExpand,
                             onFolderLongClick = onFolderLongClick,
                             onSelectTag = onSelectTag,
-                            onAddClick = onAddClick
+                            onAddClick = onAddClick,
+                            onOpenSettings = onOpenSettings,
+                            showBottomBrandFooter = true
                         )
                     }
                 }
             }
 
-            // Island 3: Main Workspace Island (R=24.dp)
             FloatingIslandSurface(
-                cornerRadius = 24.dp,
+                cornerRadius = 26.dp,
+                shadowElevation = if (palette.isDark) 20.dp else 16.dp,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             ) {
                 WorkspaceMainCanvas(
-                    selectedRailTab = selectedRailTab,
                     uiState = uiState,
                     settings = settings,
                     cacheManager = cacheManager,
                     webSnapshot = webSnapshot,
-                    compactMode = false,
-                    isUnfiledSelected = isUnfiledSelected,
-                    folderCardWidth = 204.dp,
-                    folderCardHeight = 144.dp,
                     onSelectFolder = onSelectFolder,
                     onFolderLongClick = onFolderLongClick,
                     onClearTag = onClearTag,
+                    onEmptyTrash = onEmptyTrash,
                     onCycleSortOrder = onCycleSortOrder,
                     onSetFilesViewMode = onSetFilesViewMode,
                     onDocumentClick = onDocumentClick,
                     onDocumentLongClick = onDocumentLongClick,
-                    onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }
+                    onDropItemOnFolder = onDropItemOnFolder,
+                    onExternalDragMove = onExternalDragMove,
+                    onExternalDragEnd = onExternalDragEnd,
+                    onExternalDragCancel = onExternalDragCancel,
+                    onWebReady = onWebReady
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun RailIconButton(
-    selected: Boolean,
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    val palette = VellumTheme.palette
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) palette.selectedRowSurface else Color.Transparent)
-            .then(
-                if (selected) {
-                    Modifier.border(1.dp, palette.sageBorder, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        IconButton(onClick = onClick) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (selected) palette.sageActive else palette.secondaryInk,
-                modifier = Modifier.size(21.dp)
-            )
         }
     }
 }

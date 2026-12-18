@@ -1,14 +1,28 @@
 (() => {
-  const LONG_PRESS_MS = 480;
-  const MOVE_CANCEL_PX = 12;
+  // Confirmed user timings: 260ms anim/drag arm, 700ms stationary options sheet
+  const ANIM_DRAG_ARM_MS = 260;
+  const LONG_OPTIONS_MS = 700;
+  const MOVE_SLOP_PX = 10;
 
   const folderInteractionState = {};
   let currentSnapshot = null;
   let lastRenderedHash = null;
   let foldersCollapsed = false;
+  let hasSignaledReady = false;
+
+  // Global active drag session
+  let activeDrag = null;
 
   function bridge() {
     return window.VellumBridge || null;
+  }
+
+  function haptic(kind) {
+    try {
+      if (bridge() && bridge().onHapticTick) {
+        bridge().onHapticTick(kind || 'light');
+      }
+    } catch (_) {}
   }
 
   function escapeHtml(str) {
@@ -20,76 +34,236 @@
       .replace(/'/g, '&#39;');
   }
 
-  function attachLongPressAndTap(el, onTap, onLongPress, onPressStart, onPressEnd) {
-    let timerId = null;
+  function clearAllDropHighlights() {
+    document.querySelectorAll('.folder-3d.is-drop-target').forEach((node) => {
+      node.classList.remove('is-drop-target');
+    });
+  }
+
+  function findDropFolderAt(clientX, clientY, draggingType, draggingId) {
+    const candidates = document.querySelectorAll('.folder-3d[data-folder-id]');
+    for (const node of candidates) {
+      const targetId = node.dataset.folderId;
+      if (draggingType === 'folder' && targetId === draggingId) continue;
+      const rect = node.getBoundingClientRect();
+      if (
+        clientX >= rect.left - 4 &&
+        clientX <= rect.right + 4 &&
+        clientY >= rect.top - 4 &&
+        clientY <= rect.bottom + 4
+      ) {
+        return node;
+      }
+    }
+    return null;
+  }
+
+  function endActiveDrag(commitDrop, clientX, clientY) {
+    if (!activeDrag) return;
+    const session = activeDrag;
+    activeDrag = null;
+
+    if (session.ghost && session.ghost.parentNode) {
+      session.ghost.parentNode.removeChild(session.ghost);
+    }
+    session.sourceEl.classList.remove('is-armed', 'is-dragging-source');
+    clearAllDropHighlights();
+
+    const hintPill = document.getElementById('drag-hint-pill');
+    if (hintPill) hintPill.hidden = true;
+
+    if (session.onDragCleanup) session.onDragCleanup();
+
+    if (commitDrop) {
+      const targetNode = findDropFolderAt(clientX, clientY, session.itemType, session.itemId);
+      if (targetNode) {
+        const targetFolderId = targetNode.dataset.folderId;
+        haptic('medium');
+        if (bridge() && bridge().onDropItemOnFolder) {
+          bridge().onDropItemOnFolder(session.itemType, session.itemId, targetFolderId);
+        }
+      } else if (bridge() && bridge().onDragEnd) {
+        bridge().onDragEnd(session.itemType, session.itemId, clientX, clientY);
+      }
+    } else if (bridge() && bridge().onDragCancel) {
+      bridge().onDragCancel();
+    }
+  }
+
+  /**
+   * Three-stage pointer handler:
+   * - Tap (<260ms): open item (or Trash options when inside Trash)
+   * - Small hold (260ms): trigger fan/lift animation + arm drag mode
+   * - Small hold + move (>10px): drag floating ghost onto folder cards or sidebar rows
+   * - Long hold (700ms stationary): open full options bottom sheet
+   */
+  function attachThreeStageGesture(el, opts) {
+    let armTimer = null;
+    let optionsTimer = null;
     let startX = 0;
     let startY = 0;
-    let longPressTriggered = false;
-    let activePointerId = null;
+    let pointerId = null;
+    let isArmed = false;
+    let isDragging = false;
+    let optionsFired = false;
 
-    function clearTimer() {
-      if (timerId !== null) {
-        clearTimeout(timerId);
-        timerId = null;
+    function clearTimers() {
+      if (armTimer !== null) {
+        clearTimeout(armTimer);
+        armTimer = null;
       }
-      if (onPressEnd) onPressEnd();
+      if (optionsTimer !== null) {
+        clearTimeout(optionsTimer);
+        optionsTimer = null;
+      }
+    }
+
+    function disarm() {
+      clearTimers();
+      isArmed = false;
+      el.classList.remove('is-armed');
+      if (opts.onDisarm && !isDragging) opts.onDisarm();
     }
 
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      activePointerId = e.pointerId;
+      if (activeDrag) return;
+      pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
-      longPressTriggered = false;
-      if (onPressStart) onPressStart();
+      isArmed = false;
+      isDragging = false;
+      optionsFired = false;
 
-      timerId = setTimeout(() => {
-        longPressTriggered = true;
-        timerId = null;
-        if (onPressEnd) onPressEnd();
-        if (onLongPress) onLongPress(e);
-      }, LONG_PRESS_MS);
+      armTimer = setTimeout(() => {
+        armTimer = null;
+        isArmed = true;
+        el.classList.add('is-armed');
+        haptic('light');
+        if (opts.onArm) opts.onArm();
+      }, ANIM_DRAG_ARM_MS);
+
+      optionsTimer = setTimeout(() => {
+        optionsTimer = null;
+        if (isDragging) return;
+        optionsFired = true;
+        haptic('medium');
+        disarm();
+        if (opts.onOptions) opts.onOptions();
+      }, LONG_OPTIONS_MS);
     });
 
     el.addEventListener('pointermove', (e) => {
-      if (activePointerId !== e.pointerId || timerId === null) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-      if (Math.hypot(dx, dy) > MOVE_CANCEL_PX) {
-        clearTimer();
+      if (pointerId !== e.pointerId) return;
+      const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+
+      if (!isArmed && !isDragging) {
+        // User scrolled before 260ms — cancel cleanly so list scrolls smoothly
+        if (dist > MOVE_SLOP_PX) {
+          clearTimers();
+          pointerId = null;
+        }
+        return;
+      }
+
+      if (isArmed && !isDragging && dist > MOVE_SLOP_PX && opts.canDrag) {
+        // Enter active drag-and-drop mode; cancel the 700ms options timer
+        if (optionsTimer !== null) {
+          clearTimeout(optionsTimer);
+          optionsTimer = null;
+        }
+        isDragging = true;
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        const rect = el.getBoundingClientRect();
+        const ghost = el.cloneNode(true);
+        ghost.className = `${el.className} vellum-drag-ghost`;
+        ghost.classList.remove('is-armed', 'is-drop-target');
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        ghost.style.transform = `translate3d(${e.clientX - rect.width / 2}px, ${e.clientY - rect.height / 2}px, 0) scale(0.92)`;
+        document.body.appendChild(ghost);
+
+        el.classList.remove('is-armed');
+        el.classList.add('is-dragging-source');
+
+        const hintPill = document.getElementById('drag-hint-pill');
+        if (hintPill) hintPill.hidden = false;
+
+        activeDrag = {
+          itemType: opts.itemType,
+          itemId: opts.itemId,
+          sourceEl: el,
+          ghost,
+          ghostW: rect.width,
+          ghostH: rect.height,
+          onDragCleanup: opts.onDisarm
+        };
+      }
+
+      if (isDragging && activeDrag) {
+        e.preventDefault();
+        const gx = e.clientX - activeDrag.ghostW / 2;
+        const gy = e.clientY - activeDrag.ghostH / 2;
+        activeDrag.ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(0.92)`;
+
+        clearAllDropHighlights();
+        const targetNode = findDropFolderAt(e.clientX, e.clientY, activeDrag.itemType, activeDrag.itemId);
+        if (targetNode) {
+          targetNode.classList.add('is-drop-target');
+        }
+        if (bridge() && bridge().onDragMove) {
+          bridge().onDragMove(
+            activeDrag.itemType,
+            activeDrag.itemId,
+            e.clientX,
+            e.clientY,
+            window.innerWidth,
+            window.innerHeight
+          );
+        }
       }
     });
 
     el.addEventListener('pointerup', (e) => {
-      if (activePointerId === e.pointerId) {
-        activePointerId = null;
+      if (pointerId !== e.pointerId) return;
+      pointerId = null;
+
+      if (isDragging) {
+        isDragging = false;
+        isArmed = false;
+        endActiveDrag(true, e.clientX, e.clientY);
+        return;
       }
-      clearTimer();
+
+      const wasOptions = optionsFired;
+      disarm();
+      if (!wasOptions && opts.onTap) {
+        opts.onTap();
+      }
     });
 
     el.addEventListener('pointercancel', () => {
-      activePointerId = null;
-      clearTimer();
+      pointerId = null;
+      if (isDragging) {
+        isDragging = false;
+        isArmed = false;
+        endActiveDrag(false, 0, 0);
+        return;
+      }
+      disarm();
     });
 
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
     });
 
-    el.addEventListener('click', (e) => {
-      if (longPressTriggered) {
-        e.preventDefault();
-        e.stopPropagation();
-        longPressTriggered = false;
-        return;
-      }
-      if (onTap) onTap(e);
-    });
-
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        if (onTap) onTap(e);
+        if (opts.onTap) opts.onTap();
       }
     });
   }
@@ -101,84 +275,46 @@
 
     if (folderVariant === 'onboarding') {
       if (preset === 0) {
-        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#6fa388 0%,#355746 58%,#17261f 100%);padding:10px;position:relative;">
-          <div style="font-size:10px;font-weight:600;color:#07100c;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
-          <svg viewBox="0 0 120 44" style="width:100%;height:38px;" fill="none">
+        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#6fa388 0%,#3a614e 58%,#17261f 100%);padding:8px;position:relative;">
+          <div style="font-size:8.5px;font-weight:600;color:#07100c;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
+          <svg viewBox="0 0 120 44" style="width:100%;height:30px;" fill="none">
             <rect x="2" y="2" width="40" height="22" rx="4" stroke="#07100c" stroke-width="1.6"/>
             <path d="M52 14 Q80 2 112 20" stroke="#d3fae4" stroke-width="1.8" stroke-linecap="round"/>
-            <circle cx="96" cy="24" r="8" fill="rgba(211,250,228,0.35)" stroke="#07100c" stroke-width="1.4"/>
           </svg>
         </div>`;
       }
-      if (preset === 1) {
-        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#e9ecef 0%,#aeb8c2 100%);padding:10px;position:relative;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <div style="width:48px;height:5px;border-radius:99px;background:#2c4d3e;"></div>
-            <span style="font-size:8px;font-weight:700;padding:2px 6px;border-radius:99px;background:#de3730;color:#fff;">${pill}</span>
-          </div>
-          <div style="width:88%;height:4px;border-radius:99px;background:rgba(0,0,0,0.22);margin-bottom:4px;"></div>
-          <div style="width:72%;height:4px;border-radius:99px;background:rgba(0,0,0,0.16);"></div>
-        </div>`;
-      }
-      if (preset === 2) {
-        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#1f352b 0%,#0f1a15 100%);padding:10px;">
-          <div style="width:36px;height:4px;border-radius:99px;background:#5b7e6c;margin-bottom:8px;"></div>
-          <div style="width:80%;height:5px;border-radius:99px;background:rgba(255,255,255,0.25);margin-bottom:5px;"></div>
-          <div style="width:65%;height:5px;border-radius:99px;background:rgba(255,255,255,0.15);"></div>
-        </div>`;
-      }
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d3fae4 0%,#5b7e6c 100%);padding:10px;">
-        <div style="width:52px;height:5px;border-radius:99px;background:#14241c;margin-bottom:6px;"></div>
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#e9ecef 0%,#aeb8c2 100%);padding:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <div style="width:36px;height:4px;border-radius:99px;background:#2c4d3e;"></div>
+          <span style="font-size:7px;font-weight:700;padding:1.5px 4px;border-radius:99px;background:#de3730;color:#fff;">${pill}</span>
+        </div>
+        <div style="width:82%;height:3px;border-radius:99px;background:rgba(0,0,0,0.2);"></div>
       </div>`;
     }
 
     if (folderVariant === 'integrations') {
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#254463 0%,#1d344d 58%,#0f1c29 100%);padding:10px;display:flex;flex-direction:column;align-items:center;">
-        <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:4px;">
-          <span style="font-size:9px;font-weight:600;color:#f5f5f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-          <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#0e1b29;color:#f5f5f7;flex-shrink:0;">${pill}</span>
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#264768 0%,#1a3047 62%,#0f1c29 100%);padding:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+          <span style="font-size:8px;font-weight:600;color:#f5f5f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+          <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:#0e1b29;color:#f5f5f7;flex-shrink:0;">${pill}</span>
         </div>
-        <svg viewBox="0 0 110 52" style="width:96px;height:46px;" fill="none">
-          <rect x="31" y="2" width="48" height="14" rx="5" stroke="#f5f5f7" stroke-width="1.6"/>
-          <line x1="55" y1="16" x2="55" y2="27" stroke="#f5f5f7" stroke-width="1.5"/>
-          <polygon points="55,27 70,38 55,49 40,38" stroke="#d3fae4" stroke-width="1.5" fill="rgba(211,250,228,0.18)"/>
-        </svg>
       </div>`;
     }
 
     if (folderVariant === 'terracotta') {
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#c87b69 0%,#8c4f41 58%,#331b16 100%);padding:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:4px;">
-          <span style="font-size:10px;font-weight:600;color:#140907;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-          <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#140907;color:#fce7e2;flex-shrink:0;">${pill}</span>
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#c87b69 0%,#8c4f41 60%,#331b16 100%);padding:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+          <span style="font-size:8.5px;font-weight:600;color:#140907;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+          <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:#140907;color:#fce7e2;flex-shrink:0;">${pill}</span>
         </div>
-        <div style="width:85%;height:4px;border-radius:99px;background:rgba(255,240,235,0.45);margin-bottom:4px;"></div>
-        <div style="width:65%;height:4px;border-radius:99px;background:rgba(255,240,235,0.30);"></div>
       </div>`;
     }
 
-    // Default / documents (warm amber)
-    if (preset === 0) {
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d99b52 0%,#8c6b43 55%,#3b2a17 100%);padding:10px;position:relative;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:4px;">
-          <span style="font-size:10px;font-weight:600;color:#140e07;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-          <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#140e07;color:#f5e6d3;flex-shrink:0;">${pill}</span>
-        </div>
-        <div style="height:2px;background:rgba(20,14,7,0.25);margin-bottom:6px;"></div>
-        <div style="width:85%;height:4px;border-radius:99px;background:rgba(255,245,230,0.45);margin-bottom:4px;"></div>
-        <div style="width:68%;height:4px;border-radius:99px;background:rgba(255,245,230,0.32);"></div>
-      </div>`;
-    }
-    if (preset === 1) {
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#f5efe6 0%,#d8cbb8 100%);padding:10px;position:relative;">
-        <div style="position:absolute;left:18px;top:0;bottom:0;width:1px;background:rgba(222,55,48,0.4);"></div>
-        <div style="margin-left:14px;width:72%;height:4px;border-radius:99px;background:rgba(0,0,0,0.2);margin-bottom:6px;"></div>
-        <div style="margin-left:14px;width:60%;height:4px;border-radius:99px;background:rgba(0,0,0,0.14);"></div>
-      </div>`;
-    }
-    return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#4a3623 0%,#1f160e 100%);padding:10px;">
-      <div style="width:42px;height:5px;border-radius:99px;background:#d99b52;margin-bottom:6px;"></div>
-      <div style="width:80%;height:4px;border-radius:99px;background:rgba(255,255,255,0.22);"></div>
+    return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d99b52 0%,#8c6b43 60%,#3b2a17 100%);padding:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <span style="font-size:8.5px;font-weight:600;color:#140e07;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+        <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:#140e07;color:#f5e6d3;flex-shrink:0;">${pill}</span>
+      </div>
     </div>`;
   }
 
@@ -199,9 +335,9 @@
     const coverUrl = escapeHtml(sheet.coverUrl);
 
     return `<div style="width:100%;height:100%;display:flex;flex-direction:column;background:${headerColors.bg};">
-      <div style="padding:7px 9px 6px;display:flex;justify-content:space-between;align-items:center;gap:4px;flex-shrink:0;">
-        <span style="font-size:9.5px;font-weight:600;color:${headerColors.fg};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-        <span style="font-size:7.5px;font-weight:700;padding:1.5px 5px;border-radius:99px;background:${headerColors.pillBg};color:${headerColors.pillFg};flex-shrink:0;">${pill}</span>
+      <div style="padding:5px 7px 4px;display:flex;justify-content:space-between;align-items:center;gap:4px;flex-shrink:0;">
+        <span style="font-size:8px;font-weight:600;color:${headerColors.fg};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+        <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:${headerColors.pillBg};color:${headerColors.pillFg};flex-shrink:0;">${pill}</span>
       </div>
       <div style="flex:1;min-height:0;overflow:hidden;background:#F7F1E5;">
         <img src="${coverUrl}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" loading="eager" decoding="async">
@@ -211,63 +347,68 @@
 
   function renderFolderPeekingSheets(folderEl, folder, frostedIntensity, frostedBlurEnabled) {
     const sheets = folder.peekingSheets || [];
-    const state = folderInteractionState[folder.id] || { open: false, offset: 0 };
+    const state = folderInteractionState[folder.id] || { open: false };
     folderInteractionState[folder.id] = state;
 
     const filesLayer = folderEl.querySelector('.folder-files-layer');
     const frontGlass = folderEl.querySelector('.folder-front-glass');
     if (!filesLayer || !frontGlass) return;
 
+    const isLight = document.documentElement.classList.contains('vellum-light');
     folderEl.classList.toggle('is-open', state.open && sheets.length > 0);
     filesLayer.innerHTML = '';
 
     const intensityScale = frostedBlurEnabled
-      ? Math.max(0.35, Math.min(1.4, Number(frostedIntensity || 0.72) / 0.72))
+      ? Math.max(0.4, Math.min(1.35, Number(frostedIntensity || 0.72) / 0.72))
       : 0.25;
 
+    // Distinct blur calibrated separately for AMOLED (smoked/sharp center glow) vs Light (milky sheet bleed)
     if (sheets.length === 0) {
-      frontGlass.style.setProperty('--glass-blur', `${Math.max(3, Math.round(10 * intensityScale))}px`);
+      const emptyBlur = isLight ? 8 : 6;
+      frontGlass.style.setProperty('--glass-blur', `${Math.max(2, Math.round(emptyBlur * intensityScale))}px`);
       return;
     }
 
-    const baseBlur = state.open ? 14 : sheets.length === 1 ? 18 : 24;
-    frontGlass.style.setProperty('--glass-blur', `${Math.max(4, Math.round(baseBlur * intensityScale))}px`);
+    const baseBlur = isLight
+      ? (state.open ? 9 : 13)
+      : (state.open ? 7 : 10);
+    frontGlass.style.setProperty('--glass-blur', `${Math.max(3, Math.round(baseBlur * intensityScale))}px`);
 
     const closedTransforms = {
       1: ['translateX(-50%) translateY(-2px) scale(1)'],
       2: [
         'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)'
+        'translateX(-55%) translateY(-5px) rotate(-5deg) scale(0.94)'
       ],
       3: [
         'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
-        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)'
+        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.94)',
+        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.94)'
       ],
       4: [
         'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
-        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)',
-        'translateX(-51%) translateY(-8px) rotate(-1.5deg) scale(0.92)'
+        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.94)',
+        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.94)',
+        'translateX(-51%) translateY(-8px) rotate(-1.5deg) scale(0.91)'
       ]
     };
 
     const openTransforms = {
-      1: ['translateX(-50%) translateY(-16px) scale(1.03)'],
+      1: ['translateX(-50%) translateY(-16px) scale(1.04)'],
       2: [
-        'translateX(-50%) translateY(-12px) scale(1.02)',
-        'translateX(-64%) translateY(-20px) rotate(-8.5deg) scale(0.97)'
+        'translateX(-50%) translateY(-12px) scale(1.03)',
+        'translateX(-64%) translateY(-19px) rotate(-9deg) scale(0.97)'
       ],
       3: [
-        'translateX(-50%) translateY(-12px) scale(1.02)',
-        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
-        'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)'
+        'translateX(-50%) translateY(-12px) scale(1.03)',
+        'translateX(-66%) translateY(-19px) rotate(-9.5deg) scale(0.97)',
+        'translateX(-34%) translateY(-17px) rotate(8.5deg) scale(0.97)'
       ],
       4: [
-        'translateX(-50%) translateY(-12px) scale(1.02)',
-        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
-        'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)',
-        'translateX(-52%) translateY(-26px) rotate(-3deg) scale(0.94)'
+        'translateX(-50%) translateY(-12px) scale(1.03)',
+        'translateX(-66%) translateY(-19px) rotate(-9.5deg) scale(0.97)',
+        'translateX(-34%) translateY(-17px) rotate(8.5deg) scale(0.97)',
+        'translateX(-52%) translateY(-24px) rotate(-3deg) scale(0.94)'
       ]
     };
 
@@ -275,29 +416,17 @@
     const transforms = (state.open ? openTransforms : closedTransforms)[countKey];
 
     for (let i = Math.min(3, sheets.length - 1); i >= 0; i--) {
-      const idx = (i + state.offset) % sheets.length;
-      const sheet = sheets[idx];
+      const sheet = sheets[i];
       const card = document.createElement('div');
       card.className = 'folder-file-card';
       card.style.transform = transforms[i] || transforms[0];
       card.style.zIndex = String(10 - i);
       card.innerHTML = buildPeekingSheetHtml(sheet, folder.variant);
-      card.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (i === 0) {
-          if (bridge()) bridge().onOpenFolder(folder.id);
-        } else {
-          state.offset = idx;
-          state.open = true;
-          state.openLocked = true;
-          renderFolderPeekingSheets(folderEl, folder, frostedIntensity, frostedBlurEnabled);
-        }
-      });
       filesLayer.appendChild(card);
     }
   }
 
-  function createFolderCell(folder, frostedIntensity, frostedBlurEnabled) {
+  function createFolderCell(folder, frostedIntensity, frostedBlurEnabled, isTrashView) {
     const glowClassMap = {
       onboarding: 'glow-sage',
       integrations: 'glow-slate',
@@ -305,17 +434,8 @@
       terracotta: 'glow-terracotta',
       xyz: 'glow-neutral'
     };
-    const glassClassMap = {
-      onboarding: 'folder-glass-sage',
-      integrations: 'folder-glass-slate',
-      documents: 'folder-glass-amber',
-      terracotta: 'folder-glass-terracotta',
-      xyz: 'folder-glass-neutral'
-    };
-
     const variant = folder.variant || 'xyz';
     const glowClass = glowClassMap[variant] || 'glow-neutral';
-    const glassClass = glassClassMap[variant] || 'folder-glass-neutral';
     const fileLabel = folder.fileCount === 1 ? '1 File' : `${folder.fileCount} Files`;
 
     const cell = document.createElement('div');
@@ -328,6 +448,7 @@
     const folder3d = document.createElement('div');
     folder3d.className = 'folder-3d';
     folder3d.dataset.folder = variant;
+    folder3d.dataset.folderId = folder.id;
     folder3d.setAttribute('role', 'button');
     folder3d.setAttribute('tabindex', '0');
     folder3d.setAttribute('aria-label', `${folder.name} folder, ${fileLabel}`);
@@ -339,7 +460,7 @@
         </svg>
       </div>
       <div class="folder-files-layer"></div>
-      <div class="folder-front-glass ${glassClass}">
+      <div class="folder-front-glass">
         <span class="folder-title">${escapeHtml(folder.name)}</span>
         <span class="folder-count">${escapeHtml(fileLabel)}</span>
       </div>
@@ -347,48 +468,31 @@
 
     renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
 
-    attachLongPressAndTap(
-      folder3d,
-      () => {
-        if (bridge()) bridge().onOpenFolder(folder.id);
+    attachThreeStageGesture(folder3d, {
+      itemType: 'folder',
+      itemId: folder.id,
+      canDrag: !isTrashView,
+      onTap: () => {
+        if (isTrashView) {
+          if (bridge()) bridge().onFolderLongPress(folder.id);
+        } else {
+          if (bridge()) bridge().onOpenFolder(folder.id);
+        }
       },
-      () => {
-        if (bridge()) bridge().onFolderLongPress(folder.id);
-      },
-      () => {
+      onArm: () => {
         if (folder.fileCount > 0) {
-          const prev = folderInteractionState[folder.id] || { offset: 0, open: false, openLocked: false };
-          prev.open = true;
-          folderInteractionState[folder.id] = prev;
+          folderInteractionState[folder.id] = { open: true };
           renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
         }
       },
-      () => {
-        const st = folderInteractionState[folder.id];
-        if (folder.fileCount > 0 && st && !st.openLocked) {
-          st.open = false;
+      onDisarm: () => {
+        if (folder.fileCount > 0) {
+          folderInteractionState[folder.id] = { open: false };
           renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
         }
-      }
-    );
-
-    folder3d.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
-      const rect = folder3d.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width - 0.5;
-      const ny = (e.clientY - rect.top) / rect.height - 0.5;
-      folder3d.style.setProperty('--tilt-y', `${(nx * 10).toFixed(2)}deg`);
-      folder3d.style.setProperty('--tilt-x', `${(-ny * 8).toFixed(2)}deg`);
-    });
-
-    folder3d.addEventListener('pointerleave', () => {
-      folder3d.style.setProperty('--tilt-y', '0deg');
-      folder3d.style.setProperty('--tilt-x', '0deg');
-      const st = folderInteractionState[folder.id];
-      if (st && st.openLocked) {
-        st.openLocked = false;
-        st.open = false;
-        renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
+      },
+      onOptions: () => {
+        if (bridge()) bridge().onFolderLongPress(folder.id);
       }
     });
 
@@ -427,8 +531,6 @@
         <path class="cute-doodle-stroke" d="M46 43 C34 56, 28 46, 44 40 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
         <path class="cute-doodle-stroke" d="M44 36 C28 28, 34 18, 47 33 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
         <path class="cute-doodle-stroke" d="M50 44 Q49 66 50 84" stroke="#9A9FA8" stroke-width="1.8" stroke-linecap="round"></path>
-        <path class="cute-doodle-stroke" d="M50 74 C36 74, 30 64, 42 64 C47 64, 49 70, 50 74 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
-        <path class="cute-doodle-stroke" d="M50 74 C64 74, 70 64, 58 64 C53 64, 51 70, 50 74 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
       </svg>`;
     }
 
@@ -441,7 +543,7 @@
     </div>`;
   }
 
-  function createFileCard(doc) {
+  function createFileCard(doc, isTrashView) {
     const wrap = document.createElement('div');
     wrap.className = 'cute-file-wrap';
 
@@ -485,28 +587,20 @@
       </div>
     `;
 
-    attachLongPressAndTap(
-      card,
-      () => {
-        if (bridge()) bridge().onOpenDocument(doc.id);
+    attachThreeStageGesture(card, {
+      itemType: 'document',
+      itemId: doc.id,
+      canDrag: !isTrashView,
+      onTap: () => {
+        if (isTrashView) {
+          if (bridge()) bridge().onDocumentLongPress(doc.id);
+        } else {
+          if (bridge()) bridge().onOpenDocument(doc.id);
+        }
       },
-      () => {
+      onOptions: () => {
         if (bridge()) bridge().onDocumentLongPress(doc.id);
       }
-    );
-
-    card.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
-      const rect = card.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width - 0.5;
-      const y = (e.clientY - rect.top) / rect.height - 0.5;
-      card.style.setProperty('--tilt-x', `${(-y * 8).toFixed(2)}deg`);
-      card.style.setProperty('--tilt-y', `${(x * 10).toFixed(2)}deg`);
-    });
-
-    card.addEventListener('pointerleave', () => {
-      card.style.setProperty('--tilt-x', '0deg');
-      card.style.setProperty('--tilt-y', '0deg');
     });
 
     wrap.appendChild(card);
@@ -520,17 +614,30 @@
     if (!container || !gridBtn || !listBtn) return;
 
     const isList = mode === 'list';
-    container.className = isList ? 'vellum-files-list' : 'vellum-grid';
+    container.className = isList ? 'vellum-files-list' : 'vellum-files-grid';
     gridBtn.classList.toggle('is-active', !isList);
     listBtn.classList.toggle('is-active', isList);
     gridBtn.setAttribute('aria-pressed', String(!isList));
     listBtn.setAttribute('aria-pressed', String(isList));
   }
 
+  function signalReadyOnce() {
+    if (hasSignaledReady) return;
+    hasSignaledReady = true;
+    requestAnimationFrame(() => {
+      try {
+        if (bridge() && bridge().onWebReady) {
+          bridge().onWebReady();
+        }
+      } catch (_) {}
+    });
+  }
+
   function renderSnapshot(snapshot) {
     if (!snapshot) return;
     if (snapshot.snapshotHash && snapshot.snapshotHash === lastRenderedHash) {
       window.setTheme(snapshot.themeMode || 'amoled');
+      signalReadyOnce();
       return;
     }
     lastRenderedHash = snapshot.snapshotHash || null;
@@ -538,19 +645,36 @@
 
     window.setTheme(snapshot.themeMode || 'amoled');
 
+    const isTrashView = Boolean(snapshot.isTrashSelected);
+
     // Tag filter bar
     const tagBar = document.getElementById('tag-filter-bar');
     const tagChip = document.getElementById('tag-filter-chip');
-    if (snapshot.selectedTag) {
+    if (!isTrashView && snapshot.selectedTag) {
       tagBar.hidden = false;
       tagChip.textContent = `#${snapshot.selectedTag} ×`;
     } else {
       tagBar.hidden = true;
     }
 
-    // Active subfolder banner (shown when inside a folder with no child folders)
+    // Trash banner
+    const trashBanner = document.getElementById('trash-banner');
+    const emptyTrashBtn = document.getElementById('btn-empty-trash');
+    const trashSub = document.getElementById('trash-banner-sub');
+    if (isTrashView) {
+      const tCount = Number(snapshot.trashedCount || 0);
+      trashBanner.hidden = false;
+      trashSub.textContent = tCount === 0
+        ? 'Trash is empty'
+        : `${tCount} item${tCount === 1 ? '' : 's'} · Tap to restore or delete forever`;
+      emptyTrashBtn.disabled = tCount === 0;
+    } else {
+      trashBanner.hidden = true;
+    }
+
+    // Active subfolder banner
     const banner = document.getElementById('active-folder-banner');
-    if (snapshot.showActiveFolderBanner && snapshot.activeFolder) {
+    if (!isTrashView && snapshot.showActiveFolderBanner && snapshot.activeFolder) {
       banner.hidden = false;
       document.getElementById('banner-folder-title').textContent = snapshot.activeFolder.name;
       const count = Number(snapshot.activeFolder.fileCount || 0);
@@ -572,14 +696,18 @@
       foldersGrid.innerHTML = '';
       folders.forEach((folder) => {
         foldersGrid.appendChild(
-          createFolderCell(folder, snapshot.frostedGlassIntensity, snapshot.frostedBlurEnabled)
+          createFolderCell(folder, snapshot.frostedGlassIntensity, snapshot.frostedBlurEnabled, isTrashView)
         );
       });
     }
 
-    // Files section header & view mode
+    // Files section
     const filesHeading = document.getElementById('files-heading');
-    filesHeading.textContent = snapshot.isUnfiledSelected ? 'Unfiled' : 'Files';
+    filesHeading.textContent = isTrashView
+      ? 'Trashed Files'
+      : snapshot.isUnfiledSelected
+        ? 'Unfiled'
+        : 'Files';
     document.getElementById('sort-order-label').textContent = snapshot.sortOrderLabel || 'Modified';
     applyFilesViewMode(snapshot.viewMode || 'grid');
 
@@ -587,17 +715,25 @@
     const emptyCard = document.getElementById('files-empty');
     const files = snapshot.files || [];
     filesContainer.innerHTML = '';
-    if (files.length === 0) {
+    if (files.length === 0 && folders.length === 0 && isTrashView) {
+      emptyCard.textContent = 'Trash is completely empty.';
       emptyCard.hidden = false;
+    } else if (files.length === 0 && !isTrashView) {
+      emptyCard.textContent = 'No notes or PDFs in this view yet. Tap New Note to start writing.';
+      emptyCard.hidden = false;
+    } else if (files.length === 0 && isTrashView) {
+      emptyCard.hidden = true;
     } else {
       emptyCard.hidden = true;
       files.forEach((doc) => {
-        filesContainer.appendChild(createFileCard(doc));
+        filesContainer.appendChild(createFileCard(doc, isTrashView));
       });
     }
+
+    signalReadyOnce();
   }
 
-  // Wire static header controls
+  // Static controls
   document.getElementById('folders-toggle-btn').addEventListener('click', () => {
     const grid = document.getElementById('folders-grid');
     const chevron = document.getElementById('folders-chevron-icon');
@@ -626,6 +762,10 @@
     if (bridge()) bridge().onClearTag();
   });
 
+  document.getElementById('btn-empty-trash').addEventListener('click', () => {
+    if (bridge() && bridge().onEmptyTrash) bridge().onEmptyTrash();
+  });
+
   document.getElementById('banner-up-btn').addEventListener('click', () => {
     if (!currentSnapshot || !currentSnapshot.activeFolder) return;
     const parentId = currentSnapshot.activeFolder.parentId || '';
@@ -637,21 +777,34 @@
     if (bridge()) bridge().onFolderLongPress(currentSnapshot.activeFolder.id);
   });
 
-  /* Native Kotlin WebView theme bridge: setTheme('amoled' | 'light') */
   window.setTheme = function setTheme(mode) {
     const isLight = mode === 'light';
+    const prevLight = document.documentElement.classList.contains('vellum-light');
     document.documentElement.classList.toggle('vellum-light', isLight);
     document.documentElement.classList.toggle('dark', !isLight);
     document.body.classList.toggle('vellum-light', isLight);
+    if (prevLight !== isLight && currentSnapshot) {
+      // Re-calibrate blur values immediately on theme flip
+      document.querySelectorAll('.folder-3d[data-folder-id]').forEach((el) => {
+        const fid = el.dataset.folderId;
+        const folder = (currentSnapshot.folders || []).find((f) => f.id === fid);
+        if (folder) {
+          renderFolderPeekingSheets(
+            el,
+            folder,
+            currentSnapshot.frostedGlassIntensity,
+            currentSnapshot.frostedBlurEnabled
+          );
+        }
+      });
+    }
   };
 
-  /* Direct snapshot renderer pushed from Kotlin when snapshot changes */
   window.renderVellumSnapshot = function renderVellumSnapshot(payload) {
     const parsed = typeof payload === 'string' ? JSON.parse(payload) : payload;
     renderSnapshot(parsed);
   };
 
-  /* Direct-access cached snapshot bootstrap on initial load (no JS-bridge calls!) */
   async function loadCachedSnapshot() {
     if (window.__VELLUM_BOOTSTRAP__) {
       renderSnapshot(window.__VELLUM_BOOTSTRAP__);
@@ -662,10 +815,10 @@
       if (resp.ok) {
         const snapshot = await resp.json();
         renderSnapshot(snapshot);
+        return;
       }
-    } catch (_) {
-      // Snapshot will arrive via renderVellumSnapshot once seeded
-    }
+    } catch (_) {}
+    signalReadyOnce();
   }
 
   loadCachedSnapshot();

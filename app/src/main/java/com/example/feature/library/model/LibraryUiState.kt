@@ -34,7 +34,8 @@ data class FolderUiModel(
     val fileCount: Int,
     val previewThumbnails: List<String>,
     val isExpanded: Boolean,
-    val children: List<FolderUiModel>
+    val children: List<FolderUiModel>,
+    val isTrashed: Boolean = false
 )
 
 data class DocumentUiModel(
@@ -46,7 +47,8 @@ data class DocumentUiModel(
     val thumbnailPath: String?,
     val vlmPath: String?,
     val tags: List<String>,
-    val lastModifiedFormatted: String
+    val lastModifiedFormatted: String,
+    val isTrashed: Boolean = false
 )
 
 data class TagUiModel(
@@ -62,7 +64,11 @@ data class LibraryUiState(
     val childFolders: List<FolderUiModel> = emptyList(),
     val documents: List<DocumentUiModel> = emptyList(),
     val recentDocuments: List<DocumentUiModel> = emptyList(),
+    val trashedFolders: List<FolderUiModel> = emptyList(),
+    val trashedDocuments: List<DocumentUiModel> = emptyList(),
+    val trashedCount: Int = 0,
     val allDocumentsCount: Int = 0,
+    val unfiledDocumentsCount: Int = 0,
     val totalPagesCount: Int = 0,
     val tags: List<TagUiModel> = emptyList(),
     val selectedTag: String? = null,

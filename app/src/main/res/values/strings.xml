@@ -18,9 +18,17 @@
     <string name="cd_folder_options">Folder options</string>
     <string name="label_library">Library</string>
     <string name="label_unfiled">Unfiled</string>
+    <string name="label_trash">Trash</string>
     <string name="action_new_note">New Note</string>
     <string name="action_quick_scratchpad">Quick Scratchpad</string>
-    <string name="hint_search">Search…</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_empty_trash">Empty Trash</string>
+    <string name="action_delete_forever">Delete Permanently</string>
+    <string name="action_move_to_trash">Move to Trash</string>
+    <string name="action_copy">Duplicate</string>
+    <string name="action_export">Export .vlm</string>
+    <string name="action_new_subfolder">New Subfolder</string>
+    <string name="hint_search">Search notes &amp; PDFs…</string>
     <string name="tab_folders">Folders</string>
     <string name="tab_tags">Tags</string>
     <string name="section_folders">Folders</string>
@@ -37,4 +45,6 @@
     <string name="cd_voice_play">Play or pause voice note</string>
     <string name="cd_insert_3d_model">Insert 3D GLB model</string>
     <string name="cd_smart_tape">Smart tape masking tool</string>
+    <string name="cd_document_options">Document options</string>
+    <string name="cd_empty_trash">Empty Trash bucket</string>
 </resources>

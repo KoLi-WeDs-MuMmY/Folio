@@ -64,6 +64,7 @@ class LibraryWebCacheManagerTest {
             uiState = uiState1,
             settings = VellumSettingsState(isAmoledDark = true),
             isUnfiledSelected = false,
+            isTrashSelected = false,
             allFoldersRaw = listOf(folderA, folderB),
             allDocsRaw = listOf(doc1, doc2)
         )
@@ -81,6 +82,7 @@ class LibraryWebCacheManagerTest {
             uiState = uiState1,
             settings = VellumSettingsState(isAmoledDark = false),
             isUnfiledSelected = false,
+            isTrashSelected = false,
             allFoldersRaw = listOf(folderA, folderB),
             allDocsRaw = listOf(doc1, doc2)
         )
@@ -95,6 +97,7 @@ class LibraryWebCacheManagerTest {
             uiState = uiState1,
             settings = VellumSettingsState(isAmoledDark = false),
             isUnfiledSelected = false,
+            isTrashSelected = false,
             allFoldersRaw = listOf(folderA, folderB),
             allDocsRaw = listOf(doc1, doc2)
         )

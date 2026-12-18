@@ -29,5 +29,7 @@ data class DocumentEntity(
     val vlmPath: String? = null,
     val tagsCsv: String = "",
     val lastModified: Long = System.currentTimeMillis(),
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val isTrashed: Boolean = false,
+    val trashedAt: Long? = null
 )

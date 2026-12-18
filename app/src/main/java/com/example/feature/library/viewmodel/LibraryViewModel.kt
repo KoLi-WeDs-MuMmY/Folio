@@ -50,6 +50,7 @@ class LibraryViewModel(
     private val storageBreakdownFlow = MutableStateFlow(StorageBreakdown())
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val isUnfiledSelectedFlow = MutableStateFlow(false)
+    private val isTrashSelectedFlow = MutableStateFlow(false)
 
     val webCacheManager: LibraryWebCacheManager
         get() = repository.webCacheManager
@@ -113,14 +114,15 @@ class LibraryViewModel(
         repository.observeDocuments(),
         uiState,
         settingsState,
-        isUnfiledSelectedFlow
-    ) { folders, documents, state, settings, isUnfiled ->
-        SnapshotInputs(folders, documents, state, settings, isUnfiled)
+        combine(isUnfiledSelectedFlow, isTrashSelectedFlow) { unfiled, trash -> unfiled to trash }
+    ) { folders, documents, state, settings, flags ->
+        SnapshotInputs(folders, documents, state, settings, flags.first, flags.second)
     }.mapLatest { inputs ->
         repository.webCacheManager.buildAndPersistSnapshot(
             uiState = inputs.state,
             settings = inputs.settings,
             isUnfiledSelected = inputs.isUnfiled,
+            isTrashSelected = inputs.isTrash,
             allFoldersRaw = inputs.folders,
             allDocsRaw = inputs.documents
         )
@@ -135,7 +137,8 @@ class LibraryViewModel(
         val documents: List<DocumentEntity>,
         val state: LibraryUiState,
         val settings: VellumSettingsState,
-        val isUnfiled: Boolean
+        val isUnfiled: Boolean,
+        val isTrash: Boolean
     )
 
     init {
@@ -161,9 +164,20 @@ class LibraryViewModel(
 
     fun setUnfiledSelected(selected: Boolean) {
         isUnfiledSelectedFlow.value = selected
+        if (selected) isTrashSelectedFlow.value = false
+    }
+
+    fun setTrashSelected(selected: Boolean) {
+        isTrashSelectedFlow.value = selected
+        if (selected) {
+            isUnfiledSelectedFlow.value = false
+            selectedTagFlow.value = null
+            currentFolderIdFlow.value = null
+        }
     }
 
     fun selectTag(tag: String?) {
+        isTrashSelectedFlow.value = false
         selectedTagFlow.value = if (selectedTagFlow.value == tag) null else tag
     }
 
@@ -194,11 +208,57 @@ class LibraryViewModel(
         }
     }
 
+    fun moveFolder(folderId: String, targetParentId: String?) {
+        viewModelScope.launch {
+            val moved = repository.moveFolder(folderId, targetParentId)
+            if (moved) {
+                if (targetParentId != null) {
+                    expandedFolderIdsFlow.update { it + targetParentId }
+                }
+                statusMessageFlow.value = "Moved folder"
+            } else {
+                statusMessageFlow.value = "Cannot move folder into itself"
+            }
+        }
+    }
+
+    fun copyFolder(folderId: String, targetParentId: String? = null) {
+        viewModelScope.launch {
+            val copiedId = repository.copyFolder(folderId, targetParentId)
+            if (copiedId != null) {
+                refreshStorageStats()
+                statusMessageFlow.value = "Duplicated folder"
+            }
+        }
+    }
+
+    fun trashFolder(folderId: String) {
+        viewModelScope.launch {
+            repository.trashFolder(folderId)
+            expandedFolderIdsFlow.update { it - folderId }
+            if (currentFolderIdFlow.value == folderId) {
+                currentFolderIdFlow.value = null
+            }
+            statusMessageFlow.value = "Moved folder to Trash"
+        }
+    }
+
+    fun restoreFolder(folderId: String) {
+        viewModelScope.launch {
+            repository.restoreFolder(folderId)
+            statusMessageFlow.value = "Restored folder"
+        }
+    }
+
     fun deleteFolder(folderId: String) {
         viewModelScope.launch {
             repository.deleteFolder(folderId)
             expandedFolderIdsFlow.update { it - folderId }
+            if (currentFolderIdFlow.value == folderId) {
+                currentFolderIdFlow.value = null
+            }
             refreshStorageStats()
+            statusMessageFlow.value = "Deleted permanently"
         }
     }
 
@@ -250,6 +310,23 @@ class LibraryViewModel(
         }
     }
 
+    fun renameDocument(docId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameDocument(docId, newTitle)
+            statusMessageFlow.value = "Renamed note"
+        }
+    }
+
+    fun copyDocument(docId: String, targetFolderId: String? = null) {
+        viewModelScope.launch {
+            val copied = repository.copyDocument(docId, targetFolderId)
+            if (copied != null) {
+                refreshStorageStats()
+                statusMessageFlow.value = "Duplicated note"
+            }
+        }
+    }
+
     fun moveDocumentToFolder(docId: String, targetFolderId: String?) {
         viewModelScope.launch {
             repository.moveDocumentToFolder(docId, targetFolderId)
@@ -257,11 +334,46 @@ class LibraryViewModel(
         }
     }
 
+    fun trashDocument(docId: String) {
+        viewModelScope.launch {
+            repository.trashDocument(docId)
+            statusMessageFlow.value = "Moved note to Trash"
+        }
+    }
+
+    fun restoreDocument(docId: String) {
+        viewModelScope.launch {
+            repository.restoreDocument(docId)
+            statusMessageFlow.value = "Restored note"
+        }
+    }
+
     fun deleteDocument(docId: String) {
         viewModelScope.launch {
             repository.deleteDocument(docId)
             refreshStorageStats()
+            statusMessageFlow.value = "Deleted permanently"
         }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            repository.emptyTrash()
+            refreshStorageStats()
+            statusMessageFlow.value = "Trash emptied"
+        }
+    }
+
+    fun exportDocumentToFile(docId: String, onReady: (File, String) -> Unit) {
+        viewModelScope.launch {
+            val doc = repository.getDocumentById(docId) ?: return@launch
+            val file = repository.prepareDocumentExportFile(docId) ?: return@launch
+            onReady(file, "Export ${doc.title}.vlm")
+        }
+    }
+
+    fun setLaunchSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setLaunchSoundEnabled(enabled) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -362,10 +474,24 @@ class LibraryViewModel(
     }
 
     private fun buildUiState(
-        folders: List<FolderEntity>,
-        documents: List<DocumentEntity>,
+        allFoldersRaw: List<FolderEntity>,
+        allDocumentsRaw: List<DocumentEntity>,
         controls: ControlState
     ): LibraryUiState {
+        val folders = allFoldersRaw.filter { !it.isTrashed }
+        val documents = allDocumentsRaw.filter { !it.isTrashed }
+        val trashedFoldersRaw = allFoldersRaw.filter { it.isTrashed }
+        val trashedFolderIds = trashedFoldersRaw.map { it.id }.toSet()
+        val trashedDocsRaw = allDocumentsRaw.filter { it.isTrashed }
+
+        // Only surface top-level trashed folders (whose parent isn't also trashed) and docs outside trashed folders
+        val trashedRootFolders = trashedFoldersRaw
+            .filter { it.parentId == null || it.parentId !in trashedFolderIds }
+            .sortedByDescending { it.trashedAt ?: it.createdAt }
+        val trashedDocsVisible = trashedDocsRaw
+            .filter { it.folderId == null || it.folderId !in trashedFolderIds }
+            .sortedByDescending { it.trashedAt ?: it.lastModified }
+
         val folderById = folders.associateBy { it.id }
         val childrenByParent = folders.groupBy { it.parentId }
         val docsByFolder = documents.groupBy { it.folderId }
@@ -398,7 +524,8 @@ class LibraryViewModel(
                     fileCount = 0,
                     previewThumbnails = emptyList(),
                     isExpanded = entity.id in controls.expandedFolderIds,
-                    children = emptyList()
+                    children = emptyList(),
+                    isTrashed = false
                 )
             }
             val childModels = childrenByParent[entity.id].orEmpty()
@@ -425,7 +552,8 @@ class LibraryViewModel(
                 fileCount = realFileCount,
                 previewThumbnails = previewThumbnails,
                 isExpanded = entity.id in controls.expandedFolderIds,
-                children = childModels
+                children = childModels,
+                isTrashed = false
             ).also { uiModelById[entity.id] = it }
         }
 
@@ -470,6 +598,22 @@ class LibraryViewModel(
         val sortedDocs = sortAndMapDocs(filteredDocs, controls.sortOrder)
         val recentDocs = sortAndMapDocs(documents, SortOrder.MODIFIED).take(4)
 
+        val trashedFolderModels = trashedRootFolders.map { entity ->
+            val docsInFolder = trashedDocsRaw.filter { it.folderId == entity.id }
+            FolderUiModel(
+                id = entity.id,
+                name = entity.name,
+                parentId = entity.parentId,
+                accentColorHex = entity.accentColorHex,
+                fileCount = docsInFolder.size,
+                previewThumbnails = docsInFolder.mapNotNull { it.thumbnailPath }.take(3),
+                isExpanded = false,
+                children = emptyList(),
+                isTrashed = true
+            )
+        }
+        val trashedDocModels = sortAndMapDocs(trashedDocsVisible, SortOrder.MODIFIED)
+
         val tagCounts = mutableMapOf<String, Int>()
         documents.forEach { doc ->
             doc.tagsCsv.split(',')
@@ -491,7 +635,11 @@ class LibraryViewModel(
             childFolders = visibleChildFolders,
             documents = sortedDocs,
             recentDocuments = recentDocs,
+            trashedFolders = trashedFolderModels,
+            trashedDocuments = trashedDocModels,
+            trashedCount = trashedFolderModels.size + trashedDocModels.size,
             allDocumentsCount = documents.size,
+            unfiledDocumentsCount = docsByFolder[null].orEmpty().size,
             totalPagesCount = documents.sumOf { it.pageCount },
             tags = tagModels,
             selectedTag = controls.selectedTag,
@@ -519,7 +667,8 @@ class LibraryViewModel(
                 thumbnailPath = doc.thumbnailPath,
                 vlmPath = doc.vlmPath,
                 tags = doc.tagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-                lastModifiedFormatted = formatRelativeTime(doc.lastModified)
+                lastModifiedFormatted = formatRelativeTime(doc.lastModified),
+                isTrashed = doc.isTrashed
             )
         }
     }

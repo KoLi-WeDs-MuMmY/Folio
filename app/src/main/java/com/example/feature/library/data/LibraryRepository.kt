@@ -331,6 +331,97 @@ class LibraryRepository(
         folderDao.updateFolderColor(folderId, trimmed)
     }
 
+    suspend fun moveFolder(folderId: String, newParentId: String?): Boolean = withContext(Dispatchers.IO) {
+        if (folderId == newParentId) return@withContext false
+        val allFolders = folderDao.getAllFolders()
+        if (newParentId != null) {
+            val branchIds = collectSubtreeFolderIds(folderId, allFolders).toSet()
+            if (newParentId in branchIds) return@withContext false
+            val target = allFolders.firstOrNull { it.id == newParentId } ?: return@withContext false
+            if (target.isTrashed) return@withContext false
+        }
+        val nextOrder = folderDao.nextSortOrder(newParentId)
+        folderDao.updateFolderParent(folderId, newParentId, nextOrder)
+        true
+    }
+
+    suspend fun copyFolder(folderId: String, targetParentId: String?): String? = withContext(Dispatchers.IO) {
+        val allFolders = folderDao.getAllFolders()
+        val allDocs = documentDao.getAllDocuments()
+        val sourceRoot = allFolders.firstOrNull { it.id == folderId } ?: return@withContext null
+
+        val childrenByParent = allFolders.filter { !it.isTrashed }.groupBy { it.parentId }
+        val docsByFolder = allDocs.filter { !it.isTrashed }.groupBy { it.folderId }
+        val safeTargetParent = targetParentId?.takeIf { candidate ->
+            allFolders.any { it.id == candidate && !it.isTrashed }
+        } ?: sourceRoot.parentId
+
+        val folderIdMap = mutableMapOf<String, String>()
+        val now = System.currentTimeMillis()
+        val foldersToInsert = mutableListOf<FolderEntity>()
+        val docsToClone = mutableListOf<Pair<DocumentEntity, String>>()
+
+        fun collectClone(source: FolderEntity, mappedParentId: String?, isRootCopy: Boolean) {
+            val newId = UUID.randomUUID().toString()
+            folderIdMap[source.id] = newId
+            val clonedName = if (isRootCopy) "${source.name} Copy" else source.name
+            foldersToInsert += source.copy(
+                id = newId,
+                name = clonedName,
+                parentId = mappedParentId,
+                sortOrder = if (isRootCopy) source.sortOrder + 1 else source.sortOrder,
+                createdAt = now,
+                isTrashed = false,
+                trashedAt = null
+            )
+            docsByFolder[source.id].orEmpty().forEach { doc ->
+                docsToClone += doc to newId
+            }
+            childrenByParent[source.id].orEmpty().forEach { child ->
+                collectClone(child, newId, false)
+            }
+        }
+
+        collectClone(sourceRoot, safeTargetParent, true)
+
+        database.withTransaction {
+            folderDao.insertFolders(foldersToInsert)
+        }
+        docsToClone.forEach { (doc, newFolderId) ->
+            duplicateDocumentInternal(doc, newFolderId, suffixCopy = false)
+        }
+        folderIdMap[sourceRoot.id]
+    }
+
+    suspend fun trashFolder(folderId: String) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            val allFolders = folderDao.getAllFolders()
+            val branchIds = collectSubtreeFolderIds(folderId, allFolders)
+            if (branchIds.isNotEmpty()) {
+                documentDao.setDocumentsTrashedInFolders(branchIds, now)
+                folderDao.setFoldersTrashed(branchIds, now)
+            }
+        }
+    }
+
+    suspend fun restoreFolder(folderId: String) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val allFolders = folderDao.getAllFolders()
+            val root = allFolders.firstOrNull { it.id == folderId } ?: return@withTransaction
+            val parentIsActive = root.parentId?.let { pid ->
+                allFolders.any { it.id == pid && !it.isTrashed }
+            } ?: false
+            val targetParentId = if (parentIsActive) root.parentId else null
+            val branchIds = collectSubtreeFolderIds(folderId, allFolders)
+            if (branchIds.isNotEmpty()) {
+                folderDao.restoreFoldersByIds(branchIds)
+                folderDao.restoreFolderToParent(folderId, targetParentId)
+                documentDao.restoreDocumentsInFolders(branchIds)
+            }
+        }
+    }
+
     /**
      * Cascade-deletes the folder, all recursive subfolders, all contained documents, their pages,
      * and cleans up associated .vlm archives, workspaces, and thumbnails.
@@ -349,7 +440,10 @@ class LibraryRepository(
                 folderDao.deleteFoldersByIds(branchIds)
             }
         }
-        deletedDocIds.forEach { cleanupDocumentFiles(it) }
+        deletedDocIds.forEach {
+            cleanupDocumentFiles(it)
+            webCacheManager.removeCachedDocument(it)
+        }
     }
 
     suspend fun createNote(
@@ -472,6 +566,97 @@ class LibraryRepository(
         }.getOrNull()
     }
 
+    suspend fun renameDocument(docId: String, newTitle: String) = withContext(Dispatchers.IO) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) return@withContext
+        documentDao.updateDocumentTitle(docId, trimmed, System.currentTimeMillis())
+    }
+
+    suspend fun copyDocument(docId: String, targetFolderId: String? = null): String? = withContext(Dispatchers.IO) {
+        val source = documentDao.getDocumentById(docId) ?: return@withContext null
+        val destFolder = targetFolderId ?: source.folderId
+        duplicateDocumentInternal(source, destFolder, suffixCopy = true)
+    }
+
+    private suspend fun duplicateDocumentInternal(
+        source: DocumentEntity,
+        destFolderId: String?,
+        suffixCopy: Boolean
+    ): String {
+        val newDocId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val newTitle = if (suffixCopy) "${source.title} Copy" else source.title
+
+        val srcVlm = source.vlmPath?.let { File(it) } ?: getVlmFile(source.id)
+        val destVlm = getVlmFile(newDocId)
+        val newVlmPath = if (srcVlm.exists()) {
+            srcVlm.copyTo(destVlm, overwrite = true)
+            destVlm.absolutePath
+        } else {
+            null
+        }
+
+        val srcWorkspace = getWorkspaceDir(source.id)
+        val destWorkspace = getWorkspaceDir(newDocId)
+        if (srcWorkspace.exists()) {
+            srcWorkspace.copyRecursively(destWorkspace, overwrite = true)
+        }
+
+        val srcThumb = source.thumbnailPath?.let { File(it) } ?: getThumbnailCacheFile(source.id)
+        val destThumb = getThumbnailCacheFile(newDocId)
+        val newThumbPath = if (srcThumb.exists()) {
+            srcThumb.copyTo(destThumb, overwrite = true)
+            destThumb.absolutePath
+        } else {
+            null
+        }
+
+        val sourcePages = pageDao.getPagesForDocument(source.id)
+        val clonedPages = sourcePages.map { page ->
+            page.copy(
+                id = UUID.randomUUID().toString(),
+                documentId = newDocId,
+                thumbnailPath = if (page.pageIndex == 0) newThumbPath else page.thumbnailPath
+            )
+        }
+
+        database.withTransaction {
+            documentDao.insertDocument(
+                source.copy(
+                    id = newDocId,
+                    folderId = destFolderId,
+                    title = newTitle,
+                    thumbnailPath = newThumbPath,
+                    vlmPath = newVlmPath,
+                    lastModified = now,
+                    createdAt = now,
+                    isTrashed = false,
+                    trashedAt = null
+                )
+            )
+            if (clonedPages.isNotEmpty()) {
+                pageDao.insertPages(clonedPages)
+            }
+        }
+        return newDocId
+    }
+
+    suspend fun trashDocument(docId: String) = withContext(Dispatchers.IO) {
+        documentDao.setDocumentTrashed(docId, System.currentTimeMillis())
+    }
+
+    suspend fun restoreDocument(docId: String) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val doc = documentDao.getDocumentById(docId) ?: return@withTransaction
+            val allFolders = folderDao.getAllFolders()
+            val folderIsActive = doc.folderId?.let { fid ->
+                allFolders.any { it.id == fid && !it.isTrashed }
+            } ?: false
+            val targetFolderId = if (folderIsActive) doc.folderId else null
+            documentDao.restoreDocumentToFolder(docId, targetFolderId, System.currentTimeMillis())
+        }
+    }
+
     suspend fun moveDocumentToFolder(docId: String, targetFolderId: String?) {
         documentDao.moveDocumentToFolder(
             docId = docId,
@@ -483,6 +668,51 @@ class LibraryRepository(
     suspend fun deleteDocument(docId: String) = withContext(Dispatchers.IO) {
         documentDao.deleteDocumentById(docId)
         cleanupDocumentFiles(docId)
+        webCacheManager.removeCachedDocument(docId)
+    }
+
+    suspend fun emptyTrash() = withContext(Dispatchers.IO) {
+        val trashedDocIds = mutableListOf<String>()
+        database.withTransaction {
+            trashedDocIds += documentDao.getTrashedDocuments().map { it.id }
+            val trashedFolderIds = folderDao.getTrashedFolders().map { it.id }
+            if (trashedFolderIds.isNotEmpty()) {
+                trashedDocIds += documentDao.getAllDocuments()
+                    .filter { it.folderId in trashedFolderIds }
+                    .map { it.id }
+                documentDao.deleteDocumentsInFolders(trashedFolderIds)
+                folderDao.deleteAllTrashedFolders()
+            }
+            documentDao.deleteAllTrashedDocuments()
+        }
+        trashedDocIds.distinct().forEach {
+            cleanupDocumentFiles(it)
+            webCacheManager.removeCachedDocument(it)
+        }
+    }
+
+    suspend fun prepareDocumentExportFile(docId: String): File? = withContext(Dispatchers.IO) {
+        val doc = documentDao.getDocumentById(docId) ?: return@withContext null
+        val existingVlm = doc.vlmPath?.let { File(it) }?.takeIf { it.exists() } ?: getVlmFile(docId).takeIf { it.exists() }
+        val safeName = doc.title.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "vellum_note" }
+        val exportFile = File(backupsDir, "$safeName.vlm")
+        if (existingVlm != null) {
+            existingVlm.copyTo(exportFile, overwrite = true)
+            exportFile
+        } else {
+            val workspaceDir = getWorkspaceDir(docId).apply { mkdirs() }
+            val manifest = VlmManifest(
+                id = doc.id,
+                title = doc.title,
+                createdAt = doc.createdAt,
+                lastModified = doc.lastModified,
+                folderId = doc.folderId,
+                accentColorHex = "#5B7E6C",
+                tags = doc.tagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            )
+            VlmPackageManager.packFromWorkspace(workspaceDir, exportFile, manifest, VlmPageJson())
+            exportFile
+        }
     }
 
     suspend fun getWorkspaceStats(): StorageBreakdown = withContext(Dispatchers.IO) {

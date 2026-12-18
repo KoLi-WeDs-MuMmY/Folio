@@ -65,7 +65,8 @@ data class VellumSettingsState(
     val liveFolderPreviews: Boolean = true,
     val cloudProviderStatus: String = "Vellum Cloud · Connected",
     val autoSyncCadence: AutoSyncCadence = AutoSyncCadence.WIFI_ONLY,
-    val lastBackupLabel: String = "Not backed up yet"
+    val lastBackupLabel: String = "Not backed up yet",
+    val launchSoundEnabled: Boolean = true
 )
 
 data class StorageBreakdown(
@@ -93,6 +94,7 @@ class SettingsRepository(private val appContext: Context) {
         val CLOUD_PROVIDER_STATUS = stringPreferencesKey("cloud_provider_status")
         val AUTO_SYNC_CADENCE = stringPreferencesKey("auto_sync_cadence")
         val LAST_BACKUP_LABEL = stringPreferencesKey("last_backup_label")
+        val LAUNCH_SOUND_ENABLED = booleanPreferencesKey("launch_sound_enabled")
     }
 
     val settingsFlow: Flow<VellumSettingsState> = appContext.vellumSettingsDataStore.data.map { prefs ->
@@ -120,7 +122,8 @@ class SettingsRepository(private val appContext: Context) {
             autoSyncCadence = prefs[Keys.AUTO_SYNC_CADENCE]?.let { name ->
                 AutoSyncCadence.entries.firstOrNull { it.name == name }
             } ?: AutoSyncCadence.WIFI_ONLY,
-            lastBackupLabel = prefs[Keys.LAST_BACKUP_LABEL] ?: "Not backed up yet"
+            lastBackupLabel = prefs[Keys.LAST_BACKUP_LABEL] ?: "Not backed up yet",
+            launchSoundEnabled = prefs[Keys.LAUNCH_SOUND_ENABLED] ?: true
         )
     }
 
@@ -185,5 +188,9 @@ class SettingsRepository(private val appContext: Context) {
 
     suspend fun setLastBackupLabel(label: String) {
         appContext.vellumSettingsDataStore.edit { it[Keys.LAST_BACKUP_LABEL] = label }
+    }
+
+    suspend fun setLaunchSoundEnabled(enabled: Boolean) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.LAUNCH_SOUND_ENABLED] = enabled }
     }
 }

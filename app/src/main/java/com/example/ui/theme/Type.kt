@@ -28,6 +28,13 @@ val VellumMonoFamily = FontFamily(
     Font(R.font.spline_sans_mono, FontWeight.SemiBold)
 )
 
+val LaunchWordmarkFamily = FontFamily(
+    Font(R.font.fraunces, FontWeight.Normal),
+    Font(R.font.fraunces, FontWeight.Medium),
+    Font(R.font.fraunces, FontWeight.SemiBold),
+    Font(R.font.fraunces, FontWeight.Bold)
+)
+
 val VellumTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = EditorialSerifFamily,

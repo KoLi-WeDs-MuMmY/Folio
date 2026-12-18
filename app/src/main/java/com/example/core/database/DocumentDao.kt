@@ -44,6 +44,27 @@ interface DocumentDao {
         lastModified: Long
     )
 
+    @Query("UPDATE documents SET title = :newTitle, lastModified = :modifiedAt WHERE id = :docId")
+    suspend fun updateDocumentTitle(docId: String, newTitle: String, modifiedAt: Long)
+
+    @Query("UPDATE documents SET isTrashed = 1, trashedAt = :trashedAt WHERE id = :docId")
+    suspend fun setDocumentTrashed(docId: String, trashedAt: Long)
+
+    @Query("UPDATE documents SET isTrashed = 1, trashedAt = :trashedAt WHERE folderId IN (:folderIds)")
+    suspend fun setDocumentsTrashedInFolders(folderIds: List<String>, trashedAt: Long)
+
+    @Query("UPDATE documents SET folderId = :folderId, isTrashed = 0, trashedAt = NULL, lastModified = :modifiedAt WHERE id = :docId")
+    suspend fun restoreDocumentToFolder(docId: String, folderId: String?, modifiedAt: Long)
+
+    @Query("UPDATE documents SET isTrashed = 0, trashedAt = NULL WHERE folderId IN (:folderIds)")
+    suspend fun restoreDocumentsInFolders(folderIds: List<String>)
+
+    @Query("SELECT * FROM documents WHERE isTrashed = 1")
+    suspend fun getTrashedDocuments(): List<DocumentEntity>
+
+    @Query("DELETE FROM documents WHERE isTrashed = 1")
+    suspend fun deleteAllTrashedDocuments()
+
     @Query("DELETE FROM documents WHERE id = :docId")
     suspend fun deleteDocumentById(docId: String)
 
