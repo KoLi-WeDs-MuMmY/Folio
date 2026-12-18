@@ -63,6 +63,8 @@ fun WorkspaceMainCanvas(
     selectedRailTab: WorkspaceRailTab,
     activeFolder: FolderNode?,
     allFolders: List<FolderNode>,
+    allFiles: List<NoteFileItem>,
+    folderCounts: Map<String, Int>,
     childFolders: List<FolderNode>,
     visibleFiles: List<NoteFileItem>,
     selectedTag: String?,
@@ -71,7 +73,7 @@ fun WorkspaceMainCanvas(
     onSelectFolder: (String) -> Unit,
     onClearTag: () -> Unit,
     onFileClick: (NoteFileItem) -> Unit,
-    onOpenKnowledgeBase: () -> Unit,
+    onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
@@ -82,13 +84,14 @@ fun WorkspaceMainCanvas(
         label = "rail_tab_content",
         modifier = modifier
             .fillMaxSize()
-            .background(palette.workspaceSurface)
+            .background(palette.canvasBackground)
     ) { tab ->
         when (tab) {
             WorkspaceRailTab.KNOWLEDGE_BASE -> {
-                KnowledgeBaseMainContent(
+                LibraryMainContent(
                     activeFolder = activeFolder,
                     allFolders = allFolders,
+                    folderCounts = folderCounts,
                     childFolders = childFolders,
                     visibleFiles = visibleFiles,
                     selectedTag = selectedTag,
@@ -104,11 +107,12 @@ fun WorkspaceMainCanvas(
                     icon = Icons.Outlined.Home,
                     title = "Vellum Studio Home",
                     subtitle = "Your recent archival folios, pinned PDF guides, and studio drafts appear here.",
-                    metricLabel = "${allFolders.size} Folios · ${visibleFiles.size} Open Docs",
-                    recentFiles = visibleFiles.take(3),
+                    metricLabel = "${allFolders.size} Folders · ${allFiles.size} Notes & PDFs",
+                    recentFiles = allFiles.take(3),
+                    compactMode = compactMode,
                     onFileClick = onFileClick,
-                    onActionClick = onOpenKnowledgeBase,
-                    actionLabel = "Browse Knowledge Base"
+                    onActionClick = onOpenLibrary,
+                    actionLabel = "Browse Library"
                 )
             }
             WorkspaceRailTab.SYNC -> {
@@ -116,23 +120,26 @@ fun WorkspaceMainCanvas(
                     icon = Icons.Outlined.Sync,
                     title = "Connected Sources",
                     subtitle = "Drive, Notion, Slack, and Word mirrors remain aligned with your Vellum folders.",
-                    metricLabel = "Last snapshot synced 2m ago",
-                    recentFiles = visibleFiles.take(2),
+                    metricLabel = "${allFiles.size} Synced Documents · Up to date",
+                    recentFiles = allFiles.take(2),
+                    compactMode = compactMode,
                     onFileClick = onFileClick,
-                    onActionClick = onOpenKnowledgeBase,
+                    onActionClick = onOpenLibrary,
                     actionLabel = "Return to Folders"
                 )
             }
             WorkspaceRailTab.INSIGHTS -> {
+                val totalPages = remember(allFiles) { allFiles.sumOf { it.pageCount } }
                 SecondaryRailOverview(
                     icon = Icons.Outlined.BarChart,
                     title = "Library Cadence",
-                    subtitle = "Track annotation volume, folder distribution, and active collaborators across teams.",
-                    metricLabel = "30 Total Files · 4 Active Contributors",
-                    recentFiles = visibleFiles.take(3),
+                    subtitle = "Overview of note volume, indexed PDF pages, and active folder collections.",
+                    metricLabel = "${allFiles.size} Files · $totalPages Total Pages",
+                    recentFiles = allFiles.take(3),
+                    compactMode = compactMode,
                     onFileClick = onFileClick,
-                    onActionClick = onOpenKnowledgeBase,
-                    actionLabel = "Inspect Knowledge Base"
+                    onActionClick = onOpenLibrary,
+                    actionLabel = "Inspect Library"
                 )
             }
         }
@@ -140,9 +147,10 @@ fun WorkspaceMainCanvas(
 }
 
 @Composable
-private fun KnowledgeBaseMainContent(
+private fun LibraryMainContent(
     activeFolder: FolderNode?,
     allFolders: List<FolderNode>,
+    folderCounts: Map<String, Int>,
     childFolders: List<FolderNode>,
     visibleFiles: List<NoteFileItem>,
     selectedTag: String?,
@@ -160,7 +168,7 @@ private fun KnowledgeBaseMainContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .height(54.dp)
                 .padding(horizontal = if (compactMode) 16.dp else 26.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -168,14 +176,14 @@ private fun KnowledgeBaseMainContent(
                 Row(
                     modifier = Modifier
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { isDropdownExpanded = true }
                         .padding(horizontal = 6.dp)
                         .testTag("folder_breadcrumb_dropdown"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AnimatedBreadcrumbTitle(
-                        title = activeFolder?.name ?: stringResource(R.string.label_knowledge_base),
+                        title = activeFolder?.name ?: stringResource(R.string.label_library),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontSize = 16.5.sp,
                             fontWeight = FontWeight.Medium
@@ -194,18 +202,29 @@ private fun KnowledgeBaseMainContent(
                 DropdownMenu(
                     expanded = isDropdownExpanded,
                     onDismissRequest = { isDropdownExpanded = false },
-                    containerColor = palette.workspaceSurface
+                    containerColor = palette.cardSurface
                 ) {
                     allFolders.forEach { folder ->
+                        val count = folderCounts[folder.id] ?: 0
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    text = folder.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (folder.id == activeFolder?.id) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = palette.primaryInk
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = folder.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (folder.id == activeFolder?.id) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = palette.primaryInk
+                                    )
+                                    Text(
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                                        color = palette.secondaryInk
+                                    )
+                                }
                             },
                             onClick = {
                                 isDropdownExpanded = false
@@ -220,22 +239,23 @@ private fun KnowledgeBaseMainContent(
                 Spacer(modifier = Modifier.width(10.dp))
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = palette.sageSoft,
+                    color = palette.sageChipBg,
                     modifier = Modifier
+                        .border(1.dp, palette.sageBorder, RoundedCornerShape(20.dp))
                         .clickable(onClick = onClearTag)
                         .testTag("active_tag_filter_chip")
                 ) {
                     Text(
                         text = "#$selectedTag ×",
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                        color = palette.sageAccent,
+                        color = palette.sageActive,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = palette.hairlineRule)
+        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
 
         // Scrollable Workspace Body
         Column(
@@ -251,7 +271,7 @@ private fun KnowledgeBaseMainContent(
                 Text(
                     text = stringResource(R.string.section_folders),
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = if (compactMode) 20.sp else 23.sp,
+                        fontSize = if (compactMode) 19.sp else 22.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     color = palette.primaryInk
@@ -263,11 +283,12 @@ private fun KnowledgeBaseMainContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(if (compactMode) 12.dp else 18.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (compactMode) 12.dp else 16.dp)
                 ) {
                     childFolders.forEachIndexed { index, folder ->
                         LayeredFolderCard(
                             folder = folder,
+                            fileCount = folderCounts[folder.id] ?: 0,
                             isHighlighted = index == 0,
                             onClick = { onSelectFolder(folder.id) },
                             cardWidth = folderCardWidth
@@ -275,15 +296,14 @@ private fun KnowledgeBaseMainContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(26.dp))
             } else {
-                // Leaf folder summary banner when inside a subfolder without nested folders
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, palette.hairlineRule, RoundedCornerShape(14.dp)),
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp)),
                     shape = RoundedCornerShape(14.dp),
-                    color = palette.sidebarSurface
+                    color = palette.cardSurface
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -292,7 +312,7 @@ private fun KnowledgeBaseMainContent(
                         Icon(
                             imageVector = Icons.Outlined.FolderOpen,
                             contentDescription = null,
-                            tint = palette.sageAccent,
+                            tint = palette.sageActive,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -303,7 +323,7 @@ private fun KnowledgeBaseMainContent(
                                 color = palette.primaryInk
                             )
                             Text(
-                                text = "Showing notes & documents inside this folio",
+                                text = "Showing notes & PDFs inside this folio",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondaryInk
                             )
@@ -311,9 +331,9 @@ private fun KnowledgeBaseMainContent(
                         if (activeFolder?.parentId != null) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = palette.workspaceSurface,
+                                color = palette.selectedRowSurface,
                                 modifier = Modifier
-                                    .border(1.dp, palette.hairlineRule, RoundedCornerShape(8.dp))
+                                    .border(1.dp, palette.cardBorder, RoundedCornerShape(8.dp))
                                     .clickable { onSelectFolder(activeFolder.parentId) }
                             ) {
                                 Text(
@@ -332,7 +352,7 @@ private fun KnowledgeBaseMainContent(
             Text(
                 text = stringResource(R.string.section_files),
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = if (compactMode) 20.sp else 23.sp,
+                    fontSize = if (compactMode) 19.sp else 22.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = palette.primaryInk
@@ -346,7 +366,7 @@ private fun KnowledgeBaseMainContent(
                 onFileClick = onFileClick
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
@@ -358,6 +378,7 @@ private fun SecondaryRailOverview(
     subtitle: String,
     metricLabel: String,
     recentFiles: List<NoteFileItem>,
+    compactMode: Boolean,
     onFileClick: (NoteFileItem) -> Unit,
     onActionClick: () -> Unit,
     actionLabel: String
@@ -367,15 +388,25 @@ private fun SecondaryRailOverview(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(28.dp)
+            .padding(if (compactMode) 16.dp else 28.dp)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = palette.shadowTint.copy(alpha = 0.08f))
-                .border(1.dp, palette.hairlineRule, RoundedCornerShape(18.dp)),
-            shape = RoundedCornerShape(18.dp),
-            color = palette.sidebarSurface
+                .then(
+                    if (!palette.isDark) {
+                        Modifier.shadow(
+                            elevation = palette.cardShadowElevation,
+                            shape = RoundedCornerShape(16.dp),
+                            ambientColor = palette.shadowTint.copy(alpha = 0.08f)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(16.dp)),
+            shape = RoundedCornerShape(16.dp),
+            color = palette.cardSurface
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -383,13 +414,14 @@ private fun SecondaryRailOverview(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(palette.sageSoft),
+                            .background(palette.sageChipBg)
+                            .border(1.dp, palette.sageBorder, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = palette.sageAccent,
+                            tint = palette.sageActive,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -397,7 +429,7 @@ private fun SecondaryRailOverview(
                     Text(
                         text = metricLabel,
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                        color = palette.sageAccent
+                        color = palette.sageActive
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -421,7 +453,7 @@ private fun SecondaryRailOverview(
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = palette.workspaceSurface,
+                        color = palette.primaryInk,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
@@ -438,7 +470,7 @@ private fun SecondaryRailOverview(
             Spacer(modifier = Modifier.height(12.dp))
             FilesTableCard(
                 files = recentFiles,
-                compactMode = false,
+                compactMode = compactMode,
                 onFileClick = onFileClick
             )
         }

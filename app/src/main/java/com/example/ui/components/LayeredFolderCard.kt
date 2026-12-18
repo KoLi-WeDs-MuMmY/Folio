@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -54,6 +53,7 @@ import com.example.ui.theme.VellumTheme
 @Composable
 fun LayeredFolderCard(
     folder: FolderNode,
+    fileCount: Int,
     isHighlighted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -71,21 +71,21 @@ fun LayeredFolderCard(
         ),
         label = "folder_card_scale"
     )
-    val elevation by animateDpAsState(
-        targetValue = when {
-            isPressed -> 2.dp
-            isHighlighted -> 10.dp
-            else -> 3.dp
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "folder_card_elevation"
-    )
     val containerBg by animateColorAsState(
-        targetValue = if (isHighlighted) palette.cardHoverSurface else Color.Transparent,
+        targetValue = if (palette.isDark) {
+            if (isHighlighted) palette.selectedRowSurface else palette.cardSurface
+        } else {
+            if (isHighlighted) palette.cardElevatedSurface else palette.cardSurface
+        },
         label = "folder_card_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isHighlighted && palette.isDark) palette.sageBorder else palette.cardBorder,
+        label = "folder_card_border"
     )
 
     val textMeasurer = rememberTextMeasurer()
+    val countLabel = if (fileCount == 1) "1 File" else "$fileCount Files"
 
     Column(
         modifier = modifier
@@ -94,24 +94,24 @@ fun LayeredFolderCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(
-                elevation = if (isHighlighted) elevation else 0.dp,
-                shape = RoundedCornerShape(16.dp),
-                ambientColor = palette.shadowTint.copy(alpha = 0.14f),
-                spotColor = palette.shadowTint.copy(alpha = 0.18f)
-            )
-            .clip(RoundedCornerShape(16.dp))
-            .background(containerBg)
             .then(
-                if (isHighlighted) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = palette.hairlineRule.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(16.dp)
+                if (!palette.isDark && isHighlighted) {
+                    Modifier.shadow(
+                        elevation = palette.cardShadowElevation,
+                        shape = RoundedCornerShape(14.dp),
+                        ambientColor = palette.shadowTint.copy(alpha = 0.12f),
+                        spotColor = palette.shadowTint.copy(alpha = 0.16f)
                     )
                 } else {
                     Modifier
                 }
+            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerBg)
+            .border(
+                width = 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(14.dp)
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -125,7 +125,7 @@ fun LayeredFolderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(114.dp),
+                .height(110.dp),
             contentAlignment = Alignment.BottomStart
         ) {
             FolderSilhouetteArtwork(
@@ -133,7 +133,7 @@ fun LayeredFolderCard(
                 textMeasurer = textMeasurer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
+                    .height(108.dp)
             )
             IntegrationBadgeStrip(
                 badges = folder.badges,
@@ -154,7 +154,7 @@ fun LayeredFolderCard(
         Spacer(modifier = Modifier.height(2.dp))
 
         AnimatedCounterText(
-            countText = "${folder.cardFileCount} Files",
+            countText = countLabel,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = VellumMonoFamily,
                 fontSize = 11.5.sp
@@ -185,15 +185,16 @@ private fun FolderSilhouetteArtwork(
         val h = size.height
         val corner = 12.dp.toPx()
 
-        // 1. Soft grounded ambient shadow beneath folder
-        drawRoundRect(
-            color = palette.shadowTint.copy(alpha = 0.14f),
-            topLeft = Offset(w * 0.05f, h * 0.28f),
-            size = Size(w * 0.90f, h * 0.72f),
-            cornerRadius = CornerRadius(corner, corner)
-        )
+        if (!palette.isDark) {
+            drawRoundRect(
+                color = palette.shadowTint.copy(alpha = 0.12f),
+                topLeft = Offset(w * 0.05f, h * 0.28f),
+                size = Size(w * 0.90f, h * 0.72f),
+                cornerRadius = CornerRadius(corner, corner)
+            )
+        }
 
-        // 2. Back flap with top-left architectural folder tab
+        // Back flap with top-left architectural folder tab
         val backPath = Path().apply {
             val topY = h * 0.08f
             val shoulderY = h * 0.17f
@@ -213,21 +214,14 @@ private fun FolderSilhouetteArtwork(
         drawPath(
             path = backPath,
             brush = Brush.verticalGradient(
-                colors = listOf(palette.folderBack, palette.folderBack.copy(alpha = 0.92f))
+                colors = listOf(palette.folderBack, palette.folderBack.copy(alpha = 0.94f))
             )
         )
 
-        // 3. Peeking ivory document sheets tucked between flaps
+        // Peeking ivory document sheets
         if (hasPeekingPages) {
             val sheetCorner = 6.dp.toPx()
-            // Left tilted sheet
             rotate(degrees = -5f, pivot = Offset(w * 0.26f, h * 0.32f)) {
-                drawRoundRect(
-                    color = palette.folderPageShadow,
-                    topLeft = Offset(w * 0.10f, h * 0.06f),
-                    size = Size(w * 0.32f, h * 0.46f),
-                    cornerRadius = CornerRadius(sheetCorner, sheetCorner)
-                )
                 drawRoundRect(
                     color = palette.folderPage,
                     topLeft = Offset(w * 0.10f, h * 0.06f),
@@ -235,7 +229,6 @@ private fun FolderSilhouetteArtwork(
                     cornerRadius = CornerRadius(sheetCorner, sheetCorner)
                 )
             }
-            // Center upright sheet
             rotate(degrees = 1.5f, pivot = Offset(w * 0.50f, h * 0.32f)) {
                 drawRoundRect(
                     color = palette.folderPage,
@@ -244,14 +237,13 @@ private fun FolderSilhouetteArtwork(
                     cornerRadius = CornerRadius(sheetCorner, sheetCorner)
                 )
                 drawRoundRect(
-                    color = palette.folderPageShadow,
+                    color = palette.folderPageEdge,
                     topLeft = Offset(w * 0.33f, h * 0.04f),
                     size = Size(w * 0.34f, h * 0.48f),
                     cornerRadius = CornerRadius(sheetCorner, sheetCorner),
                     style = Stroke(width = 1.dp.toPx())
                 )
             }
-            // Right tilted PDF sheet
             rotate(degrees = 6f, pivot = Offset(w * 0.72f, h * 0.34f)) {
                 val left = w * 0.57f
                 val top = h * 0.08f
@@ -264,13 +256,12 @@ private fun FolderSilhouetteArtwork(
                     cornerRadius = CornerRadius(sheetCorner, sheetCorner)
                 )
                 drawRoundRect(
-                    color = palette.folderPageShadow,
+                    color = palette.folderPageEdge,
                     topLeft = Offset(left, top),
                     size = Size(sw, sh),
                     cornerRadius = CornerRadius(sheetCorner, sheetCorner),
                     style = Stroke(width = 1.dp.toPx())
                 )
-                // Micro PDF corner label
                 val measured = textMeasurer.measure("PDF", style = pdfLabelStyle)
                 drawText(
                     textLayoutResult = measured,
@@ -279,7 +270,7 @@ private fun FolderSilhouetteArtwork(
             }
         }
 
-        // 4. Sculpted front folder flap with subtle top rim highlight
+        // Front folder flap
         val frontTop = h * 0.24f
         val frontPath = Path().apply {
             moveTo(0f, frontTop + corner)
@@ -296,20 +287,18 @@ private fun FolderSilhouetteArtwork(
             path = frontPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    palette.folderFront.copy(alpha = 0.98f),
                     palette.folderFront,
-                    palette.folderBack.copy(alpha = 0.94f)
+                    palette.folderBack
                 ),
                 startY = frontTop,
                 endY = h
             )
         )
-        // Rim highlight along top of front flap
         drawLine(
-            color = palette.folderHighlight.copy(alpha = 0.55f),
+            color = palette.folderHighlight.copy(alpha = 0.6f),
             start = Offset(corner, frontTop + 1.dp.toPx()),
             end = Offset(w - corner, frontTop + 1.dp.toPx()),
-            strokeWidth = 1.2.dp.toPx()
+            strokeWidth = 1.1.dp.toPx()
         )
     }
 }

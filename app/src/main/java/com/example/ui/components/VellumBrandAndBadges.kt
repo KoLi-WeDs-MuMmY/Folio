@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,26 +31,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AvatarStyle
 import com.example.model.IntegrationBadge
-import com.example.ui.theme.BotanicalSage
-import com.example.ui.theme.DeepForestSage
 import com.example.ui.theme.MutedOchre
 import com.example.ui.theme.MutedSlateBlue
 import com.example.ui.theme.MutedTerracotta
-import com.example.ui.theme.OchreWash
-import com.example.ui.theme.SageMist
-import com.example.ui.theme.SlateBlueWash
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumSansFamily
 import com.example.ui.theme.VellumTheme
 
+/**
+ * Custom Vellum V-Folio vector emblem: folded architectural V-folio with a muted sage bookmark tab.
+ */
 @Composable
-fun VellumPrismLogo(
+fun VellumFolioLogo(
     size: Dp = 26.dp,
     contentDescription: String,
     modifier: Modifier = Modifier
 ) {
-    val ink = VellumTheme.palette.primaryInk
-    val surface = VellumTheme.palette.workspaceSurface
+    val palette = VellumTheme.palette
     Canvas(
         modifier = modifier
             .size(size)
@@ -59,42 +55,49 @@ fun VellumPrismLogo(
     ) {
         val w = this.size.width
         val h = this.size.height
+        val radius = w * 0.22f
 
-        fun drawCube(center: Offset, r: Float) {
-            val top = Path().apply {
-                moveTo(center.x, center.y - r)
-                lineTo(center.x + r * 0.86f, center.y - r * 0.5f)
-                lineTo(center.x, center.y)
-                lineTo(center.x - r * 0.86f, center.y - r * 0.5f)
-                close()
-            }
-            val left = Path().apply {
-                moveTo(center.x - r * 0.86f, center.y - r * 0.5f)
-                lineTo(center.x, center.y)
-                lineTo(center.x, center.y + r)
-                lineTo(center.x - r * 0.86f, center.y + r * 0.5f)
-                close()
-            }
-            val right = Path().apply {
-                moveTo(center.x + r * 0.86f, center.y - r * 0.5f)
-                lineTo(center.x + r * 0.86f, center.y + r * 0.5f)
-                lineTo(center.x, center.y + r)
-                lineTo(center.x, center.y)
-                close()
-            }
-            drawPath(top, color = surface)
-            drawPath(left, color = ink)
-            drawPath(right, color = ink.copy(alpha = 0.85f))
-            val stroke = Stroke(width = w * 0.065f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(top, color = ink, style = stroke)
-            drawPath(left, color = ink, style = stroke)
-            drawPath(right, color = ink, style = stroke)
+        // Outer folio cover
+        drawRoundRect(
+            color = palette.cardSurface,
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(radius, radius)
+        )
+        drawRoundRect(
+            color = palette.cardBorder,
+            topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
+            size = Size(w - 1.dp.toPx(), h - 1.dp.toPx()),
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = 1.1.dp.toPx())
+        )
+
+        // Muted sage bookmark ribbon tucked on upper-right folio wing
+        val ribbonPath = Path().apply {
+            moveTo(w * 0.62f, h * 0.16f)
+            lineTo(w * 0.78f, h * 0.16f)
+            lineTo(w * 0.78f, h * 0.46f)
+            lineTo(w * 0.70f, h * 0.39f)
+            lineTo(w * 0.62f, h * 0.46f)
+            close()
         }
+        drawPath(ribbonPath, color = palette.sageAccent)
 
-        val r = w * 0.21f
-        drawCube(Offset(w * 0.50f, h * 0.30f), r)
-        drawCube(Offset(w * 0.31f, h * 0.66f), r)
-        drawCube(Offset(w * 0.69f, h * 0.66f), r)
+        // Architectural folded "V" folio spine
+        val vPath = Path().apply {
+            moveTo(w * 0.24f, h * 0.27f)
+            lineTo(w * 0.50f, h * 0.76f)
+            lineTo(w * 0.76f, h * 0.27f)
+        }
+        drawPath(
+            path = vPath,
+            color = palette.primaryInk,
+            style = Stroke(
+                width = w * 0.115f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }
 
@@ -123,15 +126,14 @@ private fun IntegrationBadgeDot(badge: IntegrationBadge) {
         IntegrationBadge.SLACK -> Color(0xFF2F463B)
         IntegrationBadge.WORD -> MutedSlateBlue
         IntegrationBadge.SLIDES -> MutedTerracotta
-        IntegrationBadge.VELLUM_INK -> BotanicalSage
+        IntegrationBadge.VELLUM_INK -> palette.sageAccent
     }
     Box(
         modifier = Modifier
             .size(19.dp)
-            .shadow(2.dp, CircleShape, ambientColor = palette.shadowTint.copy(alpha = 0.25f))
             .clip(CircleShape)
             .background(containerColor)
-            .border(1.2.dp, palette.workspaceSurface.copy(alpha = 0.9f), CircleShape),
+            .border(1.dp, palette.cardBorder, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         when (badge) {
@@ -151,7 +153,7 @@ private fun IntegrationBadgeDot(badge: IntegrationBadge) {
             IntegrationBadge.NOTION -> {
                 Text(
                     text = "N",
-                    color = Color(0xFFF6F4EE),
+                    color = Color(0xFFF2F0EB),
                     fontFamily = VellumMonoFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.5.sp
@@ -169,7 +171,7 @@ private fun IntegrationBadgeDot(badge: IntegrationBadge) {
             IntegrationBadge.WORD -> {
                 Text(
                     text = "W",
-                    color = Color(0xFFF6F4EE),
+                    color = Color(0xFFF2F0EB),
                     fontFamily = VellumSansFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.sp
@@ -178,7 +180,7 @@ private fun IntegrationBadgeDot(badge: IntegrationBadge) {
             IntegrationBadge.SLIDES -> {
                 Text(
                     text = "P",
-                    color = Color(0xFFF6F4EE),
+                    color = Color(0xFFF2F0EB),
                     fontFamily = VellumSansFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.sp
@@ -187,7 +189,7 @@ private fun IntegrationBadgeDot(badge: IntegrationBadge) {
             IntegrationBadge.VELLUM_INK -> {
                 Text(
                     text = "V",
-                    color = Color(0xFFF6F4EE),
+                    color = Color(0xFFF2F0EB),
                     fontFamily = VellumMonoFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.sp
@@ -206,33 +208,29 @@ fun OwnerAvatarBadge(
     val palette = VellumTheme.palette
     when (style) {
         AvatarStyle.PORTRAIT_PHOTO -> {
-            // Illustrated warm editorial portrait avatar
             Box(
                 modifier = modifier
                     .size(26.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFD8D2C6))
-                    .border(1.dp, palette.hairlineRule, CircleShape),
+                    .background(Color(0xFF2B3038))
+                    .border(1.dp, palette.cardBorder, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.size(26.dp)) {
                     val w = size.width
                     val h = size.height
-                    // Coat / shoulders
                     drawCircle(
-                        color = Color(0xFF3E4649),
+                        color = Color(0xFF434B56),
                         radius = w * 0.36f,
                         center = Offset(w * 0.5f, h * 0.96f)
                     )
-                    // Face
                     drawCircle(
                         color = Color(0xFFCFA88C),
                         radius = w * 0.21f,
                         center = Offset(w * 0.5f, h * 0.44f)
                     )
-                    // Hair
                     drawArc(
-                        color = Color(0xFF2B2F31),
+                        color = Color(0xFF1E2228),
                         startAngle = 180f,
                         sweepAngle = 180f,
                         useCenter = true,
@@ -243,13 +241,13 @@ fun OwnerAvatarBadge(
             }
         }
         AvatarStyle.SAGE_INITIAL -> {
-            InitialCircle(initials = initials, bg = SageMist, fg = DeepForestSage, modifier = modifier)
+            InitialCircle(initials = initials, bg = palette.sageChipBg, fg = palette.sageActive, modifier = modifier)
         }
         AvatarStyle.OCHRE_INITIAL -> {
-            InitialCircle(initials = initials, bg = OchreWash, fg = MutedOchre, modifier = modifier)
+            InitialCircle(initials = initials, bg = MutedOchre.copy(alpha = 0.22f), fg = MutedOchre, modifier = modifier)
         }
         AvatarStyle.SLATE_INITIAL -> {
-            InitialCircle(initials = initials, bg = SlateBlueWash, fg = MutedSlateBlue, modifier = modifier)
+            InitialCircle(initials = initials, bg = MutedSlateBlue.copy(alpha = 0.25f), fg = palette.primaryInk, modifier = modifier)
         }
     }
 }

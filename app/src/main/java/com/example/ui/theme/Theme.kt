@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -9,121 +8,130 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 @Immutable
 data class VellumPalette(
-    val outerBackdrop: Color,
-    val workspaceSurface: Color,
-    val sidebarSurface: Color,
+    val isDark: Boolean,
+    val canvasBackground: Color,
+    val railSidebarSurface: Color,
+    val cardSurface: Color,
+    val cardElevatedSurface: Color,
+    val cardBorder: Color,
     val recessedWell: Color,
-    val cardHoverSurface: Color,
     val selectedRowSurface: Color,
-    val hairlineRule: Color,
     val treeConnector: Color,
     val primaryInk: Color,
     val secondaryInk: Color,
-    val tertiaryInk: Color,
+    val mutedInk: Color,
+    val sageAccent: Color,
+    val sageActive: Color,
+    val sageChipBg: Color,
+    val sageBorder: Color,
     val folderFront: Color,
     val folderBack: Color,
     val folderHighlight: Color,
     val folderPage: Color,
-    val folderPageShadow: Color,
-    val sageAccent: Color,
-    val sageSoft: Color,
-    val sageBorder: Color,
+    val folderPageEdge: Color,
+    val cardShadowElevation: Dp,
     val shadowTint: Color
 )
 
-private val LightVellumPalette = VellumPalette(
-    outerBackdrop = AlabasterBackdrop,
-    workspaceSurface = WarmPaperSurface,
-    sidebarSurface = SidebarAlabaster,
-    recessedWell = RecessedWell,
-    cardHoverSurface = LinenHover,
-    selectedRowSurface = SelectedPebble,
-    hairlineRule = HairlineRule,
-    treeConnector = TreeConnector,
-    primaryInk = CharcoalInk,
-    secondaryInk = SlateGraphite,
-    tertiaryInk = MutedStoneInk,
-    folderFront = FolderFrontSlate,
-    folderBack = FolderBackSlate,
-    folderHighlight = FolderRimHighlight,
-    folderPage = FolderPageIvory,
-    folderPageShadow = FolderPageEdge,
-    sageAccent = BotanicalSage,
-    sageSoft = SageMist,
-    sageBorder = SageBorder,
-    shadowTint = CharcoalInk
-)
-
 private val DarkVellumPalette = VellumPalette(
-    outerBackdrop = ObsidianBackdrop,
-    workspaceSurface = ObsidianSurface,
-    sidebarSurface = ObsidianSidebar,
-    recessedWell = ObsidianElevated,
-    cardHoverSurface = ObsidianElevated,
-    selectedRowSurface = Color(0xFF2D3336),
-    hairlineRule = ObsidianBorder,
-    treeConnector = Color(0xFF3F4649),
-    primaryInk = AlabasterText,
-    secondaryInk = WarmStoneSecondary,
-    tertiaryInk = Color(0xFF7B8386),
-    folderFront = Color(0xFF565C5F),
-    folderBack = Color(0xFF3D4245),
-    folderHighlight = Color(0xFF73797C),
-    folderPage = Color(0xFFE7E3DA),
-    folderPageShadow = Color(0xFF9C988E),
-    sageAccent = SoftSageDark,
-    sageSoft = DeepSageContainer,
-    sageBorder = Color(0xFF425D50),
-    shadowTint = Color.Black
+    isDark = true,
+    canvasBackground = DarkCanvasBg,
+    railSidebarSurface = DarkRailSidebar,
+    cardSurface = DarkCardSurface,
+    cardElevatedSurface = DarkCardSurface,
+    cardBorder = DarkCardBorder,
+    recessedWell = DarkCanvasBg,
+    selectedRowSurface = DarkSelectedRow,
+    treeConnector = DarkCardBorder,
+    primaryInk = DarkTextPrimary,
+    secondaryInk = DarkTextSecondary,
+    mutedInk = DarkTextMuted,
+    sageAccent = DarkSagePrimary,
+    sageActive = DarkSageActive,
+    sageChipBg = DarkSageChipBg,
+    sageBorder = DarkSagePrimary.copy(alpha = 0.45f),
+    folderFront = DarkFolderFront,
+    folderBack = DarkFolderBack,
+    folderHighlight = DarkFolderHighlight,
+    folderPage = DarkFolderPage,
+    folderPageEdge = DarkFolderPageEdge,
+    cardShadowElevation = 0.dp,
+    shadowTint = Color.Transparent
 )
 
-val LocalVellumPalette = staticCompositionLocalOf { LightVellumPalette }
-
-private val LightColorScheme = lightColorScheme(
-    primary = BotanicalSage,
-    onPrimary = WarmPaperSurface,
-    primaryContainer = SageMist,
-    onPrimaryContainer = DeepForestSage,
-    secondary = SlateGraphite,
-    onSecondary = WarmPaperSurface,
-    secondaryContainer = SelectedPebble,
-    onSecondaryContainer = CharcoalInk,
-    tertiary = MutedOchre,
-    onTertiary = WarmPaperSurface,
-    tertiaryContainer = OchreWash,
-    onTertiaryContainer = CharcoalInk,
-    background = AlabasterBackdrop,
-    onBackground = CharcoalInk,
-    surface = WarmPaperSurface,
-    onSurface = CharcoalInk,
-    surfaceVariant = SidebarAlabaster,
-    onSurfaceVariant = SlateGraphite,
-    outline = HairlineRule,
-    outlineVariant = TreeConnector
+private val LightVellumPalette = VellumPalette(
+    isDark = false,
+    canvasBackground = LightWorkspaceSurface,
+    railSidebarSurface = LightRailSidebar,
+    cardSurface = LightWorkspaceSurface,
+    cardElevatedSurface = LightCardHover,
+    cardBorder = LightCardBorder,
+    recessedWell = LightRecessedWell,
+    selectedRowSurface = LightSelectedRow,
+    treeConnector = LightTreeConnector,
+    primaryInk = LightTextPrimary,
+    secondaryInk = LightTextSecondary,
+    mutedInk = LightTextMuted,
+    sageAccent = LightSagePrimary,
+    sageActive = LightSageActive,
+    sageChipBg = LightSageChipBg,
+    sageBorder = LightSagePrimary.copy(alpha = 0.35f),
+    folderFront = LightFolderFront,
+    folderBack = LightFolderBack,
+    folderHighlight = LightFolderHighlight,
+    folderPage = LightFolderPage,
+    folderPageEdge = LightFolderPageEdge,
+    cardShadowElevation = 4.dp,
+    shadowTint = LightTextPrimary
 )
+
+val LocalVellumPalette = staticCompositionLocalOf { DarkVellumPalette }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = SoftSageDark,
-    onPrimary = ObsidianBackdrop,
-    primaryContainer = DeepSageContainer,
-    onPrimaryContainer = AlabasterText,
-    secondary = WarmStoneSecondary,
-    onSecondary = ObsidianBackdrop,
-    secondaryContainer = ObsidianElevated,
-    onSecondaryContainer = AlabasterText,
+    primary = DarkSagePrimary,
+    onPrimary = DarkTextPrimary,
+    primaryContainer = DarkSageChipBg,
+    onPrimaryContainer = DarkTextPrimary,
+    secondary = DarkTextSecondary,
+    onSecondary = DarkCanvasBg,
+    secondaryContainer = DarkSelectedRow,
+    onSecondaryContainer = DarkTextPrimary,
+    tertiary = DarkSageActive,
+    onTertiary = DarkCanvasBg,
+    background = DarkCanvasBg,
+    onBackground = DarkTextPrimary,
+    surface = DarkCardSurface,
+    onSurface = DarkTextPrimary,
+    surfaceVariant = DarkRailSidebar,
+    onSurfaceVariant = DarkTextSecondary,
+    outline = DarkCardBorder,
+    outlineVariant = DarkCardBorder
+)
+
+private val LightColorScheme = lightColorScheme(
+    primary = LightSagePrimary,
+    onPrimary = LightWorkspaceSurface,
+    primaryContainer = LightSageChipBg,
+    onPrimaryContainer = LightTextPrimary,
+    secondary = LightTextSecondary,
+    onSecondary = LightWorkspaceSurface,
+    secondaryContainer = LightSelectedRow,
+    onSecondaryContainer = LightTextPrimary,
     tertiary = MutedOchre,
-    onTertiary = ObsidianBackdrop,
-    background = ObsidianBackdrop,
-    onBackground = AlabasterText,
-    surface = ObsidianSurface,
-    onSurface = AlabasterText,
-    surfaceVariant = ObsidianSidebar,
-    onSurfaceVariant = WarmStoneSecondary,
-    outline = ObsidianBorder,
-    outlineVariant = Color(0xFF3F4649)
+    onTertiary = LightWorkspaceSurface,
+    background = LightCanvasBg,
+    onBackground = LightTextPrimary,
+    surface = LightWorkspaceSurface,
+    onSurface = LightTextPrimary,
+    surfaceVariant = LightRailSidebar,
+    onSurfaceVariant = LightTextSecondary,
+    outline = LightCardBorder,
+    outlineVariant = LightTreeConnector
 )
 
 object VellumTheme {
@@ -134,7 +142,7 @@ object VellumTheme {
 
 @Composable
 fun VellumAppTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

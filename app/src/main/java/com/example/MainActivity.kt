@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.WorkspaceRailTab
 import com.example.ui.components.CreateItemBottomSheet
 import com.example.ui.components.NotePreviewBottomSheet
+import com.example.ui.components.SettingsBottomSheet
 import com.example.ui.screens.Landscape16x9Screen
 import com.example.ui.screens.Portrait9x16Screen
 import com.example.ui.theme.VellumAppTheme
@@ -33,8 +34,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            VellumAppTheme {
-                VellumAppRoot()
+            val viewModel: VellumViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            VellumAppTheme(darkTheme = uiState.isDarkTheme) {
+                VellumAppRoot(viewModel = viewModel)
             }
         }
     }
@@ -68,16 +71,17 @@ fun VellumAppRoot(
         viewModel.computeTags(uiState)
     }
 
-    // Handle back navigation naturally across sheets, parent folders, and rail tabs
     BackHandler(
         enabled = uiState.previewFile != null ||
             uiState.isCreateSheetOpen ||
+            uiState.isSettingsOpen ||
             uiState.selectedRailTab != WorkspaceRailTab.KNOWLEDGE_BASE ||
             activeFolder?.parentId != null
     ) {
         when {
             uiState.previewFile != null -> viewModel.closeFilePreview()
             uiState.isCreateSheetOpen -> viewModel.closeCreateSheet()
+            uiState.isSettingsOpen -> viewModel.closeSettings()
             uiState.selectedRailTab != WorkspaceRailTab.KNOWLEDGE_BASE -> {
                 viewModel.selectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE)
             }
@@ -104,6 +108,7 @@ fun VellumAppRoot(
                     onClearTag = { viewModel.selectTag(null) },
                     onAddClick = viewModel::openCreateSheet,
                     onToggleSidebar = viewModel::toggleSidebar,
+                    onOpenSettings = viewModel::openSettings,
                     onFileClick = viewModel::openFilePreview
                 )
             } else {
@@ -122,6 +127,7 @@ fun VellumAppRoot(
                     onClearTag = { viewModel.selectTag(null) },
                     onAddClick = viewModel::openCreateSheet,
                     onDrawerOpenChange = viewModel::setPortraitDrawerOpen,
+                    onOpenSettings = viewModel::openSettings,
                     onFileClick = viewModel::openFilePreview
                 )
             }
@@ -136,10 +142,18 @@ fun VellumAppRoot(
 
         if (uiState.isCreateSheetOpen) {
             CreateItemBottomSheet(
-                activeFolderName = activeFolder?.name ?: "Knowledge Base",
+                activeFolderName = activeFolder?.name ?: "Library",
                 onCreateFolder = viewModel::createFolder,
                 onCreateNote = viewModel::createNote,
                 onDismiss = viewModel::closeCreateSheet
+            )
+        }
+
+        if (uiState.isSettingsOpen) {
+            SettingsBottomSheet(
+                isDarkTheme = uiState.isDarkTheme,
+                onSelectDarkTheme = viewModel::setDarkTheme,
+                onDismiss = viewModel::closeSettings
             )
         }
 

@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewSidebar
@@ -46,7 +47,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,17 +61,15 @@ import com.example.model.WorkspaceRailTab
 import com.example.model.WorkspaceTag
 import com.example.model.WorkspaceUiState
 import com.example.ui.components.KnowledgeBaseSidebar
-import com.example.ui.components.VellumPrismLogo
+import com.example.ui.components.VellumFolioLogo
 import com.example.ui.components.WorkspaceMainCanvas
 import com.example.ui.theme.EditorialSerifFamily
-import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 import kotlinx.coroutines.launch
 
 /**
  * Dedicated 9:16 Portrait Screen.
- * Keeps the Knowledge Base tree accessible in a tactile slide-over drawer while
- * presenting the Folders carousel and Files table cleanly for handheld 9:16 viewports.
+ * Fixed top-left sidebar toggle immediately right of the V-folio logo opens ModalNavigationDrawer.
  */
 @Composable
 fun Portrait9x16Screen(
@@ -87,6 +87,7 @@ fun Portrait9x16Screen(
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
     onDrawerOpenChange: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
     onFileClick: (NoteFileItem) -> Unit
 ) {
     val palette = VellumTheme.palette
@@ -112,14 +113,15 @@ fun Portrait9x16Screen(
         modifier = Modifier.testTag("portrait_9x16_root"),
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = palette.sidebarSurface,
-                drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
+                drawerContainerColor = palette.railSidebarSurface,
+                drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
                 modifier = Modifier
                     .width(304.dp)
                     .fillMaxHeight()
             ) {
                 KnowledgeBaseSidebar(
                     folders = uiState.folders,
+                    folderCounts = uiState.folderCounts,
                     tags = tags,
                     activeFolderId = uiState.activeFolderId,
                     expandedFolderIds = uiState.expandedFolderIds,
@@ -140,21 +142,18 @@ fun Portrait9x16Screen(
                     onAddClick = {
                         scope.launch { drawerState.close() }
                         onAddClick()
-                    },
-                    onToggleSidebar = {
-                        scope.launch { drawerState.close() }
                     }
                 )
             }
         }
     ) {
         Scaffold(
-            containerColor = palette.outerBackdrop,
+            containerColor = palette.canvasBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 Surface(
-                    color = palette.workspaceSurface,
-                    shadowElevation = 2.dp
+                    color = palette.railSidebarSurface,
+                    shadowElevation = 0.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -165,25 +164,30 @@ fun Portrait9x16Screen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp)
-                                .padding(horizontal = 8.dp),
+                                .padding(start = 14.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            VellumFolioLogo(
+                                size = 24.dp,
+                                contentDescription = stringResource(R.string.cd_brand_logo)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            // Fixed-position toggle button immediately right of the V-folio logo
                             IconButton(
-                                onClick = { scope.launch { drawerState.open() } },
-                                modifier = Modifier.testTag("portrait_open_drawer_button")
+                                onClick = {
+                                    scope.launch {
+                                        if (drawerState.isOpen) drawerState.close() else drawerState.open()
+                                    }
+                                },
+                                modifier = Modifier.testTag("fixed_sidebar_toggle_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.ViewSidebar,
                                     contentDescription = stringResource(R.string.cd_toggle_sidebar),
-                                    tint = palette.primaryInk,
-                                    modifier = Modifier.size(21.dp)
+                                    tint = palette.secondaryInk,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            VellumPrismLogo(
-                                size = 22.dp,
-                                contentDescription = stringResource(R.string.cd_brand_logo)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleLarge.copy(
@@ -192,43 +196,62 @@ fun Portrait9x16Screen(
                                 ),
                                 color = palette.primaryInk
                             )
+
                             Spacer(modifier = Modifier.weight(1f))
+
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.sageSoft
+                                shape = RoundedCornerShape(8.dp),
+                                color = palette.sageAccent,
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onAddClick)
+                                    .testTag("topbar_new_note_button")
                             ) {
-                                Text(
-                                    text = "9:16",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
-                                    color = palette.sageAccent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        tint = Color(0xFFF2F0EB),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_new_note),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFFF2F0EB)
+                                    )
+                                }
                             }
+
                             IconButton(
-                                onClick = onAddClick,
-                                modifier = Modifier.testTag("portrait_add_button")
+                                onClick = onOpenSettings,
+                                modifier = Modifier.testTag("topbar_settings_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Add,
-                                    contentDescription = stringResource(R.string.cd_add_item),
-                                    tint = palette.primaryInk,
-                                    modifier = Modifier.size(22.dp)
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = stringResource(R.string.cd_open_settings),
+                                    tint = palette.secondaryInk,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                        HorizontalDivider(thickness = 1.dp, color = palette.hairlineRule)
+                        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
                     }
                 }
             },
             bottomBar = {
                 Surface(
-                    color = palette.workspaceSurface,
-                    shadowElevation = 8.dp
+                    color = palette.railSidebarSurface,
+                    shadowElevation = 0.dp
                 ) {
                     Column {
-                        HorizontalDivider(thickness = 1.dp, color = palette.hairlineRule)
+                        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
                         NavigationBar(
-                            containerColor = palette.workspaceSurface,
+                            containerColor = palette.railSidebarSurface,
                             windowInsets = WindowInsets.navigationBars,
                             tonalElevation = 0.dp
                         ) {
@@ -250,7 +273,7 @@ fun Portrait9x16Screen(
                                 icon = {
                                     Icon(
                                         imageVector = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
-                                        contentDescription = stringResource(R.string.cd_rail_knowledge_base)
+                                        contentDescription = stringResource(R.string.cd_rail_library)
                                     )
                                 },
                                 label = { Text("Library") },
@@ -289,35 +312,23 @@ fun Portrait9x16Screen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = RoundedCornerShape(16.dp),
-                            ambientColor = palette.shadowTint.copy(alpha = 0.08f)
-                        )
-                        .border(1.dp, palette.hairlineRule, RoundedCornerShape(16.dp)),
-                    shape = RoundedCornerShape(16.dp),
-                    color = palette.workspaceSurface
-                ) {
-                    WorkspaceMainCanvas(
-                        selectedRailTab = uiState.selectedRailTab,
-                        activeFolder = activeFolder,
-                        allFolders = uiState.folders,
-                        childFolders = childFolders,
-                        visibleFiles = visibleFiles,
-                        selectedTag = uiState.selectedTag,
-                        compactMode = true,
-                        folderCardWidth = 156.dp,
-                        onSelectFolder = onSelectFolder,
-                        onClearTag = onClearTag,
-                        onFileClick = onFileClick,
-                        onOpenKnowledgeBase = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }
-                    )
-                }
+                WorkspaceMainCanvas(
+                    selectedRailTab = uiState.selectedRailTab,
+                    activeFolder = activeFolder,
+                    allFolders = uiState.folders,
+                    allFiles = uiState.files,
+                    folderCounts = uiState.folderCounts,
+                    childFolders = childFolders,
+                    visibleFiles = visibleFiles,
+                    selectedTag = uiState.selectedTag,
+                    compactMode = true,
+                    folderCardWidth = 156.dp,
+                    onSelectFolder = onSelectFolder,
+                    onClearTag = onClearTag,
+                    onFileClick = onFileClick,
+                    onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }
+                )
             }
         }
     }
@@ -325,9 +336,9 @@ fun Portrait9x16Screen(
 
 @Composable
 private fun portraitNavColors() = NavigationBarItemDefaults.colors(
-    selectedIconColor = VellumTheme.palette.sageAccent,
+    selectedIconColor = VellumTheme.palette.sageActive,
     selectedTextColor = VellumTheme.palette.primaryInk,
-    indicatorColor = VellumTheme.palette.sageSoft,
+    indicatorColor = VellumTheme.palette.sageChipBg,
     unselectedIconColor = VellumTheme.palette.secondaryInk,
     unselectedTextColor = VellumTheme.palette.secondaryInk
 )

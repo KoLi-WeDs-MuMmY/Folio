@@ -19,13 +19,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +64,12 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.FileKind
 import com.example.model.NoteFileItem
+import com.example.ui.theme.DarkCanvasBg
+import com.example.ui.theme.DarkCardSurface
+import com.example.ui.theme.DarkSagePrimary
 import com.example.ui.theme.EditorialSerifFamily
+import com.example.ui.theme.LightSagePrimary
+import com.example.ui.theme.LightWorkspaceSurface
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 
@@ -78,9 +90,9 @@ fun NotePreviewBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.workspaceSurface,
+        containerColor = palette.cardSurface,
         contentColor = palette.primaryInk,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -95,7 +107,8 @@ fun NotePreviewBottomSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = palette.sageSoft
+                    color = palette.sageChipBg,
+                    modifier = Modifier.border(1.dp, palette.sageBorder, RoundedCornerShape(8.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -104,20 +117,20 @@ fun NotePreviewBottomSheet(
                         Icon(
                             imageVector = kindIcon,
                             contentDescription = null,
-                            tint = palette.sageAccent,
+                            tint = palette.sageActive,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "${file.kind.name} · ${file.pageCount} pages",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                            color = palette.sageAccent
+                            color = palette.sageActive
                         )
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = file.updatedAt,
+                    text = "Modified ${file.modifiedRelative}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
                     color = palette.secondaryInk
                 )
@@ -135,7 +148,6 @@ fun NotePreviewBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Editorial serif display title with staggered word reveal
             StaggeredWordRevealText(
                 text = file.previewHeading,
                 style = MaterialTheme.typography.displaySmall.copy(
@@ -151,44 +163,28 @@ fun NotePreviewBottomSheet(
             Text(
                 text = file.name,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
-                color = palette.tertiaryInk
+                color = palette.mutedInk
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OwnerAvatarBadge(initials = file.avatarInitials, style = file.avatarStyle)
-                Column {
-                    Text(
-                        text = file.addedByName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = palette.primaryInk
-                    )
-                    Text(
-                        text = file.addedByEmail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.secondaryInk
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Ruled archival paper preview card
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = RoundedCornerShape(16.dp),
-                        ambientColor = palette.shadowTint.copy(alpha = 0.08f)
+                    .then(
+                        if (!palette.isDark) {
+                            Modifier.shadow(
+                                elevation = palette.cardShadowElevation,
+                                shape = RoundedCornerShape(14.dp),
+                                ambientColor = palette.shadowTint.copy(alpha = 0.08f)
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
-                    .border(1.dp, palette.hairlineRule, RoundedCornerShape(16.dp)),
-                shape = RoundedCornerShape(16.dp),
-                color = palette.sidebarSurface
+                    .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp)),
+                shape = RoundedCornerShape(14.dp),
+                color = palette.railSidebarSurface
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
@@ -197,7 +193,7 @@ fun NotePreviewBottomSheet(
                         color = palette.primaryInk
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = palette.hairlineRule)
+                    HorizontalDivider(color = palette.cardBorder)
                     Spacer(modifier = Modifier.height(14.dp))
 
                     file.previewSections.forEachIndexed { idx, section ->
@@ -216,7 +212,7 @@ fun NotePreviewBottomSheet(
                                         .padding(top = 6.dp)
                                         .size(6.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(palette.sageAccent)
+                                        .background(palette.sageActive)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
@@ -239,7 +235,8 @@ fun NotePreviewBottomSheet(
                     file.tags.forEach { tag ->
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = palette.recessedWell
+                            color = palette.recessedWell,
+                            modifier = Modifier.border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
                         ) {
                             Text(
                                 text = "#$tag",
@@ -272,9 +269,9 @@ fun CreateItemBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.workspaceSurface,
+        containerColor = palette.cardSurface,
         contentColor = palette.primaryInk,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -293,7 +290,7 @@ fun CreateItemBottomSheet(
                         color = palette.primaryInk
                     )
                     Text(
-                        text = "Create a new structured note or nested folder",
+                        text = "Create a new note or nested folder",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.secondaryInk
                     )
@@ -339,8 +336,11 @@ fun CreateItemBottomSheet(
                 placeholder = { Text(if (isCreatingNote) "Architecture-Sketch" else "Design Reviews") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = palette.sageAccent,
-                    unfocusedBorderColor = palette.hairlineRule,
-                    focusedLabelColor = palette.sageAccent
+                    unfocusedBorderColor = palette.cardBorder,
+                    focusedLabelColor = palette.sageActive,
+                    unfocusedLabelColor = palette.secondaryInk,
+                    focusedTextColor = palette.primaryInk,
+                    unfocusedTextColor = palette.primaryInk
                 ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -358,8 +358,11 @@ fun CreateItemBottomSheet(
                     label = { Text("Opening summary (optional)") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.sageAccent,
-                        unfocusedBorderColor = palette.hairlineRule,
-                        focusedLabelColor = palette.sageAccent
+                        unfocusedBorderColor = palette.cardBorder,
+                        focusedLabelColor = palette.sageActive,
+                        unfocusedLabelColor = palette.secondaryInk,
+                        focusedTextColor = palette.primaryInk,
+                        unfocusedTextColor = palette.primaryInk
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -379,9 +382,9 @@ fun CreateItemBottomSheet(
                 enabled = titleInput.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.sageAccent,
-                    contentColor = palette.workspaceSurface
+                    contentColor = Color(0xFFF2F0EB)
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -396,10 +399,197 @@ fun CreateItemBottomSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsBottomSheet(
+    isDarkTheme: Boolean,
+    onSelectDarkTheme: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = VellumTheme.palette
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardSurface,
+        contentColor = palette.primaryInk,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.label_settings),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
+                    color = palette.primaryInk,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("close_settings_sheet")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.cd_close_sheet),
+                        tint = palette.secondaryInk
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Palette,
+                    contentDescription = null,
+                    tint = palette.sageActive,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.label_themes),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.primaryInk
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Choose your studio workspace appearance.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.secondaryInk
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ThemeOptionCard(
+                    title = "Dark Slate",
+                    subtitle = "Default · #0E0F11",
+                    icon = Icons.Outlined.DarkMode,
+                    swatchBg = DarkCanvasBg,
+                    swatchCard = DarkCardSurface,
+                    swatchAccent = DarkSagePrimary,
+                    selected = isDarkTheme,
+                    onClick = { onSelectDarkTheme(true) },
+                    modifier = Modifier.weight(1f).testTag("theme_option_dark")
+                )
+                ThemeOptionCard(
+                    title = "Warm Alabaster",
+                    subtitle = "Paper · #FCFBF8",
+                    icon = Icons.Outlined.LightMode,
+                    swatchBg = LightWorkspaceSurface,
+                    swatchCard = Color(0xFFF6F4EE),
+                    swatchAccent = LightSagePrimary,
+                    selected = !isDarkTheme,
+                    onClick = { onSelectDarkTheme(false) },
+                    modifier = Modifier.weight(1f).testTag("theme_option_light")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOptionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    swatchBg: Color,
+    swatchCard: Color,
+    swatchAccent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = VellumTheme.palette
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) palette.selectedRowSurface else palette.railSidebarSurface)
+            .border(
+                width = 1.dp,
+                color = if (selected) palette.sageAccent else palette.cardBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Color swatch preview
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(swatchBg)
+                    .border(1.dp, palette.cardBorder, RoundedCornerShape(6.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(swatchCard)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(swatchAccent)
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = null,
+                    tint = palette.sageActive,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.mutedInk,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = palette.primaryInk
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+            color = palette.secondaryInk
+        )
+    }
+}
+
 @Composable
 private fun ModeChip(
     selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -408,12 +598,12 @@ private fun ModeChip(
     Row(
         modifier = modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) palette.sageSoft else palette.recessedWell)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) palette.sageChipBg else palette.recessedWell)
             .border(
                 width = 1.dp,
-                color = if (selected) palette.sageBorder else palette.hairlineRule,
-                shape = RoundedCornerShape(12.dp)
+                color = if (selected) palette.sageBorder else palette.cardBorder,
+                shape = RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
@@ -423,7 +613,7 @@ private fun ModeChip(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) palette.sageAccent else palette.secondaryInk,
+            tint = if (selected) palette.sageActive else palette.secondaryInk,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))

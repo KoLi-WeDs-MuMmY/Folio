@@ -1,12 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewSidebar
@@ -39,10 +40,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,16 +59,14 @@ import com.example.model.WorkspaceRailTab
 import com.example.model.WorkspaceTag
 import com.example.model.WorkspaceUiState
 import com.example.ui.components.KnowledgeBaseSidebar
-import com.example.ui.components.VellumPrismLogo
+import com.example.ui.components.VellumFolioLogo
 import com.example.ui.components.WorkspaceMainCanvas
 import com.example.ui.theme.EditorialSerifFamily
-import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 
 /**
  * Dedicated 16:9 Landscape Workspace Screen.
- * Mirrors the exact 3-pane layout from the reference design:
- * Left icon rail + Knowledge Base folder tree sidebar + Main Folders & Files canvas.
+ * Fixed top-left sidebar toggle immediately right of the V-folio logo never shifts when collapsing.
  */
 @Composable
 fun Landscape16x9Screen(
@@ -83,173 +84,201 @@ fun Landscape16x9Screen(
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
     onToggleSidebar: () -> Unit,
+    onOpenSettings: () -> Unit,
     onFileClick: (NoteFileItem) -> Unit
 ) {
     val palette = VellumTheme.palette
+    val animatedSidebarWidth by animateDpAsState(
+        targetValue = if (uiState.isSidebarVisible) 268.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "landscape_sidebar_width"
+    )
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.outerBackdrop)
+            .background(palette.canvasBackground)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 12.dp)
             .testTag("landscape_16x9_root")
     ) {
-        Surface(
+        // Fixed Top App Bar: [V-Folio] [Fixed Toggle] Vellum ... [+ New Note] [Settings]
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .shadow(
-                    elevation = 14.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    ambientColor = palette.shadowTint.copy(alpha = 0.10f),
-                    spotColor = palette.shadowTint.copy(alpha = 0.16f)
-                )
-                .border(1.dp, palette.hairlineRule, RoundedCornerShape(18.dp)),
-            shape = RoundedCornerShape(18.dp),
-            color = palette.workspaceSurface
+                .fillMaxWidth()
+                .height(54.dp)
+                .background(palette.railSidebarSurface)
+                .padding(start = 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top Brand Chrome Bar
+            VellumFolioLogo(
+                size = 26.dp,
+                contentDescription = stringResource(R.string.cd_brand_logo)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            // Fixed-position sidebar toggle button — never jumps on collapse/expand
+            IconButton(
+                onClick = onToggleSidebar,
+                modifier = Modifier.testTag("fixed_sidebar_toggle_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ViewSidebar,
+                    contentDescription = stringResource(R.string.cd_toggle_sidebar),
+                    tint = if (uiState.isSidebarVisible) palette.sageActive else palette.secondaryInk,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = EditorialSerifFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = palette.primaryInk
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Compact "+ New Note" primary sage action button
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = palette.sageAccent,
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAddClick)
+                    .testTag("topbar_new_note_button")
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .background(palette.workspaceSurface)
-                        .padding(horizontal = 18.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    VellumPrismLogo(
-                        size = 24.dp,
-                        contentDescription = stringResource(R.string.cd_brand_logo)
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        tint = Color(0xFFF2F0EB),
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = EditorialSerifFamily,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = palette.primaryInk
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    if (!uiState.isSidebarVisible) {
-                        IconButton(
-                            onClick = onToggleSidebar,
-                            modifier = Modifier.testTag("reopen_sidebar_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ViewSidebar,
-                                contentDescription = stringResource(R.string.cd_toggle_sidebar),
-                                tint = palette.secondaryInk,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = palette.sageSoft
-                    ) {
-                        Text(
-                            text = "16:9 Workspace",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
-                            color = palette.sageAccent,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                HorizontalDivider(thickness = 1.dp, color = palette.hairlineRule)
-
-                // 3-Pane Split Content
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // Pane 1: Slim Icon Navigation Rail
-                    Column(
-                        modifier = Modifier
-                            .width(60.dp)
-                            .fillMaxHeight()
-                            .background(palette.workspaceSurface)
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        RailIconButton(
-                            selected = uiState.selectedRailTab == WorkspaceRailTab.HOME,
-                            icon = if (uiState.selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
-                            contentDescription = stringResource(R.string.cd_rail_home),
-                            onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
-                            testTag = "rail_tab_home"
-                        )
-                        RailIconButton(
-                            selected = uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
-                            icon = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
-                            contentDescription = stringResource(R.string.cd_rail_knowledge_base),
-                            onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
-                            testTag = "rail_tab_kb"
-                        )
-                        RailIconButton(
-                            selected = uiState.selectedRailTab == WorkspaceRailTab.SYNC,
-                            icon = Icons.Outlined.SwapHoriz,
-                            contentDescription = stringResource(R.string.cd_rail_sync),
-                            onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
-                            testTag = "rail_tab_sync"
-                        )
-                        RailIconButton(
-                            selected = uiState.selectedRailTab == WorkspaceRailTab.INSIGHTS,
-                            icon = Icons.Outlined.BarChart,
-                            contentDescription = stringResource(R.string.cd_rail_insights),
-                            onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
-                            testTag = "rail_tab_insights"
-                        )
-                    }
-
-                    VerticalDivider(thickness = 1.dp, color = palette.hairlineRule)
-
-                    // Pane 2: Knowledge Base Tree Sidebar
-                    AnimatedVisibility(
-                        visible = uiState.isSidebarVisible,
-                        enter = expandHorizontally() + fadeIn(),
-                        exit = shrinkHorizontally() + fadeOut()
-                    ) {
-                        Row(modifier = Modifier.fillMaxHeight()) {
-                            KnowledgeBaseSidebar(
-                                folders = uiState.folders,
-                                tags = tags,
-                                activeFolderId = uiState.activeFolderId,
-                                expandedFolderIds = uiState.expandedFolderIds,
-                                filterMode = uiState.filterMode,
-                                searchQuery = uiState.searchQuery,
-                                selectedTag = uiState.selectedTag,
-                                onSearchQueryChange = onSearchQueryChange,
-                                onFilterModeChange = onFilterModeChange,
-                                onSelectFolder = onSelectFolder,
-                                onToggleExpand = onToggleExpand,
-                                onSelectTag = onSelectTag,
-                                onAddClick = onAddClick,
-                                onToggleSidebar = onToggleSidebar,
-                                modifier = Modifier.width(268.dp)
-                            )
-                            VerticalDivider(thickness = 1.dp, color = palette.hairlineRule)
-                        }
-                    }
-
-                    // Pane 3: Main Folders & Files Canvas
-                    WorkspaceMainCanvas(
-                        selectedRailTab = uiState.selectedRailTab,
-                        activeFolder = activeFolder,
-                        allFolders = uiState.folders,
-                        childFolders = childFolders,
-                        visibleFiles = visibleFiles,
-                        selectedTag = uiState.selectedTag,
-                        compactMode = false,
-                        folderCardWidth = 186.dp,
-                        onSelectFolder = onSelectFolder,
-                        onClearTag = onClearTag,
-                        onFileClick = onFileClick,
-                        onOpenKnowledgeBase = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
-                        modifier = Modifier.weight(1f)
+                        text = stringResource(R.string.action_new_note),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFF2F0EB)
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("topbar_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.cd_open_settings),
+                    tint = palette.secondaryInk,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = palette.cardBorder)
+
+        // 3-Pane Split Content
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Pane 1: Left Navigation Rail (#141619)
+            Column(
+                modifier = Modifier
+                    .width(60.dp)
+                    .fillMaxHeight()
+                    .background(palette.railSidebarSurface)
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RailIconButton(
+                    selected = uiState.selectedRailTab == WorkspaceRailTab.HOME,
+                    icon = if (uiState.selectedRailTab == WorkspaceRailTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
+                    contentDescription = stringResource(R.string.cd_rail_home),
+                    onClick = { onSelectRailTab(WorkspaceRailTab.HOME) },
+                    testTag = "rail_tab_home"
+                )
+                RailIconButton(
+                    selected = uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE,
+                    icon = if (uiState.selectedRailTab == WorkspaceRailTab.KNOWLEDGE_BASE) Icons.Rounded.Storage else Icons.Outlined.Storage,
+                    contentDescription = stringResource(R.string.cd_rail_library),
+                    onClick = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
+                    testTag = "rail_tab_kb"
+                )
+                RailIconButton(
+                    selected = uiState.selectedRailTab == WorkspaceRailTab.SYNC,
+                    icon = Icons.Outlined.SwapHoriz,
+                    contentDescription = stringResource(R.string.cd_rail_sync),
+                    onClick = { onSelectRailTab(WorkspaceRailTab.SYNC) },
+                    testTag = "rail_tab_sync"
+                )
+                RailIconButton(
+                    selected = uiState.selectedRailTab == WorkspaceRailTab.INSIGHTS,
+                    icon = Icons.Outlined.BarChart,
+                    contentDescription = stringResource(R.string.cd_rail_insights),
+                    onClick = { onSelectRailTab(WorkspaceRailTab.INSIGHTS) },
+                    testTag = "rail_tab_insights"
+                )
+            }
+
+            VerticalDivider(thickness = 1.dp, color = palette.cardBorder)
+
+            // Pane 2: Smooth Width-Animated Library Sidebar (#141619)
+            if (animatedSidebarWidth > 0.dp) {
+                Row(
+                    modifier = Modifier
+                        .width(animatedSidebarWidth)
+                        .fillMaxHeight()
+                        .clipToBounds()
+                ) {
+                    KnowledgeBaseSidebar(
+                        folders = uiState.folders,
+                        folderCounts = uiState.folderCounts,
+                        tags = tags,
+                        activeFolderId = uiState.activeFolderId,
+                        expandedFolderIds = uiState.expandedFolderIds,
+                        filterMode = uiState.filterMode,
+                        searchQuery = uiState.searchQuery,
+                        selectedTag = uiState.selectedTag,
+                        onSearchQueryChange = onSearchQueryChange,
+                        onFilterModeChange = onFilterModeChange,
+                        onSelectFolder = onSelectFolder,
+                        onToggleExpand = onToggleExpand,
+                        onSelectTag = onSelectTag,
+                        onAddClick = onAddClick,
+                        modifier = Modifier.width(267.dp)
+                    )
+                    VerticalDivider(thickness = 1.dp, color = palette.cardBorder)
+                }
+            }
+
+            // Pane 3: Main Folders & Files Canvas (#0E0F11)
+            WorkspaceMainCanvas(
+                selectedRailTab = uiState.selectedRailTab,
+                activeFolder = activeFolder,
+                allFolders = uiState.folders,
+                allFiles = uiState.files,
+                folderCounts = uiState.folderCounts,
+                childFolders = childFolders,
+                visibleFiles = visibleFiles,
+                selectedTag = uiState.selectedTag,
+                compactMode = false,
+                folderCardWidth = 186.dp,
+                onSelectFolder = onSelectFolder,
+                onClearTag = onClearTag,
+                onFileClick = onFileClick,
+                onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -266,8 +295,15 @@ private fun RailIconButton(
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) palette.selectedRowSurface else palette.workspaceSurface)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) palette.selectedRowSurface else Color.Transparent)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, palette.cardBorder, RoundedCornerShape(8.dp))
+                } else {
+                    Modifier
+                }
+            )
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -275,7 +311,7 @@ private fun RailIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (selected) palette.primaryInk else palette.secondaryInk,
+                tint = if (selected) palette.sageActive else palette.secondaryInk,
                 modifier = Modifier.size(21.dp)
             )
         }

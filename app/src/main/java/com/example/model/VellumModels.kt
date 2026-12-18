@@ -38,8 +38,6 @@ data class FolderNode(
     val id: String,
     val name: String,
     val parentId: String?,
-    val treeBadgeCount: Int?,
-    val cardFileCount: Int,
     val badges: List<IntegrationBadge>,
     val hasPeekingPages: Boolean = false,
     val tags: List<String> = emptyList()
@@ -54,7 +52,7 @@ data class NoteFileItem(
     val addedByEmail: String,
     val avatarInitials: String,
     val avatarStyle: AvatarStyle,
-    val updatedAt: String,
+    val modifiedRelative: String,
     val pageCount: Int,
     val tags: List<String>,
     val previewHeading: String,
@@ -68,6 +66,7 @@ data class WorkspaceTag(
 )
 
 data class WorkspaceUiState(
+    val isDarkTheme: Boolean = true,
     val selectedRailTab: WorkspaceRailTab = WorkspaceRailTab.KNOWLEDGE_BASE,
     val filterMode: SidebarFilterMode = SidebarFilterMode.FOLDERS,
     val searchQuery: String = "",
@@ -76,9 +75,11 @@ data class WorkspaceUiState(
     val expandedFolderIds: Set<String> = setOf("general_knowledge", "onboarding"),
     val folders: List<FolderNode> = emptyList(),
     val files: List<NoteFileItem> = emptyList(),
+    val folderCounts: Map<String, Int> = emptyMap(),
     val isSidebarVisible: Boolean = true,
     val isPortraitDrawerOpen: Boolean = false,
     val previewFile: NoteFileItem? = null,
     val isCreateSheetOpen: Boolean = false,
+    val isSettingsOpen: Boolean = false,
     val statusMessage: String? = null
 )
