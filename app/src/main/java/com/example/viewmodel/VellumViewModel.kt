@@ -60,6 +60,17 @@ class VellumViewModel : ViewModel() {
         }
     }
 
+    fun toggleFilesViewMode() {
+        _uiState.update { state ->
+            val next = if (state.filesViewMode == com.example.model.FilesViewMode.GRID) {
+                com.example.model.FilesViewMode.LIST
+            } else {
+                com.example.model.FilesViewMode.GRID
+            }
+            state.copy(filesViewMode = next)
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
     }
@@ -125,10 +136,14 @@ class VellumViewModel : ViewModel() {
         if (trimmed.isEmpty()) return
         _uiState.update { state ->
             val newId = "folder_${UUID.randomUUID().toString().take(6)}"
+            val tints = com.example.model.FolderTint.entries
+            val tint = tints[state.folders.size % tints.size]
             val newFolder = FolderNode(
                 id = newId,
                 name = trimmed,
                 parentId = state.activeFolderId,
+                tint = tint,
+                peekStyle = com.example.model.PreviewCoverStyle.LINED_NOTES,
                 badges = listOf(IntegrationBadge.VELLUM_INK),
                 hasPeekingPages = true,
                 tags = listOf("notes")
@@ -154,6 +169,7 @@ class VellumViewModel : ViewModel() {
                 folderId = state.activeFolderId,
                 name = normalizedName,
                 kind = FileKind.NOTE,
+                coverStyle = com.example.model.PreviewCoverStyle.HANDWRITTEN_SKETCH,
                 addedByName = "You",
                 addedByEmail = "studio@vellum.io",
                 avatarInitials = "V",

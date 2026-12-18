@@ -23,6 +23,7 @@
     <string name="col_name">Name</string>
     <string name="col_modified">Modified</string>
     <string name="col_pages">Pages</string>
+    <string name="cd_toggle_files_view">Switch between grid and list view</string>
     <string name="label_settings">Settings</string>
     <string name="label_themes">Themes</string>
 </resources>

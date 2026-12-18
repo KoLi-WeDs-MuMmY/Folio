@@ -3,8 +3,10 @@ package com.example.data
 import com.example.model.AvatarStyle
 import com.example.model.FileKind
 import com.example.model.FolderNode
+import com.example.model.FolderTint
 import com.example.model.IntegrationBadge
 import com.example.model.NoteFileItem
+import com.example.model.PreviewCoverStyle
 
 object VellumSampleData {
     val initialFolders: List<FolderNode> = listOf(
@@ -12,6 +14,8 @@ object VellumSampleData {
             id = "general_knowledge",
             name = "General Knowledge",
             parentId = null,
+            tint = FolderTint.SAGE,
+            peekStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
             badges = listOf(IntegrationBadge.NOTION, IntegrationBadge.DRIVE),
             hasPeekingPages = true,
             tags = listOf("onboarding", "architecture", "handbook")
@@ -20,6 +24,8 @@ object VellumSampleData {
             id = "onboarding",
             name = "Onboarding",
             parentId = "general_knowledge",
+            tint = FolderTint.SAGE,
+            peekStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
             badges = listOf(IntegrationBadge.DRIVE, IntegrationBadge.NOTION),
             hasPeekingPages = true,
             tags = listOf("onboarding", "handbook")
@@ -28,6 +34,8 @@ object VellumSampleData {
             id = "subfolder_1",
             name = "Subfolder 1",
             parentId = "onboarding",
+            tint = FolderTint.SLATE_BLUE,
+            peekStyle = PreviewCoverStyle.FLOWCHART_DIAGRAM,
             badges = listOf(IntegrationBadge.VELLUM_INK, IntegrationBadge.NOTION),
             hasPeekingPages = true,
             tags = listOf("onboarding", "research")
@@ -36,30 +44,38 @@ object VellumSampleData {
             id = "subfolder_2",
             name = "Subfolder 2",
             parentId = "onboarding",
+            tint = FolderTint.AMBER,
+            peekStyle = PreviewCoverStyle.LINED_NOTES,
             badges = listOf(IntegrationBadge.DRIVE, IntegrationBadge.SLACK),
-            hasPeekingPages = false,
+            hasPeekingPages = true,
             tags = listOf("onboarding", "sync")
         ),
         FolderNode(
             id = "integrations",
             name = "Integrations",
             parentId = "general_knowledge",
+            tint = FolderTint.SLATE_BLUE,
+            peekStyle = PreviewCoverStyle.FLOWCHART_DIAGRAM,
             badges = listOf(IntegrationBadge.NOTION, IntegrationBadge.SLACK, IntegrationBadge.DRIVE),
-            hasPeekingPages = false,
+            hasPeekingPages = true,
             tags = listOf("sync", "architecture")
         ),
         FolderNode(
             id = "documents",
             name = "Documents",
             parentId = "general_knowledge",
+            tint = FolderTint.AMBER,
+            peekStyle = PreviewCoverStyle.LINED_NOTES,
             badges = listOf(IntegrationBadge.WORD, IntegrationBadge.SLIDES),
-            hasPeekingPages = false,
+            hasPeekingPages = true,
             tags = listOf("roadmap", "handbook")
         ),
         FolderNode(
             id = "onboarding_design",
             name = "Onboarding Design",
             parentId = null,
+            tint = FolderTint.TERRACOTTA,
+            peekStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
             badges = listOf(IntegrationBadge.VELLUM_INK, IntegrationBadge.SLIDES),
             hasPeekingPages = true,
             tags = listOf("design", "onboarding")
@@ -68,6 +84,8 @@ object VellumSampleData {
             id = "team_interviews",
             name = "Team Interviews",
             parentId = null,
+            tint = FolderTint.SLATE_BLUE,
+            peekStyle = PreviewCoverStyle.LINED_NOTES,
             badges = listOf(IntegrationBadge.NOTION, IntegrationBadge.VELLUM_INK),
             hasPeekingPages = true,
             tags = listOf("research", "interviews")
@@ -80,6 +98,7 @@ object VellumSampleData {
             folderId = "general_knowledge",
             name = "Onboarding-Guide.pdf",
             kind = FileKind.PDF,
+            coverStyle = PreviewCoverStyle.EDITORIAL_PDF,
             addedByName = "Kevin Park",
             addedByEmail = "kevin@mail.com",
             avatarInitials = "KP",
@@ -100,6 +119,7 @@ object VellumSampleData {
             folderId = "general_knowledge",
             name = "Product-Roadmap.docx",
             kind = FileKind.DOCX,
+            coverStyle = PreviewCoverStyle.ROADMAP_DOC,
             addedByName = "Anton Weber",
             addedByEmail = "antonwe@gmail.com",
             avatarInitials = "A",
@@ -116,10 +136,51 @@ object VellumSampleData {
             )
         ),
         NoteFileItem(
+            id = "file_architecture_sketch",
+            folderId = "general_knowledge",
+            name = "Spatial-Canvas-Notes.vellum",
+            kind = FileKind.NOTE,
+            coverStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
+            addedByName = "Clara Jensen",
+            addedByEmail = "clara@vellum.io",
+            avatarInitials = "C",
+            avatarStyle = AvatarStyle.OCHRE_INITIAL,
+            modifiedRelative = "5h ago",
+            pageCount = 6,
+            tags = listOf("design", "architecture"),
+            previewHeading = "Spatial Canvas & Frosted Pocket Sketches",
+            previewSummary = "Handwritten architectural notebook exploring frosted pocket folders, ink pressure curves, and cover grid density.",
+            previewSections = listOf(
+                "• Frosted front flap softly blurs lower 40% of peeking sheets while keeping top headers razor sharp.",
+                "• 3:4 portrait cover thumbnails make PDFs and handwritten notes effortless to recognize at a glance."
+            )
+        ),
+        NoteFileItem(
+            id = "file_system_flows",
+            folderId = "general_knowledge",
+            name = "Sync-Pipeline-Diagram.vellum",
+            kind = FileKind.NOTE,
+            coverStyle = PreviewCoverStyle.FLOWCHART_DIAGRAM,
+            addedByName = "Marcus Lin",
+            addedByEmail = "marcus@vellum.io",
+            avatarInitials = "M",
+            avatarStyle = AvatarStyle.SLATE_INITIAL,
+            modifiedRelative = "1d ago",
+            pageCount = 5,
+            tags = listOf("sync", "architecture"),
+            previewHeading = "Sync Pipeline & State Flow",
+            previewSummary = "Visual node diagram tracing local ink edits to encrypted cloud snapshots.",
+            previewSections = listOf(
+                "Node 01 · Local Vector Stroke Buffer → Instant 120Hz canvas render.",
+                "Node 02 · Diff Engine → Merges metadata, tags, and thumbnail previews."
+            )
+        ),
+        NoteFileItem(
             id = "file_welcome_rituals",
             folderId = "onboarding",
             name = "First-Week-Checklist.vellum",
             kind = FileKind.NOTE,
+            coverStyle = PreviewCoverStyle.LINED_NOTES,
             addedByName = "Kevin Park",
             addedByEmail = "kevin@mail.com",
             avatarInitials = "KP",
@@ -140,6 +201,7 @@ object VellumSampleData {
             folderId = "onboarding",
             name = "Workspace-Glossary.pdf",
             kind = FileKind.PDF,
+            coverStyle = PreviewCoverStyle.EDITORIAL_PDF,
             addedByName = "Clara Jensen",
             addedByEmail = "clara@vellum.io",
             avatarInitials = "C",
@@ -159,6 +221,7 @@ object VellumSampleData {
             folderId = "subfolder_1",
             name = "Typography-Studies.vellum",
             kind = FileKind.NOTE,
+            coverStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
             addedByName = "Anton Weber",
             addedByEmail = "antonwe@gmail.com",
             avatarInitials = "A",
@@ -178,6 +241,7 @@ object VellumSampleData {
             folderId = "subfolder_2",
             name = "Mentor-Session-Log.docx",
             kind = FileKind.DOCX,
+            coverStyle = PreviewCoverStyle.ROADMAP_DOC,
             addedByName = "Kevin Park",
             addedByEmail = "kevin@mail.com",
             avatarInitials = "KP",
@@ -197,6 +261,7 @@ object VellumSampleData {
             folderId = "integrations",
             name = "Notion-Drive-Bridge.pdf",
             kind = FileKind.PDF,
+            coverStyle = PreviewCoverStyle.FLOWCHART_DIAGRAM,
             addedByName = "Marcus Lin",
             addedByEmail = "marcus@vellum.io",
             avatarInitials = "M",
@@ -216,6 +281,7 @@ object VellumSampleData {
             folderId = "documents",
             name = "Annual-Brief-2026.docx",
             kind = FileKind.DOCX,
+            coverStyle = PreviewCoverStyle.LINED_NOTES,
             addedByName = "Anton Weber",
             addedByEmail = "antonwe@gmail.com",
             avatarInitials = "A",
@@ -235,6 +301,7 @@ object VellumSampleData {
             folderId = "onboarding_design",
             name = "Folder-Silhouette-Study.vellum",
             kind = FileKind.NOTE,
+            coverStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
             addedByName = "Clara Jensen",
             addedByEmail = "clara@vellum.io",
             avatarInitials = "C",
@@ -254,6 +321,7 @@ object VellumSampleData {
             folderId = "team_interviews",
             name = "Research-Synthesis-04.pdf",
             kind = FileKind.PDF,
+            coverStyle = PreviewCoverStyle.EDITORIAL_PDF,
             addedByName = "Marcus Lin",
             addedByEmail = "marcus@vellum.io",
             avatarInitials = "M",

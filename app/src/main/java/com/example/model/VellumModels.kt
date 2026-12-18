@@ -12,6 +12,26 @@ enum class SidebarFilterMode {
     TAGS
 }
 
+enum class FilesViewMode {
+    GRID,
+    LIST
+}
+
+enum class FolderTint {
+    SAGE,
+    SLATE_BLUE,
+    AMBER,
+    TERRACOTTA
+}
+
+enum class PreviewCoverStyle {
+    HANDWRITTEN_SKETCH,
+    FLOWCHART_DIAGRAM,
+    LINED_NOTES,
+    EDITORIAL_PDF,
+    ROADMAP_DOC
+}
+
 enum class IntegrationBadge {
     DRIVE,
     NOTION,
@@ -38,8 +58,10 @@ data class FolderNode(
     val id: String,
     val name: String,
     val parentId: String?,
+    val tint: FolderTint = FolderTint.SAGE,
+    val peekStyle: PreviewCoverStyle = PreviewCoverStyle.HANDWRITTEN_SKETCH,
     val badges: List<IntegrationBadge>,
-    val hasPeekingPages: Boolean = false,
+    val hasPeekingPages: Boolean = true,
     val tags: List<String> = emptyList()
 )
 
@@ -48,6 +70,7 @@ data class NoteFileItem(
     val folderId: String,
     val name: String,
     val kind: FileKind,
+    val coverStyle: PreviewCoverStyle = PreviewCoverStyle.EDITORIAL_PDF,
     val addedByName: String,
     val addedByEmail: String,
     val avatarInitials: String,
@@ -69,6 +92,7 @@ data class WorkspaceUiState(
     val isDarkTheme: Boolean = true,
     val selectedRailTab: WorkspaceRailTab = WorkspaceRailTab.KNOWLEDGE_BASE,
     val filterMode: SidebarFilterMode = SidebarFilterMode.FOLDERS,
+    val filesViewMode: FilesViewMode = FilesViewMode.GRID,
     val searchQuery: String = "",
     val selectedTag: String? = null,
     val activeFolderId: String = "general_knowledge",

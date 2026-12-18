@@ -109,6 +109,7 @@ fun VellumAppRoot(
                     onAddClick = viewModel::openCreateSheet,
                     onToggleSidebar = viewModel::toggleSidebar,
                     onOpenSettings = viewModel::openSettings,
+                    onToggleFilesViewMode = viewModel::toggleFilesViewMode,
                     onFileClick = viewModel::openFilePreview
                 )
             } else {
@@ -128,6 +129,7 @@ fun VellumAppRoot(
                     onAddClick = viewModel::openCreateSheet,
                     onDrawerOpenChange = viewModel::setPortraitDrawerOpen,
                     onOpenSettings = viewModel::openSettings,
+                    onToggleFilesViewMode = viewModel::toggleFilesViewMode,
                     onFileClick = viewModel::openFilePreview
                 )
             }

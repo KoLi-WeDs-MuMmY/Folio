@@ -88,6 +88,7 @@ fun Portrait9x16Screen(
     onAddClick: () -> Unit,
     onDrawerOpenChange: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleFilesViewMode: () -> Unit,
     onFileClick: (NoteFileItem) -> Unit
 ) {
     val palette = VellumTheme.palette
@@ -322,10 +323,13 @@ fun Portrait9x16Screen(
                     childFolders = childFolders,
                     visibleFiles = visibleFiles,
                     selectedTag = uiState.selectedTag,
+                    filesViewMode = uiState.filesViewMode,
                     compactMode = true,
-                    folderCardWidth = 156.dp,
+                    folderCardWidth = 186.dp,
+                    folderCardHeight = 152.dp,
                     onSelectFolder = onSelectFolder,
                     onClearTag = onClearTag,
+                    onToggleFilesViewMode = onToggleFilesViewMode,
                     onFileClick = onFileClick,
                     onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) }
                 )

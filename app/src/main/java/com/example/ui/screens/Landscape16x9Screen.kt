@@ -85,6 +85,7 @@ fun Landscape16x9Screen(
     onAddClick: () -> Unit,
     onToggleSidebar: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleFilesViewMode: () -> Unit,
     onFileClick: (NoteFileItem) -> Unit
 ) {
     val palette = VellumTheme.palette
@@ -271,10 +272,13 @@ fun Landscape16x9Screen(
                 childFolders = childFolders,
                 visibleFiles = visibleFiles,
                 selectedTag = uiState.selectedTag,
+                filesViewMode = uiState.filesViewMode,
                 compactMode = false,
-                folderCardWidth = 186.dp,
+                folderCardWidth = 198.dp,
+                folderCardHeight = 158.dp,
                 onSelectFolder = onSelectFolder,
                 onClearTag = onClearTag,
+                onToggleFilesViewMode = onToggleFilesViewMode,
                 onFileClick = onFileClick,
                 onOpenLibrary = { onSelectRailTab(WorkspaceRailTab.KNOWLEDGE_BASE) },
                 modifier = Modifier.weight(1f)
