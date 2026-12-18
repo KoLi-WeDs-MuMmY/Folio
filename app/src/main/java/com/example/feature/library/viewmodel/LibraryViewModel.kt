@@ -14,17 +14,20 @@ import com.example.core.settings.SettingsRepository
 import com.example.core.settings.StorageBreakdown
 import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.data.LibraryRepository
+import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SortOrder
 import com.example.feature.library.model.TagUiModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -46,6 +49,10 @@ class LibraryViewModel(
     private val selectedTagFlow = MutableStateFlow<String?>(null)
     private val storageBreakdownFlow = MutableStateFlow(StorageBreakdown())
     private val statusMessageFlow = MutableStateFlow<String?>(null)
+    private val isUnfiledSelectedFlow = MutableStateFlow(false)
+
+    val webCacheManager: LibraryWebCacheManager
+        get() = repository.webCacheManager
 
     val settingsState: StateFlow<VellumSettingsState> = settingsRepository.settingsFlow
         .stateIn(
@@ -100,6 +107,37 @@ class LibraryViewModel(
         initialValue = LibraryUiState()
     )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val webSnapshotState: StateFlow<LibraryWebCacheManager.SnapshotBuildResult?> = combine(
+        repository.observeFolders(),
+        repository.observeDocuments(),
+        uiState,
+        settingsState,
+        isUnfiledSelectedFlow
+    ) { folders, documents, state, settings, isUnfiled ->
+        SnapshotInputs(folders, documents, state, settings, isUnfiled)
+    }.mapLatest { inputs ->
+        repository.webCacheManager.buildAndPersistSnapshot(
+            uiState = inputs.state,
+            settings = inputs.settings,
+            isUnfiledSelected = inputs.isUnfiled,
+            allFoldersRaw = inputs.folders,
+            allDocsRaw = inputs.documents
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = null
+    )
+
+    private data class SnapshotInputs(
+        val folders: List<FolderEntity>,
+        val documents: List<DocumentEntity>,
+        val state: LibraryUiState,
+        val settings: VellumSettingsState,
+        val isUnfiled: Boolean
+    )
+
     init {
         viewModelScope.launch {
             repository.seedSampleTreeIfEmpty()
@@ -119,6 +157,10 @@ class LibraryViewModel(
     fun selectFolder(folderId: String?) {
         selectedTagFlow.value = null
         currentFolderIdFlow.value = folderId
+    }
+
+    fun setUnfiledSelected(selected: Boolean) {
+        isUnfiledSelectedFlow.value = selected
     }
 
     fun selectTag(tag: String?) {

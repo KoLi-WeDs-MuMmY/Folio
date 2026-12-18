@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.settings.VellumSettingsState
+import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
@@ -75,6 +76,8 @@ import kotlinx.coroutines.launch
 fun Portrait9x16Screen(
     uiState: LibraryUiState,
     settings: VellumSettingsState,
+    cacheManager: LibraryWebCacheManager,
+    webSnapshot: LibraryWebCacheManager.SnapshotBuildResult?,
     selectedRailTab: WorkspaceRailTab,
     filterMode: SidebarFilterMode,
     isUnfiledSelected: Boolean,
@@ -269,6 +272,8 @@ fun Portrait9x16Screen(
                     selectedRailTab = selectedRailTab,
                     uiState = uiState,
                     settings = settings,
+                    cacheManager = cacheManager,
+                    webSnapshot = webSnapshot,
                     compactMode = true,
                     isUnfiledSelected = isUnfiledSelected,
                     folderCardWidth = 164.dp,

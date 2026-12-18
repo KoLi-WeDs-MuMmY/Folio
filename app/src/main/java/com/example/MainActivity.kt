@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
             val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
             val settings by libraryViewModel.settingsState.collectAsStateWithLifecycle()
+            val webSnapshot by libraryViewModel.webSnapshotState.collectAsStateWithLifecycle()
             val editorState by editorViewModel.uiState.collectAsStateWithLifecycle()
             val incomingUri by incomingVlmUriFlow.collectAsStateWithLifecycle()
 
@@ -126,6 +127,7 @@ class MainActivity : ComponentActivity() {
                     editorViewModel = editorViewModel,
                     uiState = uiState,
                     settings = settings,
+                    webSnapshot = webSnapshot,
                     editorState = editorState,
                     incomingVlmUri = incomingUri,
                     onConsumeIncomingUri = { incomingVlmUriFlow.value = null },
@@ -168,6 +170,7 @@ private fun VellumRootHost(
     editorViewModel: NoteEditorViewModel,
     uiState: com.example.feature.library.model.LibraryUiState,
     settings: com.example.core.settings.VellumSettingsState,
+    webSnapshot: com.example.feature.library.data.LibraryWebCacheManager.SnapshotBuildResult?,
     editorState: com.example.feature.editor.viewmodel.NoteEditorUiState,
     incomingVlmUri: Uri?,
     onConsumeIncomingUri: () -> Unit,
@@ -261,6 +264,8 @@ private fun VellumRootHost(
                             Landscape16x9Screen(
                                 uiState = uiState,
                                 settings = settings,
+                                cacheManager = libraryViewModel.webCacheManager,
+                                webSnapshot = webSnapshot,
                                 selectedRailTab = selectedRailTab,
                                 filterMode = filterMode,
                                 isSidebarVisible = isSidebarVisible,
@@ -270,20 +275,24 @@ private fun VellumRootHost(
                                 onFilterModeChange = { filterMode = it },
                                 onSelectAllLibrary = {
                                     isUnfiledSelected = false
+                                    libraryViewModel.setUnfiledSelected(false)
                                     libraryViewModel.selectFolder(null)
                                 },
                                 onSelectUnfiled = {
                                     isUnfiledSelected = true
+                                    libraryViewModel.setUnfiledSelected(true)
                                     libraryViewModel.selectFolder(null)
                                 },
                                 onSelectFolder = { id ->
                                     isUnfiledSelected = false
+                                    libraryViewModel.setUnfiledSelected(false)
                                     libraryViewModel.selectFolder(id)
                                 },
                                 onToggleExpand = libraryViewModel::toggleFolderExpanded,
                                 onFolderLongClick = { editingFolder = it },
                                 onSelectTag = { tag ->
                                     isUnfiledSelected = false
+                                    libraryViewModel.setUnfiledSelected(false)
                                     libraryViewModel.selectTag(tag)
                                 },
                                 onClearTag = { libraryViewModel.selectTag(null) },
@@ -307,6 +316,8 @@ private fun VellumRootHost(
                             Portrait9x16Screen(
                                 uiState = uiState,
                                 settings = settings,
+                                cacheManager = libraryViewModel.webCacheManager,
+                                webSnapshot = webSnapshot,
                                 selectedRailTab = selectedRailTab,
                                 filterMode = filterMode,
                                 isUnfiledSelected = isUnfiledSelected,
@@ -315,20 +326,24 @@ private fun VellumRootHost(
                                 onFilterModeChange = { filterMode = it },
                                 onSelectAllLibrary = {
                                     isUnfiledSelected = false
+                                    libraryViewModel.setUnfiledSelected(false)
                                     libraryViewModel.selectFolder(null)
                                 },
                                 onSelectUnfiled = {
                                     isUnfiledSelected = true
+                                    libraryViewModel.setUnfiledSelected(true)
                                     libraryViewModel.selectFolder(null)
                                 },
                                 onSelectFolder = { id ->
                                     isUnfiledSelected = false
+                                    libraryViewModel.setUnfiledSelected(false)
                                     libraryViewModel.selectFolder(id)
                                 },
                                 onToggleExpand = libraryViewModel::toggleFolderExpanded,
                                 onFolderLongClick = { editingFolder = it },
                                 onSelectTag = { tag ->
                                     isUnfiledSelected = false
+                                    libraryViewModel.setUnfiledSelected(false)
                                     libraryViewModel.selectTag(tag)
                                 },
                                 onClearTag = { libraryViewModel.selectTag(null) },

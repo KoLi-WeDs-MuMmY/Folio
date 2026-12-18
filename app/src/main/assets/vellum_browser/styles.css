@@ -1,0 +1,1026 @@
+/* =========================================================
+   LOCAL BUNDLED FONTS (served from res/font/ via https://vellum.local/fonts/)
+   ========================================================= */
+@font-face {
+  font-family: 'Crimson Pro';
+  src: url('/fonts/crimson_pro.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Commissioner';
+  src: url('/fonts/commissioner.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Spline Sans Mono';
+  src: url('/fonts/spline_sans_mono.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* =========================================================
+   THEME TOKENS & NATIVE WEBVIEW BASE
+   ========================================================= */
+:root {
+  --bg-backdrop: #000000;
+  --surface: #0F1115;
+  --surface-elevated: #1A1D24;
+  --on-surface: #F5F5F7;
+  --on-surface-secondary: #9A9FA8;
+  --on-surface-muted: #646973;
+  --outline-subtle: #22262E;
+  --sage: #5B7E6C;
+  --sage-active: #7EB396;
+  --sage-chip-bg: rgba(44, 77, 62, 0.55);
+  --sage-border: rgba(91, 126, 108, 0.45);
+}
+
+html.vellum-light {
+  --bg-backdrop: #EEF1F5;
+  --surface: #FFFFFF;
+  --surface-elevated: #FFFFFF;
+  --on-surface: #111318;
+  --on-surface-secondary: #4B5563;
+  --on-surface-muted: #6B7280;
+  --outline-subtle: #DCE2EA;
+  --sage: #5B7E6C;
+  --sage-active: #5B7E6C;
+  --sage-chip-bg: #E2EFE8;
+  --sage-border: rgba(91, 126, 108, 0.34);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #000000;
+  color: #F5F5F7;
+  font-family: 'Commissioner', system-ui, -apple-system, sans-serif;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+html.vellum-light,
+body.vellum-light {
+  background-color: #EEF1F5 !important;
+  color: #111318 !important;
+}
+
+[hidden] { display: none !important; }
+
+/* Scrollable WebView Pane */
+.vellum-pane {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  padding: clamp(20px, 2.5vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.vellum-pane::-webkit-scrollbar {
+  width: 6px;
+}
+.vellum-pane::-webkit-scrollbar-track {
+  background: transparent;
+}
+.vellum-pane::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+.vellum-light .vellum-pane::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.16);
+}
+
+/* Section Headers & Controls */
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  max-width: 980px;
+  width: 100%;
+  gap: 12px;
+}
+
+.section-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  padding: 4px 6px 4px 0;
+  min-height: 40px;
+  cursor: pointer;
+  color: var(--on-surface);
+  transition: opacity 150ms ease;
+}
+.section-toggle-btn:hover {
+  opacity: 0.8;
+}
+
+.section-chevron {
+  width: 20px;
+  height: 20px;
+  color: var(--on-surface-secondary);
+  flex-shrink: 0;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-heading {
+  margin: 0;
+  font-family: 'Commissioner', system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: -0.1px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.files-section {
+  flex: 1 1 auto;
+  padding-top: 8px;
+}
+
+.files-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sort-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  margin-right: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--outline-subtle);
+  background: var(--surface-elevated);
+  color: var(--on-surface-secondary);
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+.vellum-light .sort-pill-btn {
+  background: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+.sort-pill-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.view-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-secondary);
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+.view-mode-btn.is-active {
+  background-color: var(--surface-elevated);
+  color: var(--on-surface);
+}
+.vellum-light .view-mode-btn.is-active {
+  background-color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+.view-mode-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* Active Tag Filter Bar & Subfolder Banner */
+.tag-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 980px;
+  width: 100%;
+  margin-bottom: -10px;
+}
+.tag-filter-label {
+  font-size: 12px;
+  color: var(--on-surface-secondary);
+  font-weight: 500;
+}
+.tag-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: var(--sage-chip-bg);
+  border: 1px solid var(--sage-border);
+  color: var(--sage-active);
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.active-folder-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  max-width: 980px;
+  width: 100%;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--outline-subtle);
+}
+.vellum-light .active-folder-banner {
+  background: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+.banner-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sage-active);
+  flex-shrink: 0;
+}
+.banner-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.banner-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.banner-sub {
+  font-size: 12px;
+  color: var(--on-surface-secondary);
+}
+.banner-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--outline-subtle);
+  background: var(--surface-elevated);
+  color: var(--on-surface);
+  font-family: 'Commissioner', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.banner-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-secondary);
+  cursor: pointer;
+}
+
+.empty-state-card {
+  max-width: 980px;
+  width: 100%;
+  padding: 36px 20px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--outline-subtle);
+  text-align: center;
+  font-size: 14px;
+  color: var(--on-surface-muted);
+}
+
+/* Fluid Responsive Grid */
+.vellum-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 32px;
+  align-items: start;
+  width: 100%;
+  max-width: 980px;
+}
+.pb-2 {
+  padding-bottom: 8px;
+}
+@media (max-width: 520px) {
+  .vellum-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* =========================================================
+   AMOLED CHROMATIC SMOKED-GLASS 3D TABBED FOLDERS (204x174)
+   ========================================================= */
+.folder-cell {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.folder-glow-pool {
+  position: absolute;
+  bottom: -8px;
+  left: 12px;
+  right: 12px;
+  height: 36px;
+  border-radius: 9999px;
+  filter: blur(12px);
+  pointer-events: none;
+}
+
+.folder-3d {
+  position: relative;
+  width: 100%;
+  max-width: 204px;
+  aspect-ratio: 204 / 174;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transform: perspective(680px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.folder-3d:hover {
+  transform: perspective(680px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-3px);
+}
+
+.folder-3d[data-folder="onboarding"] {
+  --backplate-fill: #243D30;
+  --backplate-stroke: rgba(167, 224, 194, 0.22);
+  --edge-tint: rgba(158, 224, 190, 0.05);
+  --bottom-caustic: rgba(130, 212, 170, 0.04);
+  --border-tint: rgba(167, 224, 194, 0.14);
+  --vignette-mid: rgba(140, 210, 175, 0.0);
+  --vignette-edge: rgba(180, 238, 208, 0.04);
+}
+.folder-3d[data-folder="integrations"] {
+  --backplate-fill: #213447;
+  --backplate-stroke: rgba(142, 198, 248, 0.22);
+  --edge-tint: rgba(128, 190, 245, 0.05);
+  --bottom-caustic: rgba(93, 164, 232, 0.04);
+  --border-tint: rgba(142, 198, 248, 0.14);
+  --vignette-mid: rgba(128, 190, 245, 0.0);
+  --vignette-edge: rgba(176, 218, 252, 0.04);
+}
+.folder-3d[data-folder="documents"] {
+  --backplate-fill: #45301C;
+  --backplate-stroke: rgba(248, 196, 128, 0.22);
+  --edge-tint: rgba(245, 184, 108, 0.05);
+  --bottom-caustic: rgba(235, 148, 72, 0.04);
+  --border-tint: rgba(248, 196, 128, 0.14);
+  --vignette-mid: rgba(245, 184, 108, 0.0);
+  --vignette-edge: rgba(252, 214, 160, 0.04);
+}
+.folder-3d[data-folder="terracotta"] {
+  --backplate-fill: #3D241E;
+  --backplate-stroke: rgba(235, 164, 148, 0.22);
+  --edge-tint: rgba(226, 142, 124, 0.05);
+  --bottom-caustic: rgba(200, 114, 96, 0.04);
+  --border-tint: rgba(235, 164, 148, 0.14);
+  --vignette-mid: rgba(226, 142, 124, 0.0);
+  --vignette-edge: rgba(244, 188, 176, 0.04);
+}
+.folder-3d[data-folder="xyz"] {
+  --backplate-fill: #232730;
+  --backplate-stroke: rgba(255, 255, 255, 0.16);
+  --edge-tint: rgba(255, 255, 255, 0.04);
+  --bottom-caustic: rgba(255, 255, 255, 0.03);
+  --border-tint: rgba(255, 255, 255, 0.12);
+  --vignette-mid: rgba(255, 255, 255, 0.0);
+  --vignette-edge: rgba(255, 255, 255, 0.04);
+}
+
+.folder-tab-backplate {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  z-index: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.9));
+}
+.folder-tab-backplate svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.folder-tab-fill {
+  fill: var(--backplate-fill, #121418);
+  stroke: var(--backplate-stroke, rgba(255, 255, 255, 0.20));
+  stroke-width: 1.25;
+  transition: fill 260ms ease, stroke 260ms ease;
+}
+
+.folder-files-layer {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  bottom: 8px;
+  z-index: 2;
+  pointer-events: none;
+}
+.folder-file-card {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 81%;
+  height: 82%;
+  border-radius: 12px;
+  overflow: hidden;
+  transform-origin: bottom center;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
+    0 -4px 12px rgba(0, 0, 0, 0.65),
+    0 6px 16px rgba(0, 0, 0, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.folder-file-card:hover {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+    0 -8px 20px rgba(0, 0, 0, 0.75),
+    0 10px 24px rgba(0, 0, 0, 0.9);
+}
+
+.folder-front-glass {
+  position: relative;
+  width: 96%;
+  height: 64.4%;
+  z-index: 3;
+  border-radius: 18px 18px 22px 22px;
+  transform: perspective(360px) rotateX(-10deg);
+  transform-origin: bottom center;
+  overflow: hidden;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.15) brightness(0.76);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.15) brightness(0.76);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(8, 10, 13, 0.42) 44%,
+    rgba(6, 8, 11, 0.86) 100%
+  );
+  border: 1px solid var(--border-tint, rgba(255, 255, 255, 0.14));
+  border-top: 1.5px solid rgba(255, 255, 255, 0.38);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    inset 2px 0 6px var(--edge-tint, rgba(255, 255, 255, 0.05)),
+    inset -2px 0 6px var(--edge-tint, rgba(255, 255, 255, 0.05)),
+    inset 0 -3px 8px var(--bottom-caustic, rgba(255, 255, 255, 0.04)),
+    0 10px 22px -4px rgba(0, 0, 0, 0.92);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 260ms ease;
+}
+.folder-front-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    ellipse 84% 78% at 50% 44%,
+    rgba(255, 255, 255, 0.0) 44%,
+    var(--vignette-mid, rgba(255, 255, 255, 0.0)) 78%,
+    var(--vignette-edge, rgba(255, 255, 255, 0.04)) 100%
+  );
+  pointer-events: none;
+}
+.folder-front-glass::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.48), transparent);
+  pointer-events: none;
+}
+.folder-3d:hover .folder-front-glass {
+  transform: perspective(360px) rotateX(-14deg) translateY(2px);
+}
+.folder-3d.is-open .folder-front-glass {
+  transform: perspective(360px) rotateX(-21deg) translateY(4px);
+}
+.folder-glass-neutral {
+  --glass-blur: 10px;
+}
+
+.folder-title {
+  font-family: 'Commissioner', system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #F5F5F7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-count {
+  font-family: 'Commissioner', system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: #9A9FA8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ambient colored refraction pools underneath folders on AMOLED */
+.glow-sage {
+  background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.16) 0%, rgba(91, 126, 108, 0) 72%);
+}
+.glow-slate {
+  background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.16) 0%, rgba(74, 107, 138, 0) 72%);
+}
+.glow-amber {
+  background: radial-gradient(ellipse at center, rgba(168, 122, 68, 0.16) 0%, rgba(168, 122, 68, 0) 72%);
+}
+.glow-terracotta {
+  background: radial-gradient(ellipse at center, rgba(176, 103, 86, 0.16) 0%, rgba(176, 103, 86, 0) 72%);
+}
+.glow-neutral {
+  background: radial-gradient(ellipse at center, rgba(100, 105, 115, 0.08) 0%, rgba(100, 105, 115, 0) 72%);
+}
+
+/* =========================================================
+   CUTE & AESTHETIC PAPER/VELLUM FILE CARDS (196x222, radius 26px)
+   ========================================================= */
+.cute-file-wrap {
+  padding: 4px 8px 12px 4px;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+.cute-file-card {
+  position: relative;
+  width: 100%;
+  max-width: 196px;
+  aspect-ratio: 196 / 222;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) rotate(var(--rest-rot, 0deg));
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cute-file-card:hover {
+  transform: perspective(700px) rotateX(var(--tilt-x, 2deg)) rotateY(var(--tilt-y, -2deg)) rotate(0deg) translateY(-5px);
+}
+.cute-file-card[data-accent="pdf"] {
+  --cute-accent: #E57373;
+  --cute-pill-bg: rgba(229, 115, 115, 0.16);
+  --cute-pill-text: #FCA5A5;
+  --cute-glow: rgba(229, 115, 115, 0.14);
+}
+.cute-file-card[data-accent="docx"] {
+  --cute-accent: #7BA6D4;
+  --cute-pill-bg: rgba(123, 166, 212, 0.16);
+  --cute-pill-text: #BAE6FD;
+  --cute-glow: rgba(123, 166, 212, 0.14);
+}
+.cute-file-card[data-accent="note"] {
+  --cute-accent: #7EB396;
+  --cute-pill-bg: rgba(126, 179, 150, 0.18);
+  --cute-pill-text: #D3FAE4;
+  --cute-glow: rgba(126, 179, 150, 0.14);
+}
+.cute-file-card[data-accent="neutral"] {
+  --cute-accent: #9A9FA8;
+  --cute-pill-bg: rgba(255, 255, 255, 0.08);
+  --cute-pill-text: #D1D5DB;
+  --cute-glow: rgba(154, 159, 168, 0.10);
+}
+
+.cute-file-glow {
+  position: absolute;
+  bottom: -10px;
+  left: 14%;
+  right: 14%;
+  height: 22px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, var(--cute-glow) 0%, rgba(0, 0, 0, 0) 72%);
+  filter: blur(12px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.cute-stack-2,
+.cute-stack-1 {
+  position: absolute;
+  inset: 0;
+  border-radius: 26px;
+  pointer-events: none;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+.cute-stack-2 {
+  background: linear-gradient(180deg, #13161D 0%, #0D0F14 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 24px -6px rgba(0, 0, 0, 0.85);
+  transform: translate(7px, 7px) rotate(3.2deg);
+  z-index: 1;
+}
+.cute-stack-1 {
+  background: linear-gradient(180deg, #191D26 0%, #11141B 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 8px 18px -4px rgba(0, 0, 0, 0.78);
+  transform: translate(3.5px, 3.5px) rotate(1.6deg);
+  z-index: 2;
+}
+.cute-file-card:hover .cute-stack-2 {
+  transform: translate(9px, 8px) rotate(4.2deg);
+}
+.cute-file-card:hover .cute-stack-1 {
+  transform: translate(4.5px, 4px) rotate(2.1deg);
+}
+.cute-file-card[data-thickness="zero"] .cute-stack-1,
+.cute-file-card[data-thickness="zero"] .cute-stack-2 {
+  opacity: 0;
+  transform: none;
+}
+.cute-file-card[data-thickness="thin"] .cute-stack-2 {
+  opacity: 0;
+  transform: none;
+}
+
+.cute-sheet {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  border-radius: 26px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #181C24 0%, #101319 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 14px 28px -8px rgba(0, 0, 0, 0.88),
+    0 4px 10px -2px rgba(0, 0, 0, 0.65);
+  padding: 16px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cute-sheet-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 2;
+}
+.cute-type-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cute-pill-bg);
+  color: var(--cute-pill-text);
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.cute-page-label {
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 9.5px;
+  color: #9A9FA8;
+  white-space: nowrap;
+}
+
+.cute-sheet-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 10px 0 8px;
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+.cute-sheet-canvas.has-cover {
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.vellum-light .cute-sheet-canvas.has-cover {
+  border-color: rgba(15, 23, 42, 0.08);
+}
+.cute-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cute-sheet-canvas.center-svg {
+  align-items: center;
+  justify-content: center;
+}
+.cute-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 16px,
+    rgba(255, 255, 255, 0.07) 16px,
+    rgba(255, 255, 255, 0.07) 17px
+  );
+}
+.cute-lines-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cute-dots-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cute-dot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cute-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: var(--cute-accent);
+}
+.cute-line {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.cute-svg-flow {
+  width: 112px;
+  height: 96px;
+}
+.cute-svg-flower {
+  width: 96px;
+  height: 96px;
+}
+
+.cute-sheet-footer {
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cute-file-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #F5F5F7;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cute-file-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #9A9FA8;
+}
+.cute-pgs-badge {
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 9.5px;
+  color: #D1D5DB;
+  white-space: nowrap;
+}
+
+/* List view mode for Files */
+.vellum-files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 980px;
+}
+.vellum-files-list .cute-file-wrap {
+  padding: 0;
+  justify-content: stretch;
+}
+.vellum-files-list .cute-file-card {
+  max-width: none;
+  aspect-ratio: auto;
+  height: auto;
+  transform: none !important;
+}
+.vellum-files-list .cute-stack-1,
+.vellum-files-list .cute-stack-2,
+.vellum-files-list .cute-file-glow,
+.vellum-files-list .cute-sheet-canvas {
+  display: none;
+}
+.vellum-files-list .cute-sheet {
+  border-radius: 16px;
+  padding: 12px 16px;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.vellum-files-list .cute-sheet-top {
+  flex-shrink: 0;
+}
+.vellum-files-list .cute-page-label {
+  display: none;
+}
+.vellum-files-list .cute-sheet-footer {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.vellum-files-list .cute-file-title {
+  -webkit-line-clamp: 1;
+}
+.vellum-files-list .cute-file-sub {
+  flex-shrink: 0;
+  gap: 12px;
+}
+
+/* =========================================================
+   LIGHT THEME + MILKY WHITE FROSTED FOLDERS & FILE CARDS
+   ========================================================= */
+.vellum-light .folder-tab-backplate {
+  filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.12));
+}
+.vellum-light .folder-tab-fill {
+  fill: rgba(220, 226, 234, 0.92);
+  stroke: rgba(255, 255, 255, 0.95);
+}
+.vellum-light .folder-file-card {
+  box-shadow:
+    0 -2px 10px rgba(15, 23, 42, 0.14),
+    0 4px 12px rgba(15, 23, 42, 0.18);
+  border-color: rgba(255, 255, 255, 0.72);
+}
+.vellum-light .folder-front-glass {
+  backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.65);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.65);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, rgba(248, 250, 252, 0.28) 46%, rgba(255, 255, 255, 0.78) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.95),
+    inset 4px 0 10px rgba(255, 255, 255, 0.55),
+    inset -4px 0 10px rgba(255, 255, 255, 0.55),
+    inset 0 -8px 16px rgba(255, 255, 255, 0.65),
+    0 18px 30px -8px rgba(15, 23, 42, 0.22),
+    0 6px 12px -4px rgba(15, 23, 42, 0.12);
+}
+.vellum-light .folder-front-glass::before {
+  background: radial-gradient(
+    ellipse 82% 76% at 50% 48%,
+    rgba(255, 255, 255, 0.02) 38%,
+    rgba(255, 255, 255, 0.28) 78%,
+    rgba(255, 255, 255, 0.55) 100%
+  );
+}
+.vellum-light .folder-front-glass::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+}
+.vellum-light .folder-title {
+  color: #111318;
+}
+.vellum-light .folder-count {
+  color: #1E242E !important;
+}
+.vellum-light .glow-sage {
+  background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.36) 0%, rgba(91, 126, 108, 0) 72%);
+}
+.vellum-light .glow-slate {
+  background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.36) 0%, rgba(74, 107, 138, 0) 72%);
+}
+.vellum-light .glow-amber {
+  background: radial-gradient(ellipse at center, rgba(180, 120, 50, 0.34) 0%, rgba(180, 120, 50, 0) 72%);
+}
+.vellum-light .glow-terracotta {
+  background: radial-gradient(ellipse at center, rgba(176, 103, 86, 0.34) 0%, rgba(176, 103, 86, 0) 72%);
+}
+.vellum-light .glow-neutral {
+  background: radial-gradient(ellipse at center, rgba(100, 116, 139, 0.22) 0%, rgba(100, 116, 139, 0) 72%);
+}
+
+/* Light-mode Cute & Aesthetic Paper/Vellum File Cards */
+.vellum-light .cute-file-card[data-accent="pdf"] {
+  --cute-accent: #C82822;
+  --cute-pill-bg: #FDECEC;
+  --cute-pill-text: #991B1B;
+  --cute-glow: rgba(200, 68, 58, 0.16);
+}
+.vellum-light .cute-file-card[data-accent="docx"] {
+  --cute-accent: #36526D;
+  --cute-pill-bg: #EAF1F8;
+  --cute-pill-text: #1E3A5F;
+  --cute-glow: rgba(74, 107, 138, 0.18);
+}
+.vellum-light .cute-file-card[data-accent="note"] {
+  --cute-accent: #2C4D3E;
+  --cute-pill-bg: #E2EFE8;
+  --cute-pill-text: #1C382B;
+  --cute-glow: rgba(91, 126, 108, 0.18);
+}
+.vellum-light .cute-file-card[data-accent="neutral"] {
+  --cute-accent: #4B5563;
+  --cute-pill-bg: #F1F5F9;
+  --cute-pill-text: #334155;
+  --cute-glow: rgba(100, 116, 139, 0.14);
+}
+.vellum-light .cute-stack-2 {
+  background: linear-gradient(180deg, #F1F5F9 0%, #E8EEF5 100%);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 10px 22px -6px rgba(15, 23, 42, 0.12);
+}
+.vellum-light .cute-stack-1 {
+  background: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.10);
+}
+.vellum-light .cute-sheet {
+  background: linear-gradient(180deg, #FFFFFF 0%, #FAFBFD 100%);
+  border-color: rgba(15, 23, 42, 0.09);
+  border-top-color: #FFFFFF;
+  box-shadow:
+    inset 0 1px 0 #FFFFFF,
+    0 14px 26px -8px rgba(15, 23, 42, 0.14),
+    0 4px 10px -2px rgba(15, 23, 42, 0.07);
+}
+.vellum-light .cute-page-label {
+  color: #6B7280;
+}
+.vellum-light .cute-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 16px,
+    rgba(15, 23, 42, 0.06) 16px,
+    rgba(15, 23, 42, 0.06) 17px
+  );
+}
+.vellum-light .cute-line {
+  background: rgba(15, 23, 42, 0.11);
+}
+.vellum-light .cute-file-title {
+  color: #111318;
+}
+.vellum-light .cute-file-sub {
+  color: #4B5563;
+}
+.vellum-light .cute-pgs-badge {
+  color: #1F2937;
+}
+.vellum-light .cute-doodle-stroke {
+  stroke: #94A3B8;
+}
+.vellum-light .cute-doodle-accent {
+  stroke: #2C4D3E;
+  fill: rgba(44, 77, 62, 0.12);
+}

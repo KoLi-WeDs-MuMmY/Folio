@@ -46,6 +46,8 @@ class LibraryRepository(
     private val backupsDir: File
         get() = File(appContext.cacheDir, "backups").apply { mkdirs() }
 
+    val webCacheManager: LibraryWebCacheManager = LibraryWebCacheManager(appContext)
+
     fun observeFolders(): Flow<List<FolderEntity>> = folderDao.observeAllFolders()
 
     fun observeDocuments(): Flow<List<DocumentEntity>> = documentDao.observeAllDocuments()
@@ -493,6 +495,7 @@ class LibraryRepository(
 
     suspend fun clearThumbnailCache(): StorageBreakdown = withContext(Dispatchers.IO) {
         thumbnailsCacheDir.listFiles()?.forEach { it.deleteRecursively() }
+        webCacheManager.clearCoverCache()
         getWorkspaceStats()
     }
 

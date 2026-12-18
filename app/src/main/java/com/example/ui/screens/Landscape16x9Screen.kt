@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.settings.VellumSettingsState
+import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
 import com.example.feature.library.model.LibraryUiState
@@ -75,6 +76,8 @@ import com.example.ui.theme.VellumTheme
 fun Landscape16x9Screen(
     uiState: LibraryUiState,
     settings: VellumSettingsState,
+    cacheManager: LibraryWebCacheManager,
+    webSnapshot: LibraryWebCacheManager.SnapshotBuildResult?,
     selectedRailTab: WorkspaceRailTab,
     filterMode: SidebarFilterMode,
     isSidebarVisible: Boolean,
@@ -326,6 +329,8 @@ fun Landscape16x9Screen(
                     selectedRailTab = selectedRailTab,
                     uiState = uiState,
                     settings = settings,
+                    cacheManager = cacheManager,
+                    webSnapshot = webSnapshot,
                     compactMode = false,
                     isUnfiledSelected = isUnfiledSelected,
                     folderCardWidth = 204.dp,
