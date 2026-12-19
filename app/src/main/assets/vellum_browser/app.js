@@ -349,46 +349,78 @@
 
     if (folderVariant === 'onboarding') {
       if (preset === 0) {
-        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#6fa388 0%,#3a614e 58%,#17261f 100%);padding:8px;position:relative;">
-          <div style="font-size:8.5px;font-weight:600;color:#07100c;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
-          <svg viewBox="0 0 120 44" style="width:100%;height:30px;" fill="none">
+        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#6fa388 0%,#355746 58%,#17261f 100%);padding:10px;position:relative;">
+          <div style="font-size:10px;font-weight:600;color:#07100c;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
+          <svg viewBox="0 0 120 44" style="width:100%;height:38px;" fill="none">
             <rect x="2" y="2" width="40" height="22" rx="4" stroke="#07100c" stroke-width="1.6"/>
             <path d="M52 14 Q80 2 112 20" stroke="#d3fae4" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="96" cy="24" r="8" fill="rgba(211,250,228,0.35)" stroke="#07100c" stroke-width="1.4"/>
           </svg>
         </div>`;
       }
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#e9ecef 0%,#aeb8c2 100%);padding:8px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <div style="width:36px;height:4px;border-radius:99px;background:#2c4d3e;"></div>
-          <span style="font-size:7px;font-weight:700;padding:1.5px 4px;border-radius:99px;background:#de3730;color:#fff;">${pill}</span>
-        </div>
-        <div style="width:82%;height:3px;border-radius:99px;background:rgba(0,0,0,0.2);"></div>
+      if (preset === 1) {
+        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#e9ecef 0%,#aeb8c2 100%);padding:10px;position:relative;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <div style="width:48px;height:5px;border-radius:99px;background:#2c4d3e;"></div>
+            <span style="font-size:8px;font-weight:700;padding:2px 6px;border-radius:99px;background:#de3730;color:#fff;">${pill}</span>
+          </div>
+          <div style="width:88%;height:4px;border-radius:99px;background:rgba(0,0,0,0.22);margin-bottom:4px;"></div>
+          <div style="width:72%;height:4px;border-radius:99px;background:rgba(0,0,0,0.16);"></div>
+        </div>`;
+      }
+      if (preset === 2) {
+        return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#1f352b 0%,#0f1a15 100%);padding:10px;">
+          <div style="width:36px;height:4px;border-radius:99px;background:#5b7e6c;margin-bottom:8px;"></div>
+          <div style="width:80%;height:5px;border-radius:99px;background:rgba(255,255,255,0.25);margin-bottom:5px;"></div>
+          <div style="width:65%;height:5px;border-radius:99px;background:rgba(255,255,255,0.15);"></div>
+        </div>`;
+      }
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d3fae4 0%,#5b7e6c 100%);padding:10px;">
+        <div style="width:52px;height:5px;border-radius:99px;background:#14241c;margin-bottom:6px;"></div>
       </div>`;
     }
 
     if (folderVariant === 'integrations') {
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#264768 0%,#1a3047 62%,#0f1c29 100%);padding:8px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-          <span style="font-size:8px;font-weight:600;color:#f5f5f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-          <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:#0e1b29;color:#f5f5f7;flex-shrink:0;">${pill}</span>
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#254463 0%,#1d344d 58%,#0f1c29 100%);padding:10px;display:flex;flex-direction:column;align-items:center;">
+        <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:4px;">
+          <span style="font-size:9px;font-weight:600;color:#f5f5f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+          <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#0e1b29;color:#f5f5f7;flex-shrink:0;">${pill}</span>
         </div>
+        <svg viewBox="0 0 110 52" style="width:96px;height:46px;" fill="none">
+          <rect x="31" y="2" width="48" height="14" rx="5" stroke="#f5f5f7" stroke-width="1.6"/>
+          <line x1="55" y1="16" x2="55" y2="27" stroke="#f5f5f7" stroke-width="1.5"/>
+          <polygon points="55,27 70,38 55,49 40,38" stroke="#d3fae4" stroke-width="1.5" fill="rgba(211,250,228,0.18)"/>
+        </svg>
       </div>`;
     }
 
     if (folderVariant === 'terracotta') {
-      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#c87b69 0%,#8c4f41 60%,#331b16 100%);padding:8px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-          <span style="font-size:8.5px;font-weight:600;color:#140907;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-          <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:#140907;color:#fce7e2;flex-shrink:0;">${pill}</span>
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#c87b69 0%,#8c4f41 60%,#331b16 100%);padding:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:4px;">
+          <span style="font-size:9.5px;font-weight:600;color:#140907;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+          <span style="font-size:7.5px;font-weight:700;padding:1px 5px;border-radius:99px;background:#140907;color:#fce7e2;flex-shrink:0;">${pill}</span>
         </div>
+        <div style="height:2px;background:rgba(20,9,7,0.22);margin-bottom:6px;"></div>
+        <div style="width:82%;height:4px;border-radius:99px;background:rgba(255,235,230,0.42);"></div>
       </div>`;
     }
 
-    return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d99b52 0%,#8c6b43 60%,#3b2a17 100%);padding:8px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-        <span style="font-size:8.5px;font-weight:600;color:#140e07;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
-        <span style="font-size:6.5px;font-weight:700;padding:1px 4px;border-radius:99px;background:#140e07;color:#f5e6d3;flex-shrink:0;">${pill}</span>
+    if (preset === 1) {
+      return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#f5efe6 0%,#d8cbb8 100%);padding:10px;position:relative;">
+        <div style="position:absolute;left:18px;top:0;bottom:0;width:1px;background:rgba(222,55,48,0.4);"></div>
+        <div style="margin-left:14px;width:72%;height:4px;border-radius:99px;background:rgba(0,0,0,0.2);margin-bottom:6px;"></div>
+        <div style="margin-left:14px;width:60%;height:4px;border-radius:99px;background:rgba(0,0,0,0.14);"></div>
+      </div>`;
+    }
+
+    return `<div style="width:100%;height:100%;background:linear-gradient(180deg,#d99b52 0%,#8c6b43 55%,#3b2a17 100%);padding:10px;position:relative;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:4px;">
+        <span style="font-size:10px;font-weight:600;color:#140e07;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</span>
+        <span style="font-size:8px;font-weight:700;padding:1px 5px;border-radius:99px;background:#140e07;color:#f5e6d3;flex-shrink:0;">${pill}</span>
       </div>
+      <div style="height:2px;background:rgba(20,14,7,0.25);margin-bottom:6px;"></div>
+      <div style="width:85%;height:4px;border-radius:99px;background:rgba(255,245,230,0.45);margin-bottom:4px;"></div>
+      <div style="width:68%;height:4px;border-radius:99px;background:rgba(255,245,230,0.32);"></div>
     </div>`;
   }
 
@@ -607,6 +639,8 @@
         <path class="cute-doodle-stroke" d="M46 43 C34 56, 28 46, 44 40 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
         <path class="cute-doodle-stroke" d="M44 36 C28 28, 34 18, 47 33 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
         <path class="cute-doodle-stroke" d="M50 44 Q49 66 50 84" stroke="#9A9FA8" stroke-width="1.8" stroke-linecap="round"></path>
+        <path class="cute-doodle-stroke" d="M50 74 C36 74, 30 64, 42 64 C47 64, 49 70, 50 74 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
+        <path class="cute-doodle-stroke" d="M50 74 C64 74, 70 64, 58 64 C53 64, 51 70, 50 74 Z" stroke="#9A9FA8" stroke-width="1.7" stroke-linejoin="round"></path>
       </svg>`;
     }
 
@@ -619,7 +653,9 @@
     </div>`;
   }
 
-  function createFileCard(doc, isTrashView) {
+  const REST_ROTATIONS = ['-1deg', '0.8deg', '-0.6deg', '1.2deg'];
+
+  function createFileCard(doc, isTrashView, idx = 0) {
     const wrap = document.createElement('div');
     wrap.className = 'cute-file-wrap';
 
@@ -627,7 +663,7 @@
     card.className = 'cute-file-card';
     card.dataset.accent = doc.accent || 'note';
     card.dataset.thickness = doc.thickness || 'zero';
-    card.style.setProperty('--rest-rot', doc.restRot || '0deg');
+    card.style.setProperty('--rest-rot', doc.restRot || REST_ROTATIONS[idx % REST_ROTATIONS.length]);
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.setAttribute('aria-label', `${doc.title}, ${doc.typePill}, ${doc.pagesBadge}`);
@@ -712,7 +748,7 @@
     if (!snapshot) return;
     if (snapshot.snapshotHash && snapshot.snapshotHash === lastRenderedHash) {
       window.setTheme(snapshot.themeMode || 'amoled');
-      window.setCardSize(snapshot.cardSizeMode || 'large');
+      window.setCardSize(snapshot.cardSizeMode || 'size-3');
       signalReadyOnce();
       return;
     }
@@ -724,7 +760,7 @@
     currentSnapshot = snapshot;
 
     window.setTheme(snapshot.themeMode || 'amoled');
-    window.setCardSize(snapshot.cardSizeMode || 'large');
+    window.setCardSize(snapshot.cardSizeMode || 'size-3');
 
     const isTrashView = Boolean(snapshot.isTrashSelected);
 
@@ -803,8 +839,8 @@
       emptyCard.hidden = true;
     } else {
       emptyCard.hidden = true;
-      files.forEach((doc) => {
-        filesContainer.appendChild(createFileCard(doc, isTrashView));
+      files.forEach((doc, idx) => {
+        filesContainer.appendChild(createFileCard(doc, isTrashView, idx));
       });
     }
 
@@ -863,11 +899,18 @@
   };
 
   window.setCardSize = function setCardSize(mode) {
-    const isCompact = mode === 'compact';
-    document.documentElement.classList.toggle('vellum-size-compact', isCompact);
-    document.documentElement.classList.toggle('vellum-size-large', !isCompact);
-    document.body.classList.toggle('vellum-size-compact', isCompact);
-    document.body.classList.toggle('vellum-size-large', !isCompact);
+    const raw = String(mode || 'size-3').toLowerCase();
+    const normalized =
+      raw === 'compact' || raw === 'size-1' || raw === 'size_1' ? 'size-1'
+      : raw === 'size-2' || raw === 'size_2' ? 'size-2'
+      : raw === 'size-4' || raw === 'size_4' ? 'size-4'
+      : 'size-3';
+    const classes = ['vellum-size-1', 'vellum-size-2', 'vellum-size-3', 'vellum-size-4'];
+    classes.forEach((cls) => {
+      const active = cls === `vellum-${normalized}`;
+      document.documentElement.classList.toggle(cls, active);
+      document.body.classList.toggle(cls, active);
+    });
   };
 
   window.renderVellumSnapshot = function renderVellumSnapshot(payload) {

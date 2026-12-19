@@ -137,7 +137,7 @@ class LibraryWebCacheManager(private val appContext: Context) {
 
         val themeMode = if (settings.isAmoledDark) "amoled" else "light"
         val viewMode = if (uiState.viewMode == LibraryViewMode.LIST) "list" else "grid"
-        val cardSizeMode = if (settings.cardSizeMode == CardSizeMode.COMPACT) "compact" else "large"
+        val cardSizeMode = settings.cardSizeMode.webKey
         val frostedIntensity = if (settings.frostedBlurEnabled) settings.frostedGlassIntensity else 0.25f
 
         val root = JSONObject().apply {

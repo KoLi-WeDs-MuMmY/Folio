@@ -761,12 +761,7 @@ private fun SettingsDetailContent(
                         options = CardSizeMode.entries,
                         selected = settings.cardSizeMode,
                         titleFor = { it.label },
-                        descriptionFor = {
-                            when (it) {
-                                CardSizeMode.LARGE -> "Showcase 196×222 squircle cards with wider 32px grid gaps"
-                                CardSizeMode.COMPACT -> "Fit more folders and files per row (144–168px cards)"
-                            }
-                        },
+                        descriptionFor = { it.description },
                         onSelect = onSetCardSizeMode,
                         tagPrefix = "card_size"
                     )

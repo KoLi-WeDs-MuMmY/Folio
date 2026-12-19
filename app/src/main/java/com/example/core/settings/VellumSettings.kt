@@ -37,9 +37,48 @@ enum class AccentPreset(val label: String, val hex: String) {
     }
 }
 
-enum class CardSizeMode(val label: String, val shortLabel: String) {
-    LARGE("Large (196×222)", "Large"),
-    COMPACT("Compact (158px)", "Compact")
+enum class CardSizeMode(
+    val label: String,
+    val shortLabel: String,
+    val webKey: String,
+    val description: String
+) {
+    SIZE_1(
+        label = "Size 1",
+        shortLabel = "Size 1",
+        webKey = "size-1",
+        description = "Compact 144–158px cards with tight 16–20px gaps"
+    ),
+    SIZE_2(
+        label = "Size 2",
+        shortLabel = "Size 2",
+        webKey = "size-2",
+        description = "Balanced 170–182px cards with 24px grid gaps"
+    ),
+    SIZE_3(
+        label = "Size 3",
+        shortLabel = "Size 3",
+        webKey = "size-3",
+        description = "Standard 196×222 squircle cards with 32px grid gaps"
+    ),
+    SIZE_4(
+        label = "Size 4",
+        shortLabel = "Size 4",
+        webKey = "size-4",
+        description = "Showcase 224–240px cards with wide 36px grid gaps"
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): CardSizeMode {
+            return when (raw?.trim()?.uppercase()) {
+                "SIZE_1", "COMPACT" -> SIZE_1
+                "SIZE_2" -> SIZE_2
+                "SIZE_3", "LARGE" -> SIZE_3
+                "SIZE_4" -> SIZE_4
+                else -> SIZE_3
+            }
+        }
+    }
 }
 
 enum class PressureCurve(val label: String) {
@@ -73,7 +112,7 @@ data class VellumSettingsState(
     val autoCollapseToolbar: Boolean = false,
     val defaultViewMode: LibraryViewMode = LibraryViewMode.GRID,
     val defaultSortOrder: SortOrder = SortOrder.MODIFIED,
-    val cardSizeMode: CardSizeMode = CardSizeMode.LARGE,
+    val cardSizeMode: CardSizeMode = CardSizeMode.SIZE_3,
     val liveFolderPreviews: Boolean = true,
     val cloudProviderStatus: String = "Vellum Cloud · Connected",
     val autoSyncCadence: AutoSyncCadence = AutoSyncCadence.WIFI_ONLY,
@@ -130,9 +169,7 @@ class SettingsRepository(private val appContext: Context) {
             defaultSortOrder = prefs[Keys.DEFAULT_SORT_ORDER]?.let { name ->
                 SortOrder.entries.firstOrNull { it.name == name }
             } ?: SortOrder.MODIFIED,
-            cardSizeMode = prefs[Keys.CARD_SIZE_MODE]?.let { name ->
-                CardSizeMode.entries.firstOrNull { it.name == name }
-            } ?: CardSizeMode.LARGE,
+            cardSizeMode = CardSizeMode.fromStoredName(prefs[Keys.CARD_SIZE_MODE]),
             liveFolderPreviews = prefs[Keys.LIVE_FOLDER_PREVIEWS] ?: true,
             cloudProviderStatus = prefs[Keys.CLOUD_PROVIDER_STATUS] ?: "Vellum Cloud · Connected",
             autoSyncCadence = prefs[Keys.AUTO_SYNC_CADENCE]?.let { name ->
