@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -81,7 +82,7 @@ fun Portrait9x16Screen(
     onEmptyTrash: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderUiModel) -> Unit,
+    onFolderLongClick: (FolderUiModel, Rect?) -> Unit,
     onSelectTag: (String) -> Unit,
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
@@ -90,7 +91,7 @@ fun Portrait9x16Screen(
     onCycleSortOrder: () -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onDocumentClick: (DocumentUiModel) -> Unit,
-    onDocumentLongClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel, Rect?) -> Unit,
     onDropItemOnFolder: (itemType: String, itemId: String, targetFolderId: String) -> Unit,
     onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
@@ -152,9 +153,9 @@ fun Portrait9x16Screen(
                         scope.launch { drawerState.close() }
                     },
                     onToggleExpand = onToggleExpand,
-                    onFolderLongClick = { folder ->
+                    onFolderLongClick = { folder, _ ->
                         scope.launch { drawerState.close() }
-                        onFolderLongClick(folder)
+                        onFolderLongClick(folder, null)
                     },
                     onSelectTag = { tag ->
                         onSelectTag(tag)

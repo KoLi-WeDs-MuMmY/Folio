@@ -1,9 +1,7 @@
 package com.example.ui.components
 
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -40,7 +38,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -76,7 +73,6 @@ fun VellumLaunchOverlay(
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
-    val context = LocalContext.current
 
     val strokeProgress = remember { Animatable(0f) }
     val ribbonProgress = remember { Animatable(0f) }
@@ -99,8 +95,8 @@ fun VellumLaunchOverlay(
     }
 
     LaunchedEffect(Unit) {
-        // Synthesize and play editorial nib draw + harmonic chime on first frame
-        if (soundEnabled && isDeviceRingerAudible(context)) {
+        // Synthesize and play editorial nib draw + harmonic chime on media volume
+        if (soundEnabled) {
             launch(Dispatchers.Default) {
                 val track = createAndPlayEditorialLaunchSound()
                 if (track != null) {
@@ -329,17 +325,11 @@ fun VellumLaunchOverlay(
     }
 }
 
-private fun isDeviceRingerAudible(context: Context): Boolean {
-    return runCatching {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        am == null || am.ringerMode == AudioManager.RINGER_MODE_NORMAL
-    }.getOrDefault(false)
-}
-
 /**
  * Synthesizes an offline 16-bit mono PCM sound matching the user's choice:
- * - Soft nib/paper stroke draw sweep (0..460ms)
- * - Warm editorial two-note harmonic chime (E5 + B5, 430..1450ms)
+ * - Soft nib/paper stroke draw sweep (0..500ms)
+ * - Warm editorial two-note harmonic chime (E5 + B5, 420..1480ms)
+ * Uses USAGE_MEDIA / CONTENT_TYPE_MUSIC so it plays reliably on media volume.
  */
 private suspend fun createAndPlayEditorialLaunchSound(): AudioTrack? = withContext(Dispatchers.Default) {
     runCatching {
@@ -365,7 +355,7 @@ private suspend fun createAndPlayEditorialLaunchSound(): AudioTrack? = withConte
                 // Gentle dynamic low-pass sweep mimicking nib gliding on archival paper
                 val cutoff = 0.055 + 0.08 * sin(PI * u)
                 lpState += cutoff * (white - lpState)
-                mix += lpState * env * 0.24
+                mix += lpState * env * 0.30
             }
 
             // 2. Soft editorial chime: E5 bloom (0.42s .. 1.45s)
@@ -375,7 +365,7 @@ private suspend fun createAndPlayEditorialLaunchSound(): AudioTrack? = withConte
                 val decay = exp(-dt * 3.1)
                 val fundamental = sin(2.0 * PI * e5 * dt)
                 val overtone = sin(2.0 * PI * (e5 * 2.0) * dt) * 0.16 * exp(-dt * 5.0)
-                mix += (fundamental + overtone) * attack * decay * 0.26
+                mix += (fundamental + overtone) * attack * decay * 0.34
             }
 
             // 3. Harmonic fifth: B5 shimmer (0.58s .. 1.48s)
@@ -385,16 +375,16 @@ private suspend fun createAndPlayEditorialLaunchSound(): AudioTrack? = withConte
                 val decay = exp(-dt * 2.7)
                 val fundamental = sin(2.0 * PI * b5 * dt)
                 val overtone = sin(2.0 * PI * (b5 * 2.0) * dt) * 0.12 * exp(-dt * 5.5)
-                mix += (fundamental + overtone) * attack * decay * 0.18
+                mix += (fundamental + overtone) * attack * decay * 0.24
             }
 
-            val clamped = mix.coerceIn(-0.92, 0.92)
+            val clamped = mix.coerceIn(-0.96, 0.96)
             samples[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
         }
 
         val audioAttrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
 
         val audioFormat = AudioFormat.Builder()
@@ -412,7 +402,7 @@ private suspend fun createAndPlayEditorialLaunchSound(): AudioTrack? = withConte
             .build()
 
         track.write(samples, 0, samples.size)
-        track.setVolume(0.72f)
+        track.setVolume(0.92f)
         track.play()
         track
     }.getOrNull()

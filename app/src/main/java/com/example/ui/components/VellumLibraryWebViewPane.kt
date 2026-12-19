@@ -25,11 +25,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.feature.library.data.LibraryWebCacheManager
@@ -43,8 +44,9 @@ private const val VELLUM_ENTRY_URL = "https://vellum.local/assets/index.html"
 
 /**
  * Offline-capable Android WebView hosting the Vellum Folders & Files browser pane over
- * https://vellum.local/ with direct-access caching, 3-stage touch gestures (260ms anim/drag,
- * 700ms options), cross-boundary drag-and-drop coordinates, and web-ready signaling.
+ * https://vellum.local/ with direct-access caching, exact handoff motion spec, 4-rule
+ * 200ms/700ms touch gestures, ratio-scaled coordinate projection for reliable last-file
+ * drag-and-drop, and anchor bounds for side-positioned floating options windows.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -53,9 +55,9 @@ fun VellumLibraryWebViewPane(
     cacheManager: LibraryWebCacheManager,
     snapshotResult: LibraryWebCacheManager.SnapshotBuildResult?,
     onOpenFolder: (String?) -> Unit,
-    onFolderLongPress: (String) -> Unit,
+    onFolderLongPress: (String, Rect?) -> Unit,
     onOpenDocument: (String) -> Unit,
-    onDocumentLongPress: (String) -> Unit,
+    onDocumentLongPress: (String, Rect?) -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onCycleSortOrder: () -> Unit,
     onClearTag: () -> Unit,
@@ -68,7 +70,6 @@ fun VellumLibraryWebViewPane(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
 
     val currentOnOpenFolder by rememberUpdatedState(onOpenFolder)
     val currentOnFolderLongPress by rememberUpdatedState(onFolderLongPress)
@@ -87,14 +88,36 @@ fun VellumLibraryWebViewPane(
     var isPageLoaded by remember { mutableStateOf(false) }
     var lastPushedSnapshotHash by remember { mutableStateOf<String?>(null) }
     var webViewRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var webViewSizePx by remember { mutableStateOf(IntSize.Zero) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    fun cssPointToRoot(cssX: Float, cssY: Float, vw: Float, vh: Float): Offset {
+        val scaleX = if (vw > 0f && webViewSizePx.width > 0) webViewSizePx.width / vw else 1f
+        val scaleY = if (vh > 0f && webViewSizePx.height > 0) webViewSizePx.height / vh else 1f
+        return Offset(
+            x = webViewRootOrigin.x + cssX * scaleX,
+            y = webViewRootOrigin.y + cssY * scaleY
+        )
+    }
+
+    fun cssRectToRoot(left: Float, top: Float, right: Float, bottom: Float, vw: Float, vh: Float): Rect {
+        val tl = cssPointToRoot(left, top, vw, vh)
+        val br = cssPointToRoot(right, bottom, vw, vh)
+        return Rect(tl.x, tl.y, br.x, br.y)
+    }
 
     val webBridge: VellumWebBridge = remember<VellumWebBridge> {
         VellumWebBridge(
             onOpenFolderAction = { id -> currentOnOpenFolder(id.takeIf { it.isNotBlank() }) },
-            onFolderLongPressAction = { id -> currentOnFolderLongPress(id) },
+            onFolderLongPressAction = { id -> currentOnFolderLongPress(id, null) },
+            onFolderLongPressRectAction = { id, l, t, r, b, vw, vh ->
+                currentOnFolderLongPress(id, cssRectToRoot(l, t, r, b, vw, vh))
+            },
             onOpenDocumentAction = { id -> currentOnOpenDocument(id) },
-            onDocumentLongPressAction = { id -> currentOnDocumentLongPress(id) },
+            onDocumentLongPressAction = { id -> currentOnDocumentLongPress(id, null) },
+            onDocumentLongPressRectAction = { id, l, t, r, b, vw, vh ->
+                currentOnDocumentLongPress(id, cssRectToRoot(l, t, r, b, vw, vh))
+            },
             onSetViewModeAction = { mode ->
                 val mapped = if (mode.equals("list", ignoreCase = true)) {
                     LibraryViewMode.LIST
@@ -109,19 +132,11 @@ fun VellumLibraryWebViewPane(
             onDropOnFolderAction = { itemType, itemId, targetId ->
                 currentOnDropItemOnFolder(itemType, itemId, targetId)
             },
-            onDragMoveAction = { itemType, itemId, cssX, cssY ->
-                val rootPx = Offset(
-                    x = webViewRootOrigin.x + cssX * density.density,
-                    y = webViewRootOrigin.y + cssY * density.density
-                )
-                currentOnExternalDragMove(itemType, itemId, rootPx)
+            onDragMoveAction = { itemType, itemId, cssX, cssY, vw, vh ->
+                currentOnExternalDragMove(itemType, itemId, cssPointToRoot(cssX, cssY, vw, vh))
             },
-            onDragEndAction = { itemType, itemId, cssX, cssY ->
-                val rootPx = Offset(
-                    x = webViewRootOrigin.x + cssX * density.density,
-                    y = webViewRootOrigin.y + cssY * density.density
-                )
-                currentOnExternalDragEnd(itemType, itemId, rootPx)
+            onDragEndAction = { itemType, itemId, cssX, cssY, vw, vh ->
+                currentOnExternalDragEnd(itemType, itemId, cssPointToRoot(cssX, cssY, vw, vh))
             },
             onDragCancelAction = { currentOnExternalDragCancel() },
             onHapticAction = { kind ->
@@ -234,6 +249,7 @@ fun VellumLibraryWebViewPane(
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 webViewRootOrigin = coords.positionInRoot()
+                webViewSizePx = coords.size
             }
             .testTag("vellum_library_webview")
     )
@@ -246,15 +262,17 @@ private fun WebView.registerVellumBridge(bridge: VellumWebBridge) {
 private class VellumWebBridge(
     private val onOpenFolderAction: (String) -> Unit,
     private val onFolderLongPressAction: (String) -> Unit,
+    private val onFolderLongPressRectAction: (String, Float, Float, Float, Float, Float, Float) -> Unit,
     private val onOpenDocumentAction: (String) -> Unit,
     private val onDocumentLongPressAction: (String) -> Unit,
+    private val onDocumentLongPressRectAction: (String, Float, Float, Float, Float, Float, Float) -> Unit,
     private val onSetViewModeAction: (String) -> Unit,
     private val onCycleSortAction: () -> Unit,
     private val onClearTagAction: () -> Unit,
     private val onEmptyTrashAction: () -> Unit,
     private val onDropOnFolderAction: (String, String, String) -> Unit,
-    private val onDragMoveAction: (String, String, Float, Float) -> Unit,
-    private val onDragEndAction: (String, String, Float, Float) -> Unit,
+    private val onDragMoveAction: (String, String, Float, Float, Float, Float) -> Unit,
+    private val onDragEndAction: (String, String, Float, Float, Float, Float) -> Unit,
     private val onDragCancelAction: () -> Unit,
     private val onHapticAction: (String) -> Unit,
     private val onWebReadyAction: () -> Unit
@@ -272,6 +290,19 @@ private class VellumWebBridge(
     }
 
     @JavascriptInterface
+    fun onFolderLongPressRect(
+        folderId: String,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        vw: Float,
+        vh: Float
+    ) {
+        mainHandler.post { onFolderLongPressRectAction(folderId, left, top, right, bottom, vw, vh) }
+    }
+
+    @JavascriptInterface
     fun onOpenDocument(docId: String) {
         mainHandler.post { onOpenDocumentAction(docId) }
     }
@@ -279,6 +310,19 @@ private class VellumWebBridge(
     @JavascriptInterface
     fun onDocumentLongPress(docId: String) {
         mainHandler.post { onDocumentLongPressAction(docId) }
+    }
+
+    @JavascriptInterface
+    fun onDocumentLongPressRect(
+        docId: String,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        vw: Float,
+        vh: Float
+    ) {
+        mainHandler.post { onDocumentLongPressRectAction(docId, left, top, right, bottom, vw, vh) }
     }
 
     @JavascriptInterface
@@ -308,12 +352,12 @@ private class VellumWebBridge(
 
     @JavascriptInterface
     fun onDragMove(itemType: String, itemId: String, cssX: Float, cssY: Float, vw: Float, vh: Float) {
-        mainHandler.post { onDragMoveAction(itemType, itemId, cssX, cssY) }
+        mainHandler.post { onDragMoveAction(itemType, itemId, cssX, cssY, vw, vh) }
     }
 
     @JavascriptInterface
-    fun onDragEnd(itemType: String, itemId: String, cssX: Float, cssY: Float) {
-        mainHandler.post { onDragEndAction(itemType, itemId, cssX, cssY) }
+    fun onDragEnd(itemType: String, itemId: String, cssX: Float, cssY: Float, vw: Float, vh: Float) {
+        mainHandler.post { onDragEndAction(itemType, itemId, cssX, cssY, vw, vh) }
     }
 
     @JavascriptInterface

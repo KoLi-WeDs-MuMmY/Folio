@@ -1,6 +1,10 @@
 (() => {
-  // Confirmed user timings: 260ms anim/drag arm, 700ms stationary options sheet
-  const ANIM_DRAG_ARM_MS = 260;
+  // Exact 4-rule touch spec:
+  // 1. Touch (<200ms, no drag) = open
+  // 2. Touch and hold 200ms = animation + arm drag
+  // 3. Release after 200ms (no drag) = NO open + animation stop
+  // 4. After 700ms (stationary) = animation stop + floating options popover beside item
+  const ANIM_HOLD_MS = 200;
   const LONG_OPTIONS_MS = 700;
   const MOVE_SLOP_PX = 10;
 
@@ -10,8 +14,10 @@
   let foldersCollapsed = false;
   let hasSignaledReady = false;
 
-  // Global active drag session
+  // Global active drag session tracked on window so last-file drags NEVER drop on scroll/cancel quirks
   let activeDrag = null;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
 
   function bridge() {
     return window.VellumBridge || null;
@@ -47,10 +53,10 @@
       if (draggingType === 'folder' && targetId === draggingId) continue;
       const rect = node.getBoundingClientRect();
       if (
-        clientX >= rect.left - 4 &&
-        clientX <= rect.right + 4 &&
-        clientY >= rect.top - 4 &&
-        clientY <= rect.bottom + 4
+        clientX >= rect.left - 6 &&
+        clientX <= rect.right + 6 &&
+        clientY >= rect.top - 6 &&
+        clientY <= rect.bottom + 6
       ) {
         return node;
       }
@@ -58,21 +64,48 @@
     return null;
   }
 
+  function emitOptionsRect(kind, id, el) {
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    const b = bridge();
+    if (!b) return;
+    if (kind === 'folder') {
+      if (b.onFolderLongPressRect) {
+        b.onFolderLongPressRect(id, rect.left, rect.top, rect.right, rect.bottom, vw, vh);
+      } else if (b.onFolderLongPress) {
+        b.onFolderLongPress(id);
+      }
+    } else {
+      if (b.onDocumentLongPressRect) {
+        b.onDocumentLongPressRect(id, rect.left, rect.top, rect.right, rect.bottom, vw, vh);
+      } else if (b.onDocumentLongPress) {
+        b.onDocumentLongPress(id);
+      }
+    }
+  }
+
   function endActiveDrag(commitDrop, clientX, clientY) {
     if (!activeDrag) return;
     const session = activeDrag;
     activeDrag = null;
 
+    document.body.classList.remove('is-vellum-dragging');
     if (session.ghost && session.ghost.parentNode) {
       session.ghost.parentNode.removeChild(session.ghost);
     }
-    session.sourceEl.classList.remove('is-armed', 'is-dragging-source');
+    if (session.sourceEl) {
+      session.sourceEl.classList.remove('is-armed', 'is-dragging-source');
+    }
     clearAllDropHighlights();
 
     const hintPill = document.getElementById('drag-hint-pill');
     if (hintPill) hintPill.hidden = true;
 
     if (session.onDragCleanup) session.onDragCleanup();
+
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
 
     if (commitDrop) {
       const targetNode = findDropFolderAt(clientX, clientY, session.itemType, session.itemId);
@@ -83,28 +116,107 @@
           bridge().onDropItemOnFolder(session.itemType, session.itemId, targetFolderId);
         }
       } else if (bridge() && bridge().onDragEnd) {
-        bridge().onDragEnd(session.itemType, session.itemId, clientX, clientY);
+        bridge().onDragEnd(session.itemType, session.itemId, clientX, clientY, vw, vh);
       }
     } else if (bridge() && bridge().onDragCancel) {
       bridge().onDragCancel();
     }
   }
 
+  // Prevent scroll container from hijacking active drag touch stream on Android WebView
+  window.addEventListener('touchmove', (e) => {
+    if (activeDrag) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    e.preventDefault();
+
+    const gx = e.clientX - activeDrag.ghostW / 2;
+    const gy = e.clientY - activeDrag.ghostH / 2;
+    activeDrag.ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(0.92)`;
+
+    clearAllDropHighlights();
+    const targetNode = findDropFolderAt(e.clientX, e.clientY, activeDrag.itemType, activeDrag.itemId);
+    if (targetNode) {
+      targetNode.classList.add('is-drop-target');
+    }
+    if (bridge() && bridge().onDragMove) {
+      bridge().onDragMove(
+        activeDrag.itemType,
+        activeDrag.itemId,
+        e.clientX,
+        e.clientY,
+        window.innerWidth || 1,
+        window.innerHeight || 1
+      );
+    }
+  }, { passive: false });
+
+  window.addEventListener('pointerup', (e) => {
+    if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+    endActiveDrag(true, e.clientX, e.clientY);
+  });
+
+  window.addEventListener('pointercancel', (e) => {
+    if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+    // On Android WebView, crossing outside WebView onto sidebar can fire pointercancel;
+    // if last pointer was outside viewport (e.g., negative X over sidebar), commit drop cleanly!
+    const vw = window.innerWidth || 1;
+    const outsideBounds = lastPointerX < 0 || lastPointerX > vw || lastPointerY < 0;
+    endActiveDrag(outsideBounds, lastPointerX, lastPointerY);
+  });
+
+  function startDragSession(e, el, opts) {
+    const rect = el.getBoundingClientRect();
+    const ghost = el.cloneNode(true);
+    ghost.className = `${el.className} vellum-drag-ghost`;
+    ghost.classList.remove('is-armed', 'is-drop-target');
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    ghost.style.transform = `translate3d(${e.clientX - rect.width / 2}px, ${e.clientY - rect.height / 2}px, 0) scale(0.92)`;
+    document.body.appendChild(ghost);
+    document.body.classList.add('is-vellum-dragging');
+
+    el.classList.remove('is-armed');
+    el.classList.add('is-dragging-source');
+
+    const hintPill = document.getElementById('drag-hint-pill');
+    if (hintPill) hintPill.hidden = false;
+
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+
+    activeDrag = {
+      pointerId: e.pointerId,
+      itemType: opts.itemType,
+      itemId: opts.itemId,
+      sourceEl: el,
+      ghost,
+      ghostW: rect.width,
+      ghostH: rect.height,
+      onDragCleanup: opts.onDisarm
+    };
+  }
+
   /**
-   * Three-stage pointer handler:
-   * - Tap (<260ms): open item (or Trash options when inside Trash)
-   * - Small hold (260ms): trigger fan/lift animation + arm drag mode
-   * - Small hold + move (>10px): drag floating ghost onto folder cards or sidebar rows
-   * - Long hold (700ms stationary): open full options bottom sheet
+   * Four-rule touch handler:
+   * 1. Release < 200ms (no drag) => OPEN
+   * 2. Hold hits 200ms => ANIMATION + ARM DRAG
+   * 3. Release >= 200ms (no drag) => NO OPEN + STOP ANIMATION
+   * 4. Hold reaches 700ms (stationary) => STOP ANIMATION + FLOATING OPTIONS WINDOW
    */
-  function attachThreeStageGesture(el, opts) {
+  function attachTouchGesture(el, opts) {
     let armTimer = null;
     let optionsTimer = null;
     let startX = 0;
     let startY = 0;
     let pointerId = null;
     let isArmed = false;
-    let isDragging = false;
     let optionsFired = false;
 
     function clearTimers() {
@@ -118,11 +230,10 @@
       }
     }
 
-    function disarm() {
-      clearTimers();
+    function stopAnimation() {
       isArmed = false;
       el.classList.remove('is-armed');
-      if (opts.onDisarm && !isDragging) opts.onDisarm();
+      if (opts.onDisarm) opts.onDisarm();
     }
 
     el.addEventListener('pointerdown', (e) => {
@@ -131,8 +242,9 @@
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
       isArmed = false;
-      isDragging = false;
       optionsFired = false;
 
       armTimer = setTimeout(() => {
@@ -141,24 +253,27 @@
         el.classList.add('is-armed');
         haptic('light');
         if (opts.onArm) opts.onArm();
-      }, ANIM_DRAG_ARM_MS);
+      }, ANIM_HOLD_MS);
 
       optionsTimer = setTimeout(() => {
         optionsTimer = null;
-        if (isDragging) return;
+        if (activeDrag) return;
         optionsFired = true;
+        clearTimers();
+        stopAnimation(); // Rule 4: after 0.7s -> stop animation!
         haptic('medium');
-        disarm();
-        if (opts.onOptions) opts.onOptions();
+        emitOptionsRect(opts.itemType, opts.itemId, el);
       }, LONG_OPTIONS_MS);
     });
 
     el.addEventListener('pointermove', (e) => {
+      if (activeDrag && activeDrag.pointerId === e.pointerId) return;
       if (pointerId !== e.pointerId) return;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
       const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
 
-      if (!isArmed && !isDragging) {
-        // User scrolled before 260ms — cancel cleanly so list scrolls smoothly
+      if (!isArmed) {
         if (dist > MOVE_SLOP_PX) {
           clearTimers();
           pointerId = null;
@@ -166,94 +281,36 @@
         return;
       }
 
-      if (isArmed && !isDragging && dist > MOVE_SLOP_PX && opts.canDrag) {
-        // Enter active drag-and-drop mode; cancel the 700ms options timer
-        if (optionsTimer !== null) {
-          clearTimeout(optionsTimer);
-          optionsTimer = null;
-        }
-        isDragging = true;
-        try {
-          el.setPointerCapture(e.pointerId);
-        } catch (_) {}
-
-        const rect = el.getBoundingClientRect();
-        const ghost = el.cloneNode(true);
-        ghost.className = `${el.className} vellum-drag-ghost`;
-        ghost.classList.remove('is-armed', 'is-drop-target');
-        ghost.style.width = `${rect.width}px`;
-        ghost.style.height = `${rect.height}px`;
-        ghost.style.transform = `translate3d(${e.clientX - rect.width / 2}px, ${e.clientY - rect.height / 2}px, 0) scale(0.92)`;
-        document.body.appendChild(ghost);
-
-        el.classList.remove('is-armed');
-        el.classList.add('is-dragging-source');
-
-        const hintPill = document.getElementById('drag-hint-pill');
-        if (hintPill) hintPill.hidden = false;
-
-        activeDrag = {
-          itemType: opts.itemType,
-          itemId: opts.itemId,
-          sourceEl: el,
-          ghost,
-          ghostW: rect.width,
-          ghostH: rect.height,
-          onDragCleanup: opts.onDisarm
-        };
-      }
-
-      if (isDragging && activeDrag) {
-        e.preventDefault();
-        const gx = e.clientX - activeDrag.ghostW / 2;
-        const gy = e.clientY - activeDrag.ghostH / 2;
-        activeDrag.ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(0.92)`;
-
-        clearAllDropHighlights();
-        const targetNode = findDropFolderAt(e.clientX, e.clientY, activeDrag.itemType, activeDrag.itemId);
-        if (targetNode) {
-          targetNode.classList.add('is-drop-target');
-        }
-        if (bridge() && bridge().onDragMove) {
-          bridge().onDragMove(
-            activeDrag.itemType,
-            activeDrag.itemId,
-            e.clientX,
-            e.clientY,
-            window.innerWidth,
-            window.innerHeight
-          );
-        }
+      if (isArmed && dist > MOVE_SLOP_PX && opts.canDrag && !optionsFired) {
+        clearTimers();
+        pointerId = null;
+        startDragSession(e, el, opts);
       }
     });
 
     el.addEventListener('pointerup', (e) => {
+      if (activeDrag && activeDrag.pointerId === e.pointerId) return;
       if (pointerId !== e.pointerId) return;
       pointerId = null;
 
-      if (isDragging) {
-        isDragging = false;
-        isArmed = false;
-        endActiveDrag(true, e.clientX, e.clientY);
-        return;
-      }
-
+      const wasArmed = isArmed;
       const wasOptions = optionsFired;
-      disarm();
-      if (!wasOptions && opts.onTap) {
+      clearTimers();
+      stopAnimation();
+
+      // Rule 1: Only open if released BEFORE 200ms hold!
+      // Rule 3: Leaving after 200ms => NO open + animation stopped.
+      if (!wasArmed && !wasOptions && opts.onTap) {
         opts.onTap();
       }
     });
 
-    el.addEventListener('pointercancel', () => {
+    el.addEventListener('pointercancel', (e) => {
+      if (activeDrag && activeDrag.pointerId === e.pointerId) return;
+      if (pointerId !== e.pointerId) return;
       pointerId = null;
-      if (isDragging) {
-        isDragging = false;
-        isArmed = false;
-        endActiveDrag(false, 0, 0);
-        return;
-      }
-      disarm();
+      clearTimers();
+      stopAnimation();
     });
 
     el.addEventListener('contextmenu', (e) => {
@@ -265,6 +322,23 @@
         e.preventDefault();
         if (opts.onTap) opts.onTap();
       }
+    });
+  }
+
+  function attachPenMouseTilt(el) {
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
+      if (activeDrag) return;
+      const rect = el.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      el.style.setProperty('--tilt-y', `${(nx * 10).toFixed(2)}deg`);
+      el.style.setProperty('--tilt-x', `${(-ny * 8).toFixed(2)}deg`);
+    });
+
+    el.addEventListener('pointerleave', () => {
+      el.style.setProperty('--tilt-y', '0deg');
+      el.style.setProperty('--tilt-x', '0deg');
     });
   }
 
@@ -345,7 +419,7 @@
     </div>`;
   }
 
-  function renderFolderPeekingSheets(folderEl, folder, frostedIntensity, frostedBlurEnabled) {
+  function renderFolderPeekingSheets(folderEl, folder) {
     const sheets = folder.peekingSheets || [];
     const state = folderInteractionState[folder.id] || { open: false };
     folderInteractionState[folder.id] = state;
@@ -354,61 +428,60 @@
     const frontGlass = folderEl.querySelector('.folder-front-glass');
     if (!filesLayer || !frontGlass) return;
 
-    const isLight = document.documentElement.classList.contains('vellum-light');
     folderEl.classList.toggle('is-open', state.open && sheets.length > 0);
     filesLayer.innerHTML = '';
 
-    const intensityScale = frostedBlurEnabled
-      ? Math.max(0.4, Math.min(1.35, Number(frostedIntensity || 0.72) / 0.72))
-      : 0.25;
+    // Exact handoff dynamic blur:
+    // 0 files -> 10px | 1 file -> 18px | 2-3 files -> 21px | 4 files -> 24px | open -> 14px
+    const dynamicBlur = state.open
+      ? '14px'
+      : sheets.length === 0
+        ? '10px'
+        : sheets.length === 1
+          ? '18px'
+          : sheets.length >= 4
+            ? '24px'
+            : '21px';
+    frontGlass.style.setProperty('--glass-blur', dynamicBlur);
 
-    // Distinct blur calibrated separately for AMOLED (smoked/sharp center glow) vs Light (milky sheet bleed)
-    if (sheets.length === 0) {
-      const emptyBlur = isLight ? 8 : 6;
-      frontGlass.style.setProperty('--glass-blur', `${Math.max(2, Math.round(emptyBlur * intensityScale))}px`);
-      return;
-    }
+    if (sheets.length === 0) return;
 
-    const baseBlur = isLight
-      ? (state.open ? 9 : 13)
-      : (state.open ? 7 : 10);
-    frontGlass.style.setProperty('--glass-blur', `${Math.max(3, Math.round(baseBlur * intensityScale))}px`);
-
+    // Exact handoff closed & open transforms
     const closedTransforms = {
       1: ['translateX(-50%) translateY(-2px) scale(1)'],
       2: [
         'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-55%) translateY(-5px) rotate(-5deg) scale(0.94)'
+        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)'
       ],
       3: [
         'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.94)',
-        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.94)'
+        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
+        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)'
       ],
       4: [
         'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.94)',
-        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.94)',
-        'translateX(-51%) translateY(-8px) rotate(-1.5deg) scale(0.91)'
+        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
+        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)',
+        'translateX(-51%) translateY(-8px) rotate(-1.5deg) scale(0.92)'
       ]
     };
 
     const openTransforms = {
-      1: ['translateX(-50%) translateY(-16px) scale(1.04)'],
+      1: ['translateX(-50%) translateY(-16px) scale(1.03)'],
       2: [
-        'translateX(-50%) translateY(-12px) scale(1.03)',
-        'translateX(-64%) translateY(-19px) rotate(-9deg) scale(0.97)'
+        'translateX(-50%) translateY(-12px) scale(1.02)',
+        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)'
       ],
       3: [
-        'translateX(-50%) translateY(-12px) scale(1.03)',
-        'translateX(-66%) translateY(-19px) rotate(-9.5deg) scale(0.97)',
-        'translateX(-34%) translateY(-17px) rotate(8.5deg) scale(0.97)'
+        'translateX(-50%) translateY(-12px) scale(1.02)',
+        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
+        'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)'
       ],
       4: [
-        'translateX(-50%) translateY(-12px) scale(1.03)',
-        'translateX(-66%) translateY(-19px) rotate(-9.5deg) scale(0.97)',
-        'translateX(-34%) translateY(-17px) rotate(8.5deg) scale(0.97)',
-        'translateX(-52%) translateY(-24px) rotate(-3deg) scale(0.94)'
+        'translateX(-50%) translateY(-12px) scale(1.02)',
+        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
+        'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)',
+        'translateX(-52%) translateY(-26px) rotate(-3deg) scale(0.94)'
       ]
     };
 
@@ -426,7 +499,7 @@
     }
   }
 
-  function createFolderCell(folder, frostedIntensity, frostedBlurEnabled, isTrashView) {
+  function createFolderCell(folder, isTrashView) {
     const glowClassMap = {
       onboarding: 'glow-sage',
       integrations: 'glow-slate',
@@ -456,7 +529,7 @@
     folder3d.innerHTML = `
       <div class="folder-tab-backplate">
         <svg viewBox="0 0 192 162" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
-          <path class="folder-tab-fill" d="M 16 2 H 68 C 82 2, 88 18, 104 18 H 176 C 185 18, 190 24, 190 32 V 146 C 190 154, 185 160, 176 160 H 16 C 7 160, 2 154, 2 146 V 16 C 2 8, 7 2, 16 2 Z"></path>
+          <path class="folder-tab-fill" d="M 16 2 H 68 C 82 2, 88 18, 104 18 H 176 C 185 18, 190 24, 190 32 V 146 C 190 154, 185 160, 176 160 H 16 C 7 160, 2 154, 2 146 V 16 C 2 8, 7 2, 16 2 Z"/>
         </svg>
       </div>
       <div class="folder-files-layer"></div>
@@ -466,33 +539,27 @@
       </div>
     `;
 
-    renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
+    renderFolderPeekingSheets(folder3d, folder);
+    attachPenMouseTilt(folder3d);
 
-    attachThreeStageGesture(folder3d, {
+    attachTouchGesture(folder3d, {
       itemType: 'folder',
       itemId: folder.id,
       canDrag: !isTrashView,
       onTap: () => {
         if (isTrashView) {
-          if (bridge()) bridge().onFolderLongPress(folder.id);
-        } else {
-          if (bridge()) bridge().onOpenFolder(folder.id);
+          emitOptionsRect('folder', folder.id, folder3d);
+        } else if (bridge()) {
+          bridge().onOpenFolder(folder.id);
         }
       },
       onArm: () => {
-        if (folder.fileCount > 0) {
-          folderInteractionState[folder.id] = { open: true };
-          renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
-        }
+        folderInteractionState[folder.id] = { open: true };
+        renderFolderPeekingSheets(folder3d, folder);
       },
       onDisarm: () => {
-        if (folder.fileCount > 0) {
-          folderInteractionState[folder.id] = { open: false };
-          renderFolderPeekingSheets(folder3d, folder, frostedIntensity, frostedBlurEnabled);
-        }
-      },
-      onOptions: () => {
-        if (bridge()) bridge().onFolderLongPress(folder.id);
+        folderInteractionState[folder.id] = { open: false };
+        renderFolderPeekingSheets(folder3d, folder);
       }
     });
 
@@ -587,19 +654,16 @@
       </div>
     `;
 
-    attachThreeStageGesture(card, {
+    attachTouchGesture(card, {
       itemType: 'document',
       itemId: doc.id,
       canDrag: !isTrashView,
       onTap: () => {
         if (isTrashView) {
-          if (bridge()) bridge().onDocumentLongPress(doc.id);
-        } else {
-          if (bridge()) bridge().onOpenDocument(doc.id);
+          emitOptionsRect('document', doc.id, card);
+        } else if (bridge()) {
+          bridge().onOpenDocument(doc.id);
         }
-      },
-      onOptions: () => {
-        if (bridge()) bridge().onDocumentLongPress(doc.id);
       }
     });
 
@@ -640,6 +704,10 @@
       signalReadyOnce();
       return;
     }
+    // Cancel any leftover ghost cleanly if data changed under our fingers
+    if (activeDrag) {
+      endActiveDrag(false, 0, 0);
+    }
     lastRenderedHash = snapshot.snapshotHash || null;
     currentSnapshot = snapshot;
 
@@ -647,7 +715,6 @@
 
     const isTrashView = Boolean(snapshot.isTrashSelected);
 
-    // Tag filter bar
     const tagBar = document.getElementById('tag-filter-bar');
     const tagChip = document.getElementById('tag-filter-chip');
     if (!isTrashView && snapshot.selectedTag) {
@@ -657,7 +724,6 @@
       tagBar.hidden = true;
     }
 
-    // Trash banner
     const trashBanner = document.getElementById('trash-banner');
     const emptyTrashBtn = document.getElementById('btn-empty-trash');
     const trashSub = document.getElementById('trash-banner-sub');
@@ -672,7 +738,6 @@
       trashBanner.hidden = true;
     }
 
-    // Active subfolder banner
     const banner = document.getElementById('active-folder-banner');
     if (!isTrashView && snapshot.showActiveFolderBanner && snapshot.activeFolder) {
       banner.hidden = false;
@@ -684,7 +749,6 @@
       banner.hidden = true;
     }
 
-    // Folders section
     const foldersSection = document.getElementById('folders-section');
     const foldersGrid = document.getElementById('folders-grid');
     const folders = snapshot.folders || [];
@@ -695,13 +759,10 @@
       foldersSection.hidden = false;
       foldersGrid.innerHTML = '';
       folders.forEach((folder) => {
-        foldersGrid.appendChild(
-          createFolderCell(folder, snapshot.frostedGlassIntensity, snapshot.frostedBlurEnabled, isTrashView)
-        );
+        foldersGrid.appendChild(createFolderCell(folder, isTrashView));
       });
     }
 
-    // Files section
     const filesHeading = document.getElementById('files-heading');
     filesHeading.textContent = isTrashView
       ? 'Trashed Files'
@@ -733,7 +794,6 @@
     signalReadyOnce();
   }
 
-  // Static controls
   document.getElementById('folders-toggle-btn').addEventListener('click', () => {
     const grid = document.getElementById('folders-grid');
     const chevron = document.getElementById('folders-chevron-icon');
@@ -774,30 +834,15 @@
 
   document.getElementById('banner-edit-btn').addEventListener('click', () => {
     if (!currentSnapshot || !currentSnapshot.activeFolder) return;
-    if (bridge()) bridge().onFolderLongPress(currentSnapshot.activeFolder.id);
+    const btn = document.getElementById('banner-edit-btn');
+    emitOptionsRect('folder', currentSnapshot.activeFolder.id, btn);
   });
 
   window.setTheme = function setTheme(mode) {
     const isLight = mode === 'light';
-    const prevLight = document.documentElement.classList.contains('vellum-light');
     document.documentElement.classList.toggle('vellum-light', isLight);
     document.documentElement.classList.toggle('dark', !isLight);
     document.body.classList.toggle('vellum-light', isLight);
-    if (prevLight !== isLight && currentSnapshot) {
-      // Re-calibrate blur values immediately on theme flip
-      document.querySelectorAll('.folder-3d[data-folder-id]').forEach((el) => {
-        const fid = el.dataset.folderId;
-        const folder = (currentSnapshot.folders || []).find((f) => f.id === fid);
-        if (folder) {
-          renderFolderPeekingSheets(
-            el,
-            folder,
-            currentSnapshot.frostedGlassIntensity,
-            currentSnapshot.frostedBlurEnabled
-          );
-        }
-      });
-    }
   };
 
   window.renderVellumSnapshot = function renderVellumSnapshot(payload) {

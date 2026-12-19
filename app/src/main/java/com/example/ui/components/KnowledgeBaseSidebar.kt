@@ -55,6 +55,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,7 +114,7 @@ fun KnowledgeBaseSidebar(
     onAddClick: () -> Unit,
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
-    onFolderLongClick: (FolderUiModel) -> Unit = {},
+    onFolderLongClick: (FolderUiModel, Rect?) -> Unit = { _, _ -> },
     highlightedDropKey: String? = null,
     onRowBoundsChanged: (key: String, bounds: Rect) -> Unit = { _, _ -> },
     showBottomBrandFooter: Boolean = true
@@ -427,7 +430,7 @@ private fun FolderTreeList(
     onTrashLongClick: () -> Unit,
     onSelectFolder: (String?) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderUiModel) -> Unit
+    onFolderLongClick: (FolderUiModel, Rect?) -> Unit
 ) {
     val palette = VellumTheme.palette
     val isUnfiledBucketSelected = currentFolderId == null && isUnfiledSelected && !isTrashSelected
@@ -600,7 +603,7 @@ private fun FolderTreeBranch(
     onRowBoundsChanged: (key: String, bounds: Rect) -> Unit,
     onSelectFolder: (String) -> Unit,
     onToggleExpand: (String) -> Unit,
-    onFolderLongClick: (FolderUiModel) -> Unit
+    onFolderLongClick: (FolderUiModel, Rect?) -> Unit
 ) {
     val palette = VellumTheme.palette
     val hasChildren = folder.children.isNotEmpty()
@@ -638,12 +641,16 @@ private fun FolderTreeBranch(
         else -> (26 + (depth - 1) * 18).dp
     }
 
+    var rowBounds by remember(folder.id) { mutableStateOf<Rect?>(null) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
             .onGloballyPositioned { coords ->
-                onRowBoundsChanged(folder.id, coords.boundsInRoot())
+                val bounds = coords.boundsInRoot()
+                rowBounds = bounds
+                onRowBoundsChanged(folder.id, bounds)
             }
             .drawBehind {
                 if (depth > 0) {
@@ -705,7 +712,7 @@ private fun FolderTreeBranch(
             )
             .combinedClickable(
                 onClick = { onSelectFolder(folder.id) },
-                onLongClick = { onFolderLongClick(folder) }
+                onLongClick = { onFolderLongClick(folder, rowBounds) }
             )
             .padding(start = 6.dp, end = 12.dp)
             .testTag("tree_folder_${folder.id}"),

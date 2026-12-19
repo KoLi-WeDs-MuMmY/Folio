@@ -39,7 +39,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.database.VellumDatabase
-import com.example.core.settings.SettingsCategory
 import com.example.core.settings.SettingsRepository
 import com.example.feature.editor.ui.NoteCanvasScreen
 import com.example.feature.editor.viewmodel.NoteEditorViewModel
@@ -50,8 +49,9 @@ import com.example.feature.library.model.SidebarFilterMode
 import com.example.feature.library.model.SortOrder
 import com.example.feature.library.viewmodel.LibraryViewModel
 import com.example.ui.components.CreateItemBottomSheet
-import com.example.ui.components.DocumentActionsBottomSheet
-import com.example.ui.components.FolderOptionsBottomSheet
+import com.example.ui.components.FloatingDocumentOptionsContent
+import com.example.ui.components.FloatingFolderOptionsContent
+import com.example.ui.components.FloatingItemOptionsPopover
 import com.example.ui.components.TrashConfirmBottomSheet
 import com.example.ui.components.VellumLaunchOverlay
 import com.example.ui.screens.Landscape16x9Screen
@@ -74,6 +74,16 @@ private sealed interface AppRoute {
     data class Editor(val documentId: String) : AppRoute
     data object Settings : AppRoute
 }
+
+private data class AnchoredFolderOptions(
+    val folder: FolderUiModel,
+    val anchorRect: Rect?
+)
+
+private data class AnchoredDocOptions(
+    val document: DocumentUiModel,
+    val anchorRect: Rect?
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -188,7 +198,6 @@ private fun VellumRootHost(
     var isSidebarVisible by rememberSaveable { mutableStateOf(true) }
     var isUnfiledSelected by rememberSaveable { mutableStateOf(false) }
     var isTrashSelected by rememberSaveable { mutableStateOf(false) }
-    var activeSettingsCategory by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
 
     // Cross-boundary drag-and-drop hit testing map for sidebar directory rows
     val sidebarRowBounds = remember { mutableStateMapOf<String, Rect>() }
@@ -198,13 +207,13 @@ private fun VellumRootHost(
     var isWebReady by remember { mutableStateOf(false) }
     var showLaunchOverlay by rememberSaveable { mutableStateOf(true) }
 
-    // Bottom sheets
+    // Sheets & side-anchored floating options popovers
     var showCreateSheet by remember { mutableStateOf(false) }
     var createInitialModeFolder by remember { mutableStateOf(false) }
     var createParentFolderOverride by remember { mutableStateOf<String?>(null) }
     var createParentFolderNameOverride by remember { mutableStateOf<String?>(null) }
-    var editingFolder by remember { mutableStateOf<FolderUiModel?>(null) }
-    var actionsDocument by remember { mutableStateOf<DocumentUiModel?>(null) }
+    var editingFolderOptions by remember { mutableStateOf<AnchoredFolderOptions?>(null) }
+    var actionsDocOptions by remember { mutableStateOf<AnchoredDocOptions?>(null) }
     var showEmptyTrashSheet by remember { mutableStateOf(false) }
 
     val openDocumentInCanvas: (String) -> Unit = { docId ->
@@ -384,7 +393,10 @@ private fun VellumRootHost(
                                 onEmptyTrash = { if (uiState.trashedCount > 0) showEmptyTrashSheet = true },
                                 onSelectFolder = handleSelectFolder,
                                 onToggleExpand = libraryViewModel::toggleFolderExpanded,
-                                onFolderLongClick = { editingFolder = it },
+                                onFolderLongClick = { folder, rect ->
+                                    actionsDocOptions = null
+                                    editingFolderOptions = AnchoredFolderOptions(folder, rect)
+                                },
                                 onSelectTag = handleSelectTag,
                                 onClearTag = { libraryViewModel.selectTag(null) },
                                 onAddClick = {
@@ -402,7 +414,10 @@ private fun VellumRootHost(
                                 onCycleSortOrder = handleCycleSortOrder,
                                 onSetFilesViewMode = libraryViewModel::updateViewMode,
                                 onDocumentClick = { doc -> openDocumentInCanvas(doc.id) },
-                                onDocumentLongClick = { doc -> actionsDocument = doc },
+                                onDocumentLongClick = { doc, rect ->
+                                    editingFolderOptions = null
+                                    actionsDocOptions = AnchoredDocOptions(doc, rect)
+                                },
                                 onDropItemOnFolder = handleDropItemOnFolder,
                                 onExternalDragMove = handleExternalDragMove,
                                 onExternalDragEnd = handleExternalDragEnd,
@@ -427,7 +442,10 @@ private fun VellumRootHost(
                                 onEmptyTrash = { if (uiState.trashedCount > 0) showEmptyTrashSheet = true },
                                 onSelectFolder = handleSelectFolder,
                                 onToggleExpand = libraryViewModel::toggleFolderExpanded,
-                                onFolderLongClick = { editingFolder = it },
+                                onFolderLongClick = { folder, rect ->
+                                    actionsDocOptions = null
+                                    editingFolderOptions = AnchoredFolderOptions(folder, rect)
+                                },
                                 onSelectTag = handleSelectTag,
                                 onClearTag = { libraryViewModel.selectTag(null) },
                                 onAddClick = {
@@ -444,7 +462,10 @@ private fun VellumRootHost(
                                 onCycleSortOrder = handleCycleSortOrder,
                                 onSetFilesViewMode = libraryViewModel::updateViewMode,
                                 onDocumentClick = { doc -> openDocumentInCanvas(doc.id) },
-                                onDocumentLongClick = { doc -> actionsDocument = doc },
+                                onDocumentLongClick = { doc, rect ->
+                                    editingFolderOptions = null
+                                    actionsDocOptions = AnchoredDocOptions(doc, rect)
+                                },
                                 onDropItemOnFolder = handleDropItemOnFolder,
                                 onExternalDragMove = handleExternalDragMove,
                                 onExternalDragEnd = handleExternalDragEnd,
@@ -470,21 +491,12 @@ private fun VellumRootHost(
                     }
 
                     AppRoute.Settings -> {
-                        BackHandler {
-                            currentRoute = AppRoute.Workspace
-                        }
-
                         SettingsScreen(
                             settings = settings,
                             storageBreakdown = uiState.storageBreakdown,
-                            activeCategory = activeSettingsCategory,
-                            isLandscape = isLandscape,
                             onBack = { currentRoute = AppRoute.Workspace },
-                            onSelectCategory = { activeSettingsCategory = it },
                             onSetDarkTheme = libraryViewModel::setAmoledDark,
                             onSetAccentPreset = libraryViewModel::setAccentPreset,
-                            onSetFrostedBlurEnabled = libraryViewModel::setFrostedBlurEnabled,
-                            onSetFrostedIntensity = libraryViewModel::setFrostedGlassIntensity,
                             onSetLaunchSoundEnabled = libraryViewModel::setLaunchSoundEnabled,
                             onSetPalmRejection = libraryViewModel::setPalmRejection,
                             onSetPressureCurve = libraryViewModel::setPressureCurve,
@@ -507,6 +519,107 @@ private fun VellumRootHost(
                         )
                     }
                 }
+            }
+        }
+
+        // Side-anchored floating options window for long-pressed folder
+        val folderPopover = editingFolderOptions
+        if (folderPopover != null && currentRoute == AppRoute.Workspace) {
+            val folderToEdit = folderPopover.folder
+            FloatingItemOptionsPopover(
+                anchorRect = folderPopover.anchorRect,
+                onDismiss = { editingFolderOptions = null },
+                testTag = "floating_folder_options_popover"
+            ) {
+                FloatingFolderOptionsContent(
+                    folder = folderToEdit,
+                    allFolders = uiState.allFoldersFlat,
+                    onSave = { newName, newHex ->
+                        libraryViewModel.renameFolder(folderToEdit.id, newName)
+                        libraryViewModel.updateFolderColor(folderToEdit.id, newHex)
+                        editingFolderOptions = null
+                    },
+                    onNewSubfolder = {
+                        editingFolderOptions = null
+                        createInitialModeFolder = true
+                        createParentFolderOverride = folderToEdit.id
+                        createParentFolderNameOverride = folderToEdit.name
+                        showCreateSheet = true
+                    },
+                    onCopyFolder = {
+                        libraryViewModel.copyFolder(folderToEdit.id)
+                        editingFolderOptions = null
+                    },
+                    onMoveFolder = { targetParentId ->
+                        libraryViewModel.moveFolder(folderToEdit.id, targetParentId)
+                        editingFolderOptions = null
+                    },
+                    onTrashFolder = {
+                        libraryViewModel.trashFolder(folderToEdit.id)
+                        editingFolderOptions = null
+                    },
+                    onRestoreFolder = {
+                        libraryViewModel.restoreFolder(folderToEdit.id)
+                        editingFolderOptions = null
+                    },
+                    onDeleteForever = {
+                        libraryViewModel.deleteFolder(folderToEdit.id)
+                        editingFolderOptions = null
+                    },
+                    onDismiss = { editingFolderOptions = null }
+                )
+            }
+        }
+
+        // Side-anchored floating options window for long-pressed document
+        val docPopover = actionsDocOptions
+        if (docPopover != null && currentRoute == AppRoute.Workspace) {
+            val docForActions = docPopover.document
+            FloatingItemOptionsPopover(
+                anchorRect = docPopover.anchorRect,
+                onDismiss = { actionsDocOptions = null },
+                testTag = "floating_document_options_popover"
+            ) {
+                FloatingDocumentOptionsContent(
+                    document = docForActions,
+                    allFolders = uiState.allFoldersFlat,
+                    onOpenInCanvas = {
+                        actionsDocOptions = null
+                        openDocumentInCanvas(docForActions.id)
+                    },
+                    onRenameDocument = { newTitle ->
+                        libraryViewModel.renameDocument(docForActions.id, newTitle)
+                        actionsDocOptions = null
+                    },
+                    onCopyDocument = {
+                        libraryViewModel.copyDocument(docForActions.id)
+                        actionsDocOptions = null
+                    },
+                    onExportDocument = {
+                        val title = docForActions.title
+                        actionsDocOptions = null
+                        libraryViewModel.exportDocumentToFile(docForActions.id) { file, shareTitle ->
+                            onShareFile(file, "Export $title.vlm ($shareTitle)")
+                        }
+                    },
+                    onMoveToFolder = { targetId ->
+                        libraryViewModel.moveDocumentToFolder(docForActions.id, targetId)
+                        actionsDocOptions = null
+                    },
+                    onTrashDocument = {
+                        libraryViewModel.trashDocument(docForActions.id)
+                        actionsDocOptions = null
+                    },
+                    onRestoreDocument = {
+                        libraryViewModel.restoreDocument(docForActions.id)
+                        actionsDocOptions = null
+                    },
+                    onDeleteForever = {
+                        libraryViewModel.deleteDocument(docForActions.id)
+                        actionsDocOptions = null
+                    },
+                    onDismiss = { actionsDocOptions = null }
+                )
             }
         }
 
@@ -555,91 +668,6 @@ private fun VellumRootHost(
                 }
             },
             onDismiss = { showCreateSheet = false }
-        )
-    }
-
-    val folderToEdit = editingFolder
-    if (folderToEdit != null) {
-        FolderOptionsBottomSheet(
-            folder = folderToEdit,
-            allFolders = uiState.allFoldersFlat,
-            onSave = { newName, newHex ->
-                libraryViewModel.renameFolder(folderToEdit.id, newName)
-                libraryViewModel.updateFolderColor(folderToEdit.id, newHex)
-                editingFolder = null
-            },
-            onNewSubfolder = {
-                editingFolder = null
-                createInitialModeFolder = true
-                createParentFolderOverride = folderToEdit.id
-                createParentFolderNameOverride = folderToEdit.name
-                showCreateSheet = true
-            },
-            onCopyFolder = {
-                libraryViewModel.copyFolder(folderToEdit.id)
-                editingFolder = null
-            },
-            onMoveFolder = { targetParentId ->
-                libraryViewModel.moveFolder(folderToEdit.id, targetParentId)
-                editingFolder = null
-            },
-            onTrashFolder = {
-                libraryViewModel.trashFolder(folderToEdit.id)
-                editingFolder = null
-            },
-            onRestoreFolder = {
-                libraryViewModel.restoreFolder(folderToEdit.id)
-                editingFolder = null
-            },
-            onDeleteForever = {
-                libraryViewModel.deleteFolder(folderToEdit.id)
-                editingFolder = null
-            },
-            onDismiss = { editingFolder = null }
-        )
-    }
-
-    val docForActions = actionsDocument
-    if (docForActions != null) {
-        DocumentActionsBottomSheet(
-            document = docForActions,
-            allFolders = uiState.allFoldersFlat,
-            onOpenInCanvas = {
-                actionsDocument = null
-                openDocumentInCanvas(docForActions.id)
-            },
-            onRenameDocument = { newTitle ->
-                libraryViewModel.renameDocument(docForActions.id, newTitle)
-                actionsDocument = null
-            },
-            onCopyDocument = {
-                libraryViewModel.copyDocument(docForActions.id)
-                actionsDocument = null
-            },
-            onExportDocument = {
-                val title = docForActions.title
-                actionsDocument = null
-                libraryViewModel.exportDocumentToFile(docForActions.id) { file, shareTitle ->
-                    onShareFile(file, "Export $title.vlm ($shareTitle)")
-                }
-            },
-            onMoveToFolder = { targetId ->
-                libraryViewModel.moveDocumentToFolder(docForActions.id, targetId)
-                actionsDocument = null
-            },
-            onTrashDocument = {
-                libraryViewModel.trashDocument(docForActions.id)
-                actionsDocument = null
-            },
-            onRestoreDocument = {
-                libraryViewModel.restoreDocument(docForActions.id)
-                actionsDocument = null
-            },
-            onDeleteForever = {
-                libraryViewModel.deleteDocument(docForActions.id)
-                actionsDocument = null
-            },
-            onDismiss = { actionsDocument = null }
         )
     }
 

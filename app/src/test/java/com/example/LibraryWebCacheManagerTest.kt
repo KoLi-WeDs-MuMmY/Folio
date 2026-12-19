@@ -120,4 +120,74 @@ class LibraryWebCacheManagerTest {
         assertTrue(resolvedCover!!.exists())
         assertNull(cacheManager.resolveCacheFile("../secret.txt"))
     }
+
+    @Test
+    fun `moving last file out of folder resets fileCount to zero and empties peekingSheets`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cacheManager = LibraryWebCacheManager(context)
+        cacheManager.clearCoverCache()
+
+        val folderA = FolderEntity("folder_only", "Solo Folder", null, "#4A6B8A", 0, 100L)
+        val folderB = FolderEntity("folder_dest", "Archive", null, "#5B7E6C", 1, 200L)
+        val soleDoc = DocumentEntity("doc_solo", "folder_only", "Last Note", DocumentType.NOTE, 2, null, null, "note", 500L, 500L)
+
+        val beforeState = LibraryUiState(
+            allFoldersFlat = listOf(
+                FolderUiModel("folder_only", "Solo Folder", null, "#4A6B8A", 1, emptyList(), false, emptyList()),
+                FolderUiModel("folder_dest", "Archive", null, "#5B7E6C", 0, emptyList(), false, emptyList())
+            ),
+            childFolders = listOf(
+                FolderUiModel("folder_only", "Solo Folder", null, "#4A6B8A", 1, emptyList(), false, emptyList()),
+                FolderUiModel("folder_dest", "Archive", null, "#5B7E6C", 0, emptyList(), false, emptyList())
+            ),
+            documents = listOf(
+                DocumentUiModel("doc_solo", "folder_only", "Last Note", DocumentType.NOTE, 2, null, null, listOf("note"), "1m ago")
+            )
+        )
+
+        val beforeJson = JSONObject(
+            cacheManager.buildAndPersistSnapshot(
+                uiState = beforeState,
+                settings = VellumSettingsState(isAmoledDark = true),
+                isUnfiledSelected = false,
+                isTrashSelected = false,
+                allFoldersRaw = listOf(folderA, folderB),
+                allDocsRaw = listOf(soleDoc)
+            ).jsonString
+        )
+        assertEquals(1, beforeJson.getJSONArray("folders").getJSONObject(0).getInt("fileCount"))
+        assertEquals(1, beforeJson.getJSONArray("folders").getJSONObject(0).getJSONArray("peekingSheets").length())
+
+        val movedDoc = soleDoc.copy(folderId = "folder_dest")
+        val afterState = LibraryUiState(
+            allFoldersFlat = listOf(
+                FolderUiModel("folder_only", "Solo Folder", null, "#4A6B8A", 0, emptyList(), false, emptyList()),
+                FolderUiModel("folder_dest", "Archive", null, "#5B7E6C", 1, emptyList(), false, emptyList())
+            ),
+            childFolders = listOf(
+                FolderUiModel("folder_only", "Solo Folder", null, "#4A6B8A", 0, emptyList(), false, emptyList()),
+                FolderUiModel("folder_dest", "Archive", null, "#5B7E6C", 1, emptyList(), false, emptyList())
+            ),
+            documents = listOf(
+                DocumentUiModel("doc_solo", "folder_dest", "Last Note", DocumentType.NOTE, 2, null, null, listOf("note"), "just now")
+            )
+        )
+
+        val afterJson = JSONObject(
+            cacheManager.buildAndPersistSnapshot(
+                uiState = afterState,
+                settings = VellumSettingsState(isAmoledDark = true),
+                isUnfiledSelected = false,
+                isTrashSelected = false,
+                allFoldersRaw = listOf(folderA, folderB),
+                allDocsRaw = listOf(movedDoc)
+            ).jsonString
+        )
+        val sourceFolderJson = afterJson.getJSONArray("folders").getJSONObject(0)
+        val destFolderJson = afterJson.getJSONArray("folders").getJSONObject(1)
+        assertEquals(0, sourceFolderJson.getInt("fileCount"))
+        assertEquals(0, sourceFolderJson.getJSONArray("peekingSheets").length())
+        assertEquals(1, destFolderJson.getInt("fileCount"))
+        assertEquals(1, destFolderJson.getJSONArray("peekingSheets").length())
+    }
 }

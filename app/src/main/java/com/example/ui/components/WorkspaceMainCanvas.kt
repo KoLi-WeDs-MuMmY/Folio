@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -235,13 +236,13 @@ fun WorkspaceMainCanvas(
     cacheManager: LibraryWebCacheManager,
     webSnapshot: LibraryWebCacheManager.SnapshotBuildResult?,
     onSelectFolder: (String?) -> Unit,
-    onFolderLongClick: (FolderUiModel) -> Unit,
+    onFolderLongClick: (FolderUiModel, Rect?) -> Unit,
     onClearTag: () -> Unit,
     onEmptyTrash: () -> Unit,
     onCycleSortOrder: () -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
     onDocumentClick: (DocumentUiModel) -> Unit,
-    onDocumentLongClick: (DocumentUiModel) -> Unit,
+    onDocumentLongClick: (DocumentUiModel, Rect?) -> Unit,
     onDropItemOnFolder: (itemType: String, itemId: String, targetFolderId: String) -> Unit,
     onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
@@ -254,24 +255,24 @@ fun WorkspaceMainCanvas(
         cacheManager = cacheManager,
         snapshotResult = webSnapshot,
         onOpenFolder = onSelectFolder,
-        onFolderLongPress = { folderId ->
+        onFolderLongPress = { folderId, rect ->
             (uiState.allFoldersFlat + uiState.trashedFolders)
                 .firstOrNull { it.id == folderId }
-                ?.let(onFolderLongClick)
+                ?.let { onFolderLongClick(it, rect) }
         },
         onOpenDocument = { docId ->
             val activeDoc = uiState.documents.firstOrNull { it.id == docId }
             if (activeDoc != null) {
                 onDocumentClick(activeDoc)
             } else {
-                // Tapping a trashed document opens its Restore / Delete Permanently sheet
-                uiState.trashedDocuments.firstOrNull { it.id == docId }?.let(onDocumentLongClick)
+                // Tapping a trashed document opens its Restore / Delete Permanently options
+                uiState.trashedDocuments.firstOrNull { it.id == docId }?.let { onDocumentLongClick(it, null) }
             }
         },
-        onDocumentLongPress = { docId ->
+        onDocumentLongPress = { docId, rect ->
             (uiState.documents + uiState.trashedDocuments)
                 .firstOrNull { it.id == docId }
-                ?.let(onDocumentLongClick)
+                ?.let { onDocumentLongClick(it, rect) }
         },
         onSetFilesViewMode = onSetFilesViewMode,
         onCycleSortOrder = onCycleSortOrder,
