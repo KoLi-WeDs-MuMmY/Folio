@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.database.PageTemplate
 import com.example.core.settings.AccentPreset
@@ -169,7 +171,11 @@ fun CreateItemBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Add to $activeFolderName",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = EditorialSerifFamily,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = palette.primaryInk
                     )
                     Text(
@@ -297,24 +303,88 @@ fun CreateItemBottomSheet(
                 ) {
                     PageTemplate.entries.forEach { tmpl ->
                         val selected = selectedTemplate == tmpl
-                        Box(
+                        val label = tmpl.name.lowercase().replaceFirstChar { it.uppercase() }
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) palette.sageChipBg else palette.cardSurface)
                                 .border(
-                                    width = 1.dp,
+                                    width = if (selected) 1.5.dp else 1.dp,
                                     color = if (selected) palette.sageBorder else palette.cardBorder,
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(14.dp)
                                 )
-                                .clickable { selectedTemplate = tmpl },
-                            contentAlignment = Alignment.Center
+                                .clickable { selectedTemplate = tmpl }
+                                .padding(horizontal = 6.dp, vertical = 10.dp)
+                                .testTag("template_card_${tmpl.name.lowercase()}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            val lineColor = if (selected) {
+                                palette.sageActive.copy(alpha = 0.52f)
+                            } else {
+                                palette.secondaryInk.copy(alpha = 0.28f)
+                            }
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (palette.isDark) Color(0xFF0E1015) else Color(0xFFFFFFFF))
+                                    .border(
+                                        width = 0.75.dp,
+                                        color = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.cardBorder,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                            ) {
+                                when (tmpl) {
+                                    PageTemplate.RULED -> {
+                                        val step = size.height / 5f
+                                        for (i in 1..4) {
+                                            val y = i * step
+                                            drawLine(
+                                                color = lineColor,
+                                                start = Offset(6.dp.toPx(), y),
+                                                end = Offset(size.width - 6.dp.toPx(), y),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                    }
+                                    PageTemplate.GRID -> {
+                                        val stepY = size.height / 4f
+                                        val stepX = size.width / 5f
+                                        for (i in 1..3) {
+                                            val y = i * stepY
+                                            drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 0.75.dp.toPx())
+                                        }
+                                        for (j in 1..4) {
+                                            val x = j * stepX
+                                            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 0.75.dp.toPx())
+                                        }
+                                    }
+                                    PageTemplate.DOTTED -> {
+                                        val stepY = size.height / 4f
+                                        val stepX = size.width / 5f
+                                        for (i in 1..3) {
+                                            for (j in 1..4) {
+                                                drawCircle(
+                                                    color = lineColor,
+                                                    radius = 1.4.dp.toPx(),
+                                                    center = Offset(j * stepX, i * stepY)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    PageTemplate.BLANK -> Unit
+                                }
+                            }
                             Text(
-                                text = tmpl.name.lowercase().replaceFirstChar { it.uppercase() },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) palette.primaryInk else palette.secondaryInk
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (selected) palette.primaryInk else palette.secondaryInk,
+                                maxLines = 1
                             )
                         }
                     }

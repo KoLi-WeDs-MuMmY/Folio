@@ -26,6 +26,13 @@ enum class WorkspaceRailTab {
     INSIGHTS
 }
 
+enum class LibraryFilterChip(val label: String) {
+    ALL("All"),
+    NOTES("Notes"),
+    PDFS("PDFs"),
+    VOICE("Voice")
+}
+
 data class FolderUiModel(
     val id: String,
     val name: String,
@@ -76,6 +83,7 @@ data class LibraryUiState(
     val searchQuery: String = "",
     val sortOrder: SortOrder = SortOrder.MODIFIED,
     val viewMode: LibraryViewMode = LibraryViewMode.GRID,
+    val activeFilterChip: LibraryFilterChip = LibraryFilterChip.ALL,
     val storageBreakdown: StorageBreakdown = StorageBreakdown(),
     val statusMessage: String? = null
 )

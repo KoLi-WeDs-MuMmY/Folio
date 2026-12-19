@@ -58,13 +58,13 @@ fun FloatingIslandSurface(
                         listOf(
                             Color(0xFF161920),
                             palette.islandTop,
-                            palette.islandBottom
+                            Color(0xFF0B0C10)
                         )
                     } else {
                         listOf(
                             Color(0xFFFFFFFF),
                             palette.islandTop,
-                            palette.islandBottom
+                            Color(0xFFFAFBFD)
                         )
                     }
                 )
@@ -74,7 +74,7 @@ fun FloatingIslandSurface(
                 brush = Brush.verticalGradient(
                     colors = if (palette.isDark) {
                         listOf(
-                            Color.White.copy(alpha = 0.22f),
+                            Color.White.copy(alpha = 0.24f),
                             Color.White.copy(alpha = 0.06f),
                             Color.White.copy(alpha = 0.02f)
                         )
@@ -104,7 +104,7 @@ fun FloatingIslandSurface(
                             )
                         } else {
                             listOf(
-                                Color.White.copy(alpha = 0.90f),
+                                Color.White.copy(alpha = 0.95f),
                                 Color.Transparent,
                                 Color(0xFF0F172A).copy(alpha = 0.05f)
                             )
@@ -125,7 +125,7 @@ fun FloatingIslandSurface(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (palette.isDark) 0.22f else 0.95f),
+                            Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.96f),
                             Color.Transparent
                         )
                     ),

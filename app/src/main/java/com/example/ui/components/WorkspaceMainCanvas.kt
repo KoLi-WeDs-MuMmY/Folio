@@ -1,14 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -29,17 +34,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
 import com.example.R
 import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryFilterChip
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.ui.theme.VellumMonoFamily
@@ -70,41 +78,69 @@ fun FolderBreadcrumbDropdown(
         currentFolderId == null && isUnfiledSelected -> stringResource(R.string.label_unfiled)
         else -> currentFolderName
     }
+    val activeFolderAccent = remember(currentFolderId, allFolders, palette.sageActive) {
+        val hex = allFolders.firstOrNull { it.id == currentFolderId }?.accentColorHex
+        if (hex != null) runCatching { Color(hex.toColorInt()) }.getOrElse { palette.sageActive }
+        else palette.sageActive
+    }
+    val wellBg = if (palette.isDark) Color(0xFF090B0E) else Color(0xFFE6ECF3)
+    val pillShape = RoundedCornerShape(14.dp)
 
-    Box(modifier = modifier) {
-        Row(
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        Box(
             modifier = Modifier
                 .height(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(pillShape)
                 .clickable { isDropdownExpanded = true }
-                .padding(horizontal = 8.dp)
                 .testTag("folder_breadcrumb_dropdown"),
-            verticalAlignment = Alignment.CenterVertically
+            contentAlignment = Alignment.CenterStart
         ) {
-            if (isTrashSelected && currentFolderId == null) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = null,
-                    tint = palette.errorRed,
-                    modifier = Modifier.size(18.dp)
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(pillShape)
+                    .background(wellBg.copy(alpha = if (palette.isDark) 0.9f else 0.92f))
+                    .border(
+                        width = 1.dp,
+                        color = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.cardBorder,
+                        shape = pillShape
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isTrashSelected && currentFolderId == null) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        tint = palette.errorRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(activeFolderAccent)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                AnimatedBreadcrumbTitle(
+                    title = displayTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = palette.primaryInk
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.cd_folder_dropdown),
+                    tint = palette.secondaryInk,
+                    modifier = Modifier.size(17.dp)
+                )
             }
-            AnimatedBreadcrumbTitle(
-                title = displayTitle,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 16.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = palette.primaryInk
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.cd_folder_dropdown),
-                tint = palette.secondaryInk,
-                modifier = Modifier.size(18.dp)
-            )
         }
 
         DropdownMenu(
@@ -248,41 +284,68 @@ fun WorkspaceMainCanvas(
     onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragCancel: () -> Unit,
     onWebReady: () -> Unit,
+    onQuickNoteClick: () -> Unit = {},
+    onVoiceNoteClick: () -> Unit = {},
+    onImportClick: () -> Unit = {},
+    onAskAiClick: () -> Unit = {},
+    onSelectFilterChip: (LibraryFilterChip) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    VellumLibraryWebViewPane(
-        isAmoledDark = settings.isAmoledDark,
-        cacheManager = cacheManager,
-        snapshotResult = webSnapshot,
-        onOpenFolder = onSelectFolder,
-        onFolderLongPress = { folderId, rect ->
-            (uiState.allFoldersFlat + uiState.trashedFolders)
-                .firstOrNull { it.id == folderId }
-                ?.let { onFolderLongClick(it, rect) }
-        },
-        onOpenDocument = { docId ->
-            val activeDoc = uiState.documents.firstOrNull { it.id == docId }
-            if (activeDoc != null) {
-                onDocumentClick(activeDoc)
-            } else {
-                // Tapping a trashed document opens its Restore / Delete Permanently options
-                uiState.trashedDocuments.firstOrNull { it.id == docId }?.let { onDocumentLongClick(it, null) }
-            }
-        },
-        onDocumentLongPress = { docId, rect ->
-            (uiState.documents + uiState.trashedDocuments)
-                .firstOrNull { it.id == docId }
-                ?.let { onDocumentLongClick(it, rect) }
-        },
-        onSetFilesViewMode = onSetFilesViewMode,
-        onCycleSortOrder = onCycleSortOrder,
-        onClearTag = onClearTag,
-        onEmptyTrash = onEmptyTrash,
-        onDropItemOnFolder = onDropItemOnFolder,
-        onExternalDragMove = onExternalDragMove,
-        onExternalDragEnd = onExternalDragEnd,
-        onExternalDragCancel = onExternalDragCancel,
-        onWebReady = onWebReady,
-        modifier = modifier
-    )
+    Column(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            QuickToolsStrip(
+                onQuickNoteClick = onQuickNoteClick,
+                onVoiceNoteClick = onVoiceNoteClick,
+                onImportClick = onImportClick,
+                onAskAiClick = onAskAiClick
+            )
+            LibraryFilterChipsRow(
+                activeChip = uiState.activeFilterChip,
+                onSelectChip = onSelectFilterChip
+            )
+        }
+
+        VellumLibraryWebViewPane(
+            isAmoledDark = settings.isAmoledDark,
+            cacheManager = cacheManager,
+            snapshotResult = webSnapshot,
+            onOpenFolder = onSelectFolder,
+            onFolderLongPress = { folderId, rect ->
+                (uiState.allFoldersFlat + uiState.trashedFolders)
+                    .firstOrNull { it.id == folderId }
+                    ?.let { onFolderLongClick(it, rect) }
+            },
+            onOpenDocument = { docId ->
+                val activeDoc = uiState.documents.firstOrNull { it.id == docId }
+                if (activeDoc != null) {
+                    onDocumentClick(activeDoc)
+                } else {
+                    // Tapping a trashed document opens its Restore / Delete Permanently options
+                    uiState.trashedDocuments.firstOrNull { it.id == docId }?.let { onDocumentLongClick(it, null) }
+                }
+            },
+            onDocumentLongPress = { docId, rect ->
+                (uiState.documents + uiState.trashedDocuments)
+                    .firstOrNull { it.id == docId }
+                    ?.let { onDocumentLongClick(it, rect) }
+            },
+            onSetFilesViewMode = onSetFilesViewMode,
+            onCycleSortOrder = onCycleSortOrder,
+            onClearTag = onClearTag,
+            onEmptyTrash = onEmptyTrash,
+            onDropItemOnFolder = onDropItemOnFolder,
+            onExternalDragMove = onExternalDragMove,
+            onExternalDragEnd = onExternalDragEnd,
+            onExternalDragCancel = onExternalDragCancel,
+            onWebReady = onWebReady,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        )
+    }
 }

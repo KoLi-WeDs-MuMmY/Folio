@@ -103,6 +103,7 @@ private fun StitchFileListRow(
     val badgeLabel = when {
         document.type == DocumentType.PDF -> "PDF"
         document.type == DocumentType.DOCX -> "DOCX"
+        document.type == DocumentType.VOICE -> "VOICE"
         document.vlmPath != null -> "VLM"
         else -> "NOTE"
     }
@@ -111,6 +112,7 @@ private fun StitchFileListRow(
         when (document.type) {
             DocumentType.PDF -> Color(0xFFE57373).copy(alpha = 0.16f) to Color(0xFFFCA5A5)
             DocumentType.DOCX -> Color(0xFF7BA6D4).copy(alpha = 0.16f) to Color(0xFFBAE6FD)
+            DocumentType.VOICE -> Color(0xFFD99B52).copy(alpha = 0.18f) to Color(0xFFFDE68A)
             DocumentType.NOTE -> if (safePageCount == 1) {
                 Color.White.copy(alpha = 0.08f) to Color(0xFFD1D5DB)
             } else {
@@ -121,6 +123,7 @@ private fun StitchFileListRow(
         when (document.type) {
             DocumentType.PDF -> Color(0xFFFDECEC) to Color(0xFF991B1B)
             DocumentType.DOCX -> Color(0xFFEAF1F8) to Color(0xFF1E3A5F)
+            DocumentType.VOICE -> Color(0xFFFEF3C7) to Color(0xFF92400E)
             DocumentType.NOTE -> if (safePageCount == 1) {
                 Color(0xFFF1F5F9) to Color(0xFF334155)
             } else {

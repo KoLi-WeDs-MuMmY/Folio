@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.database.DocumentEntity
+import com.example.core.database.DocumentType
 import com.example.core.database.FolderEntity
 import com.example.core.database.PageTemplate
 import com.example.core.settings.AccentPreset
 import com.example.core.settings.AutoSyncCadence
+import com.example.core.settings.CardSizeMode
 import com.example.core.settings.PressureCurve
 import com.example.core.settings.SettingsRepository
 import com.example.core.settings.StorageBreakdown
@@ -17,6 +19,7 @@ import com.example.feature.library.data.LibraryRepository
 import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryFilterChip
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SortOrder
@@ -51,6 +54,7 @@ class LibraryViewModel(
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val isUnfiledSelectedFlow = MutableStateFlow(false)
     private val isTrashSelectedFlow = MutableStateFlow(false)
+    private val activeFilterChipFlow = MutableStateFlow(LibraryFilterChip.ALL)
 
     val webCacheManager: LibraryWebCacheManager
         get() = repository.webCacheManager
@@ -70,7 +74,8 @@ class LibraryViewModel(
         val viewMode: LibraryViewMode,
         val selectedTag: String?,
         val storageBreakdown: StorageBreakdown,
-        val statusMessage: String?
+        val statusMessage: String?,
+        val activeFilterChip: LibraryFilterChip
     )
 
     private val controlStateFlow = combine(
@@ -81,7 +86,8 @@ class LibraryViewModel(
         viewModeFlow,
         selectedTagFlow,
         storageBreakdownFlow,
-        statusMessageFlow
+        statusMessageFlow,
+        activeFilterChipFlow
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         ControlState(
@@ -92,7 +98,8 @@ class LibraryViewModel(
             viewMode = values[4] as LibraryViewMode,
             selectedTag = values[5] as String?,
             storageBreakdown = values[6] as StorageBreakdown,
-            statusMessage = values[7] as String?
+            statusMessage = values[7] as String?,
+            activeFilterChip = values[8] as LibraryFilterChip
         )
     }
 
@@ -179,6 +186,10 @@ class LibraryViewModel(
     fun selectTag(tag: String?) {
         isTrashSelectedFlow.value = false
         selectedTagFlow.value = if (selectedTagFlow.value == tag) null else tag
+    }
+
+    fun selectFilterChip(chip: LibraryFilterChip) {
+        activeFilterChipFlow.value = chip
     }
 
     fun toggleFolderExpanded(folderId: String) {
@@ -297,6 +308,33 @@ class LibraryViewModel(
         )
     }
 
+    fun createVoiceNote(
+        title: String,
+        folderId: String?,
+        durationSeconds: Int,
+        sourceAudioFile: File,
+        onCreated: ((String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val docId = repository.createVoiceNote(
+                title = title,
+                folderId = folderId,
+                durationSeconds = durationSeconds,
+                sourceAudioFile = sourceAudioFile
+            )
+            sourceAudioFile.delete()
+            refreshStorageStats()
+            if (docId != null) {
+                statusMessageFlow.value = "Saved voice note"
+                onCreated?.invoke(docId)
+            } else {
+                statusMessageFlow.value = "Could not save voice note"
+            }
+        }
+    }
+
+    fun getVoiceNoteFile(docId: String): File = repository.getVoiceNoteFile(docId)
+
     fun importVlmUri(uri: Uri, targetFolderId: String? = currentFolderIdFlow.value, onImported: (String) -> Unit) {
         viewModelScope.launch {
             val importedId = repository.importVlmFromUri(uri, targetFolderId)
@@ -374,6 +412,14 @@ class LibraryViewModel(
 
     fun setLaunchSoundEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setLaunchSoundEnabled(enabled) }
+    }
+
+    fun setCardSizeMode(mode: CardSizeMode) {
+        viewModelScope.launch { settingsRepository.setCardSizeMode(mode) }
+    }
+
+    fun showStatusMessage(message: String) {
+        statusMessageFlow.value = message
     }
 
     fun updateSearchQuery(query: String) {
@@ -593,6 +639,13 @@ class LibraryViewModel(
                 doc.tagsCsv.split(',').any { it.trim().equals(controls.selectedTag, ignoreCase = true) }
             }
             else -> docsByFolder[effectiveFolderId].orEmpty()
+        }.let { docs ->
+            when (controls.activeFilterChip) {
+                LibraryFilterChip.ALL -> docs
+                LibraryFilterChip.NOTES -> docs.filter { it.type == DocumentType.NOTE || it.type == DocumentType.DOCX }
+                LibraryFilterChip.PDFS -> docs.filter { it.type == DocumentType.PDF }
+                LibraryFilterChip.VOICE -> docs.filter { it.type == DocumentType.VOICE }
+            }
         }
 
         val sortedDocs = sortAndMapDocs(filteredDocs, controls.sortOrder)
@@ -647,6 +700,7 @@ class LibraryViewModel(
             searchQuery = controls.searchQuery,
             sortOrder = controls.sortOrder,
             viewMode = controls.viewMode,
+            activeFilterChip = controls.activeFilterChip,
             storageBreakdown = controls.storageBreakdown,
             statusMessage = controls.statusMessage
         )

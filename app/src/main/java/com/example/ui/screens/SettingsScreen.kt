@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.Backup
@@ -54,12 +56,10 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,6 +91,7 @@ import com.example.R
 import com.example.core.database.PageTemplate
 import com.example.core.settings.AccentPreset
 import com.example.core.settings.AutoSyncCadence
+import com.example.core.settings.CardSizeMode
 import com.example.core.settings.PressureCurve
 import com.example.core.settings.SettingsCategory
 import com.example.core.settings.StorageBreakdown
@@ -146,7 +147,7 @@ private enum class SettingsDetailPage(
         SettingsCategory.APPEARANCE,
         "Launch Sound",
         "Control the soft opening chime played on media volume.",
-        Icons.Outlined.VolumeUp
+        Icons.AutoMirrored.Outlined.VolumeUp
     ),
     PALM_REJECTION(
         SettingsCategory.CANVAS_STYLUS,
@@ -178,11 +179,17 @@ private enum class SettingsDetailPage(
         "Display notebooks as large cover cards or compact rows.",
         Icons.Outlined.GridView
     ),
+    CARD_SIZE(
+        SettingsCategory.LIBRARY_FOLDERS,
+        "Card Size",
+        "Switch between Large (196×222) and Compact (158px) grid cards.",
+        Icons.Outlined.AutoAwesomeMosaic
+    ),
     SORT_ORDER(
         SettingsCategory.LIBRARY_FOLDERS,
         "Default Sort Order",
         "Choose how folders and files are ordered in the library.",
-        Icons.Outlined.Sort
+        Icons.AutoMirrored.Outlined.Sort
     ),
     FOLDER_PREVIEWS(
         SettingsCategory.LIBRARY_FOLDERS,
@@ -236,6 +243,7 @@ fun SettingsScreen(
     onSetAutoCollapseToolbar: (Boolean) -> Unit,
     onSetDefaultViewMode: (LibraryViewMode) -> Unit,
     onSetDefaultSortOrder: (SortOrder) -> Unit,
+    onSetCardSizeMode: (CardSizeMode) -> Unit = {},
     onSetLiveFolderPreviews: (Boolean) -> Unit,
     onSetAutoSyncCadence: (AutoSyncCadence) -> Unit,
     onShareBackupArchive: () -> Unit,
@@ -405,6 +413,7 @@ fun SettingsScreen(
                             onSetAutoCollapseToolbar = onSetAutoCollapseToolbar,
                             onSetDefaultViewMode = onSetDefaultViewMode,
                             onSetDefaultSortOrder = onSetDefaultSortOrder,
+                            onSetCardSizeMode = onSetCardSizeMode,
                             onSetLiveFolderPreviews = onSetLiveFolderPreviews,
                             onSetAutoSyncCadence = onSetAutoSyncCadence,
                             onShareBackupArchive = onShareBackupArchive,
@@ -436,8 +445,8 @@ private fun SettingsHubContent(
                 settings.pressureCurve.label
             )
             SettingsCategory.LIBRARY_FOLDERS -> Pair(
-                "Default layout, sort order, and live folder covers",
-                if (settings.defaultViewMode == LibraryViewMode.GRID) "Grid" else "List"
+                "Default layout, card size, sort order, and folder covers",
+                "${if (settings.defaultViewMode == LibraryViewMode.GRID) "Grid" else "List"} · ${settings.cardSizeMode.shortLabel}"
             )
             SettingsCategory.SYNC_BACKUP -> Pair(
                 "Cloud status, sync cadence, and .vlm archive export",
@@ -533,6 +542,7 @@ private fun SettingsCategorySubList(
             SettingsDetailPage.PAPER_TEMPLATE -> settings.defaultTemplate.name.lowercase().replaceFirstChar { it.uppercase() }
             SettingsDetailPage.TOOLBAR_BEHAVIOR -> if (settings.autoCollapseToolbar) "Auto" else "Pinned"
             SettingsDetailPage.FILES_VIEW -> if (settings.defaultViewMode == LibraryViewMode.GRID) "Grid" else "List"
+            SettingsDetailPage.CARD_SIZE -> settings.cardSizeMode.shortLabel
             SettingsDetailPage.SORT_ORDER -> settings.defaultSortOrder.label
             SettingsDetailPage.FOLDER_PREVIEWS -> if (settings.liveFolderPreviews) "On" else "Off"
             SettingsDetailPage.SYNC_CADENCE -> settings.autoSyncCadence.label
@@ -573,6 +583,7 @@ private fun SettingsDetailContent(
     onSetAutoCollapseToolbar: (Boolean) -> Unit,
     onSetDefaultViewMode: (LibraryViewMode) -> Unit,
     onSetDefaultSortOrder: (SortOrder) -> Unit,
+    onSetCardSizeMode: (CardSizeMode) -> Unit,
     onSetLiveFolderPreviews: (Boolean) -> Unit,
     onSetAutoSyncCadence: (AutoSyncCadence) -> Unit,
     onShareBackupArchive: () -> Unit,
@@ -742,6 +753,22 @@ private fun SettingsDetailContent(
                         },
                         onSelect = onSetDefaultViewMode,
                         tagPrefix = "view_mode"
+                    )
+                }
+
+                SettingsDetailPage.CARD_SIZE -> {
+                    VerticalChoiceList(
+                        options = CardSizeMode.entries,
+                        selected = settings.cardSizeMode,
+                        titleFor = { it.label },
+                        descriptionFor = {
+                            when (it) {
+                                CardSizeMode.LARGE -> "Showcase 196×222 squircle cards with wider 32px grid gaps"
+                                CardSizeMode.COMPACT -> "Fit more folders and files per row (144–168px cards)"
+                            }
+                        },
+                        onSelect = onSetCardSizeMode,
+                        tagPrefix = "card_size"
                     )
                 }
 

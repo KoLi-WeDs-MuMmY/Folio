@@ -5,7 +5,8 @@ import androidx.room.TypeConverter
 enum class DocumentType {
     NOTE,
     PDF,
-    DOCX
+    DOCX,
+    VOICE
 }
 
 enum class PageTemplate {

@@ -137,7 +137,8 @@ fun KnowledgeBaseSidebar(
             Text(
                 text = stringResource(R.string.label_library),
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 18.sp,
+                    fontFamily = EditorialSerifFamily,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = if (currentFolderId == null && !isUnfiledSelected && !isTrashSelected) {
@@ -333,17 +334,18 @@ private fun SegmentedFoldersTagsControl(
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
+    val wellBg = if (palette.isDark) Color(0xFF090B0E) else Color(0xFFE6ECF3)
     BoxWithConstraints(
         modifier = modifier
-            .height(48.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(palette.recessedWell)
+            .background(wellBg)
             .border(
                 width = 1.dp,
                 color = if (palette.isDark) Color.White.copy(alpha = 0.06f) else palette.cardBorder,
                 shape = RoundedCornerShape(14.dp)
             )
-            .padding(4.dp)
+            .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / 2
         val indicatorOffset by animateDpAsState(
@@ -379,6 +381,7 @@ private fun SegmentedFoldersTagsControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .minimumInteractiveComponentSize()
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onModeSelected(SidebarFilterMode.FOLDERS) }
@@ -396,6 +399,7 @@ private fun SegmentedFoldersTagsControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .minimumInteractiveComponentSize()
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onModeSelected(SidebarFilterMode.TAGS) }

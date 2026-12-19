@@ -50,12 +50,15 @@ import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryFilterChip
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SidebarFilterMode
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
+import com.example.ui.components.NewNoteGradientPill
+import com.example.ui.components.ThemeSegmentedPill
 import com.example.ui.components.WorkspaceMainCanvas
 import com.example.ui.theme.VellumTheme
 
@@ -90,7 +93,7 @@ fun Landscape16x9Screen(
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
     onToggleSidebar: () -> Unit,
-    onToggleTheme: () -> Unit,
+    onToggleTheme: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onCycleSortOrder: () -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
@@ -100,10 +103,15 @@ fun Landscape16x9Screen(
     onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragCancel: () -> Unit,
-    onWebReady: () -> Unit
+    onWebReady: () -> Unit,
+    onQuickNoteClick: () -> Unit = {},
+    onVoiceNoteClick: () -> Unit = {},
+    onImportClick: () -> Unit = {},
+    onAskAiClick: () -> Unit = {},
+    onSelectFilterChip: (LibraryFilterChip) -> Unit = {}
 ) {
     val palette = VellumTheme.palette
-    val sidebarWidth = 278.dp
+    val sidebarWidth = 284.dp
     val islandGap = 14.dp
     val animatedSidebarSlotWidth by animateDpAsState(
         targetValue = if (isSidebarVisible) sidebarWidth + islandGap else 0.dp,
@@ -129,7 +137,7 @@ fun Landscape16x9Screen(
             shadowElevation = if (palette.isDark) 18.dp else 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(62.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -167,54 +175,18 @@ fun Landscape16x9Screen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                IconButton(
-                    onClick = onToggleTheme,
-                    modifier = Modifier.testTag("topbar_theme_toggle_button")
-                ) {
-                    Icon(
-                        imageVector = if (settings.isAmoledDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        contentDescription = stringResource(R.string.cd_toggle_theme),
-                        tint = palette.secondaryInk,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                ThemeSegmentedPill(
+                    isAmoledDark = settings.isAmoledDark,
+                    compact = false,
+                    onSelectDark = onToggleTheme
+                )
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.sageAccent,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .padding(vertical = 4.dp)
-                        .shadow(
-                            elevation = if (palette.isDark) 8.dp else 6.dp,
-                            shape = RoundedCornerShape(14.dp),
-                            ambientColor = palette.sageAccent.copy(alpha = 0.45f),
-                            spotColor = palette.sageAccent.copy(alpha = 0.45f)
-                        )
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onAddClick)
-                        .testTag("topbar_new_note_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = null,
-                            tint = Color(0xFFF5F5F7),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.action_new_note),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF5F5F7)
-                        )
-                    }
-                }
+                NewNoteGradientPill(
+                    compact = false,
+                    onClick = onAddClick
+                )
             }
         }
 
@@ -292,7 +264,12 @@ fun Landscape16x9Screen(
                     onExternalDragMove = onExternalDragMove,
                     onExternalDragEnd = onExternalDragEnd,
                     onExternalDragCancel = onExternalDragCancel,
-                    onWebReady = onWebReady
+                    onWebReady = onWebReady,
+                    onQuickNoteClick = onQuickNoteClick,
+                    onVoiceNoteClick = onVoiceNoteClick,
+                    onImportClick = onImportClick,
+                    onAskAiClick = onAskAiClick,
+                    onSelectFilterChip = onSelectFilterChip
                 )
             }
         }

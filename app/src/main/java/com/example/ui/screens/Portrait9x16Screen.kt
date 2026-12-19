@@ -49,12 +49,15 @@ import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.data.LibraryWebCacheManager
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
+import com.example.feature.library.model.LibraryFilterChip
 import com.example.feature.library.model.LibraryUiState
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SidebarFilterMode
 import com.example.ui.components.FloatingIslandSurface
 import com.example.ui.components.FolderBreadcrumbDropdown
 import com.example.ui.components.KnowledgeBaseSidebar
+import com.example.ui.components.NewNoteGradientPill
+import com.example.ui.components.ThemeSegmentedPill
 import com.example.ui.components.WorkspaceMainCanvas
 import com.example.ui.theme.VellumTheme
 import kotlinx.coroutines.launch
@@ -86,7 +89,7 @@ fun Portrait9x16Screen(
     onSelectTag: (String) -> Unit,
     onClearTag: () -> Unit,
     onAddClick: () -> Unit,
-    onToggleTheme: () -> Unit,
+    onToggleTheme: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onCycleSortOrder: () -> Unit,
     onSetFilesViewMode: (LibraryViewMode) -> Unit,
@@ -96,7 +99,12 @@ fun Portrait9x16Screen(
     onExternalDragMove: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragEnd: (itemType: String, itemId: String, rootPos: Offset) -> Unit,
     onExternalDragCancel: () -> Unit,
-    onWebReady: () -> Unit
+    onWebReady: () -> Unit,
+    onQuickNoteClick: () -> Unit = {},
+    onVoiceNoteClick: () -> Unit = {},
+    onImportClick: () -> Unit = {},
+    onAskAiClick: () -> Unit = {},
+    onSelectFilterChip: (LibraryFilterChip) -> Unit = {}
 ) {
     val palette = VellumTheme.palette
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -114,7 +122,7 @@ fun Portrait9x16Screen(
                 drawerContentColor = palette.primaryInk,
                 drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                 modifier = Modifier
-                    .width(308.dp)
+                    .width(312.dp)
                     .fillMaxHeight()
             ) {
                 KnowledgeBaseSidebar(
@@ -188,7 +196,7 @@ fun Portrait9x16Screen(
                 shadowElevation = if (palette.isDark) 18.dp else 14.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
+                    .height(62.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -229,52 +237,18 @@ fun Portrait9x16Screen(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    IconButton(
-                        onClick = onToggleTheme,
-                        modifier = Modifier.testTag("topbar_theme_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (settings.isAmoledDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                            contentDescription = stringResource(R.string.cd_toggle_theme),
-                            tint = palette.secondaryInk,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    ThemeSegmentedPill(
+                        isAmoledDark = settings.isAmoledDark,
+                        compact = true,
+                        onSelectDark = onToggleTheme
+                    )
 
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.sageAccent,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .padding(vertical = 5.dp)
-                            .shadow(
-                                elevation = if (palette.isDark) 8.dp else 6.dp,
-                                shape = RoundedCornerShape(14.dp),
-                                ambientColor = palette.sageAccent.copy(alpha = 0.45f),
-                                spotColor = palette.sageAccent.copy(alpha = 0.45f)
-                            )
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onAddClick)
-                            .testTag("topbar_new_note_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = null,
-                                tint = Color(0xFFF5F5F7),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.action_new_note),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF5F5F7)
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    NewNoteGradientPill(
+                        compact = true,
+                        onClick = onAddClick
+                    )
                 }
             }
 
@@ -305,7 +279,12 @@ fun Portrait9x16Screen(
                     onExternalDragMove = onExternalDragMove,
                     onExternalDragEnd = onExternalDragEnd,
                     onExternalDragCancel = onExternalDragCancel,
-                    onWebReady = onWebReady
+                    onWebReady = onWebReady,
+                    onQuickNoteClick = onQuickNoteClick,
+                    onVoiceNoteClick = onVoiceNoteClick,
+                    onImportClick = onImportClick,
+                    onAskAiClick = onAskAiClick,
+                    onSelectFilterChip = onSelectFilterChip
                 )
             }
         }

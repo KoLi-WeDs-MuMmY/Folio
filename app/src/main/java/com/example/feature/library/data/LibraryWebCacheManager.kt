@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.core.database.DocumentEntity
 import com.example.core.database.DocumentType
 import com.example.core.database.FolderEntity
+import com.example.core.settings.CardSizeMode
 import com.example.core.settings.VellumSettingsState
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
@@ -136,10 +137,13 @@ class LibraryWebCacheManager(private val appContext: Context) {
 
         val themeMode = if (settings.isAmoledDark) "amoled" else "light"
         val viewMode = if (uiState.viewMode == LibraryViewMode.LIST) "list" else "grid"
+        val cardSizeMode = if (settings.cardSizeMode == CardSizeMode.COMPACT) "compact" else "large"
         val frostedIntensity = if (settings.frostedBlurEnabled) settings.frostedGlassIntensity else 0.25f
 
         val root = JSONObject().apply {
             put("themeMode", themeMode)
+            put("cardSizeMode", cardSizeMode)
+            put("activeFilter", uiState.activeFilterChip.name)
             put("frostedBlurEnabled", settings.frostedBlurEnabled)
             put("frostedGlassIntensity", frostedIntensity.toDouble())
             put("currentFolderId", if (isTrashSelected) JSONObject.NULL else (uiState.currentFolderId ?: JSONObject.NULL))
@@ -309,20 +313,38 @@ class LibraryWebCacheManager(private val appContext: Context) {
         val accent = when (doc.type) {
             DocumentType.PDF -> "pdf"
             DocumentType.DOCX -> "docx"
+            DocumentType.VOICE -> "voice"
             DocumentType.NOTE -> if (doc.pageCount <= 1 && doc.title.contains("Scratchpad", ignoreCase = true)) "neutral" else "note"
+        }
+        val durationSec = doc.tags
+            .firstOrNull { it.startsWith("dur:") }
+            ?.removePrefix("dur:")
+            ?.toIntOrNull()
+        val durationLabel = durationSec?.let { sec ->
+            val m = sec / 60
+            val s = sec % 60
+            "%d:%02d".format(m, s)
         }
         val restRotations = arrayOf("-1deg", "0.8deg", "-0.6deg", "1.2deg")
         val restRot = restRotations[abs(doc.id.hashCode()) % restRotations.size]
         val subtitle = when {
+            doc.type == DocumentType.VOICE -> "Audio recording"
             coverUrl != null -> "Cached cover"
             doc.pageCount <= 1 -> "Single sheet"
             else -> doc.lastModifiedFormatted
         }
         val doodleKind = when {
+            doc.type == DocumentType.VOICE -> "waveform"
             doc.type == DocumentType.PDF -> "ruled_bars"
             doc.type == DocumentType.DOCX -> "ruled_dots"
             doc.pageCount <= 1 -> "flower"
             else -> "flow"
+        }
+        val pageLabel = if (doc.type == DocumentType.VOICE) "audio" else "p. 1"
+        val pagesBadge = when {
+            doc.type == DocumentType.VOICE -> durationLabel ?: "m4a"
+            doc.pageCount == 1 -> "1 pg"
+            else -> "${doc.pageCount} pgs"
         }
 
         val built = JSONObject().apply {
@@ -333,8 +355,8 @@ class LibraryWebCacheManager(private val appContext: Context) {
             put("accent", accent)
             put("thickness", thickness)
             put("pageCount", doc.pageCount)
-            put("pageLabel", "p. 1")
-            put("pagesBadge", if (doc.pageCount == 1) "1 pg" else "${doc.pageCount} pgs")
+            put("pageLabel", pageLabel)
+            put("pagesBadge", pagesBadge)
             put("subtitle", subtitle)
             put("modifiedLabel", doc.lastModifiedFormatted)
             put("restRot", restRot)

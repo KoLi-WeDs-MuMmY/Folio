@@ -572,6 +572,15 @@
       return `<img class="cute-cover-img" src="${escapeHtml(doc.coverUrl)}" alt="" loading="eager" decoding="async" onerror="this.parentElement.classList.remove('has-cover'); this.parentElement.classList.add('cute-ruled'); this.parentElement.innerHTML='<div class=\\'cute-lines-col\\'><div class=\\'cute-line\\' style=\\'width:48%;background:var(--cute-accent);opacity:0.75;\\'></div><div class=\\'cute-line\\' style=\\'width:86%;\\'></div><div class=\\'cute-line\\' style=\\'width:72%;\\'></div><div class=\\'cute-line\\' style=\\'width:80%;\\'></div></div>';">`;
     }
 
+    if (doc.doodleKind === 'waveform') {
+      const heights = [14, 28, 18, 42, 34, 50, 26, 38, 20, 30, 16];
+      const bars = heights.map((h, idx) => {
+        const op = (0.48 + ((idx % 3) * 0.18)).toFixed(2);
+        return `<span class="cute-wave-bar" style="height:${h}px;opacity:${op};"></span>`;
+      }).join('');
+      return `<div class="cute-wave-bars" aria-hidden="true">${bars}</div>`;
+    }
+
     if (doc.doodleKind === 'ruled_dots') {
       return `<div class="cute-dots-col">
         <div class="cute-dot-row"><span class="cute-dot"></span><div class="cute-line" style="width: 74%;"></div></div>
@@ -626,7 +635,7 @@
     const canvasClasses = ['cute-sheet-canvas'];
     if (doc.coverUrl) {
       canvasClasses.push('has-cover');
-    } else if (doc.doodleKind === 'flow' || doc.doodleKind === 'flower') {
+    } else if (doc.doodleKind === 'flow' || doc.doodleKind === 'flower' || doc.doodleKind === 'waveform') {
       canvasClasses.push('center-svg');
     } else {
       canvasClasses.push('cute-ruled');
@@ -653,6 +662,8 @@
         </div>
       </div>
     `;
+
+    attachPenMouseTilt(card);
 
     attachTouchGesture(card, {
       itemType: 'document',
@@ -701,6 +712,7 @@
     if (!snapshot) return;
     if (snapshot.snapshotHash && snapshot.snapshotHash === lastRenderedHash) {
       window.setTheme(snapshot.themeMode || 'amoled');
+      window.setCardSize(snapshot.cardSizeMode || 'large');
       signalReadyOnce();
       return;
     }
@@ -712,6 +724,7 @@
     currentSnapshot = snapshot;
 
     window.setTheme(snapshot.themeMode || 'amoled');
+    window.setCardSize(snapshot.cardSizeMode || 'large');
 
     const isTrashView = Boolean(snapshot.isTrashSelected);
 
@@ -751,7 +764,11 @@
 
     const foldersSection = document.getElementById('folders-section');
     const foldersGrid = document.getElementById('folders-grid');
+    const foldersCountBadge = document.getElementById('folders-count-badge');
     const folders = snapshot.folders || [];
+    if (foldersCountBadge) {
+      foldersCountBadge.textContent = String(folders.length);
+    }
     if (folders.length === 0) {
       foldersSection.hidden = true;
       foldersGrid.innerHTML = '';
@@ -843,6 +860,14 @@
     document.documentElement.classList.toggle('vellum-light', isLight);
     document.documentElement.classList.toggle('dark', !isLight);
     document.body.classList.toggle('vellum-light', isLight);
+  };
+
+  window.setCardSize = function setCardSize(mode) {
+    const isCompact = mode === 'compact';
+    document.documentElement.classList.toggle('vellum-size-compact', isCompact);
+    document.documentElement.classList.toggle('vellum-size-large', !isCompact);
+    document.body.classList.toggle('vellum-size-compact', isCompact);
+    document.body.classList.toggle('vellum-size-large', !isCompact);
   };
 
   window.renderVellumSnapshot = function renderVellumSnapshot(payload) {

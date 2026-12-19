@@ -1,6 +1,8 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
@@ -35,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.database.DocumentType
 import com.example.core.database.VellumDatabase
 import com.example.core.settings.SettingsRepository
 import com.example.feature.editor.ui.NoteCanvasScreen
@@ -54,6 +58,8 @@ import com.example.ui.components.FloatingFolderOptionsContent
 import com.example.ui.components.FloatingItemOptionsPopover
 import com.example.ui.components.TrashConfirmBottomSheet
 import com.example.ui.components.VellumLaunchOverlay
+import com.example.ui.components.VoicePlayerBottomSheet
+import com.example.ui.components.VoiceRecorderBottomSheet
 import com.example.ui.screens.Landscape16x9Screen
 import com.example.ui.screens.Portrait9x16Screen
 import com.example.ui.screens.SettingsScreen
@@ -168,8 +174,13 @@ class MainActivity : ComponentActivity() {
         if (!file.exists()) return
         val authority = "${packageName}.fileprovider"
         val contentUri = FileProvider.getUriForFile(this, authority, file)
+        val mimeType = if (file.extension.equals("m4a", ignoreCase = true)) {
+            "audio/mp4"
+        } else {
+            "application/zip"
+        }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -215,10 +226,45 @@ private fun VellumRootHost(
     var editingFolderOptions by remember { mutableStateOf<AnchoredFolderOptions?>(null) }
     var actionsDocOptions by remember { mutableStateOf<AnchoredDocOptions?>(null) }
     var showEmptyTrashSheet by remember { mutableStateOf(false) }
+    var showVoiceRecorderSheet by remember { mutableStateOf(false) }
+    var playingVoiceDoc by remember { mutableStateOf<DocumentUiModel?>(null) }
+
+    val micPermissionDeniedMsg = context.getString(R.string.msg_mic_permission_denied)
+    val askAiComingSoonMsg = context.getString(R.string.msg_ask_ai_coming_soon)
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted: Boolean ->
+        if (granted) {
+            showVoiceRecorderSheet = true
+        } else {
+            libraryViewModel.showStatusMessage(micPermissionDeniedMsg)
+        }
+    }
+
+    val openVoiceRecorderWithPermission: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            showVoiceRecorderSheet = true
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val openDocumentInCanvas: (String) -> Unit = { docId ->
         editorViewModel.openDocument(docId, fallbackTemplate = settings.defaultTemplate)
         currentRoute = AppRoute.Editor(docId)
+    }
+
+    val openDocumentSmart: (DocumentUiModel) -> Unit = { doc ->
+        if (doc.type == DocumentType.VOICE) {
+            playingVoiceDoc = doc
+        } else {
+            openDocumentInCanvas(doc.id)
+        }
     }
 
     val openVlmPickerLauncher = rememberLauncherForActivityResult(
@@ -229,6 +275,12 @@ private fun VellumRootHost(
                 openDocumentInCanvas(newId)
             }
         }
+    }
+
+    val launchImportPicker: () -> Unit = {
+        openVlmPickerLauncher.launch(
+            arrayOf("application/pdf", "application/zip", "application/octet-stream", "*/*")
+        )
     }
 
     val saveBackupDocumentLauncher = rememberLauncherForActivityResult(
@@ -406,14 +458,14 @@ private fun VellumRootHost(
                                     showCreateSheet = true
                                 },
                                 onToggleSidebar = { isSidebarVisible = !isSidebarVisible },
-                                onToggleTheme = { libraryViewModel.setAmoledDark(!settings.isAmoledDark) },
+                                onToggleTheme = { dark -> libraryViewModel.setAmoledDark(dark) },
                                 onOpenSettings = {
                                     libraryViewModel.refreshStorageStats()
                                     currentRoute = AppRoute.Settings
                                 },
                                 onCycleSortOrder = handleCycleSortOrder,
                                 onSetFilesViewMode = libraryViewModel::updateViewMode,
-                                onDocumentClick = { doc -> openDocumentInCanvas(doc.id) },
+                                onDocumentClick = openDocumentSmart,
                                 onDocumentLongClick = { doc, rect ->
                                     editingFolderOptions = null
                                     actionsDocOptions = AnchoredDocOptions(doc, rect)
@@ -422,7 +474,17 @@ private fun VellumRootHost(
                                 onExternalDragMove = handleExternalDragMove,
                                 onExternalDragEnd = handleExternalDragEnd,
                                 onExternalDragCancel = { hoveredDropTargetKey = null },
-                                onWebReady = { isWebReady = true }
+                                onWebReady = { isWebReady = true },
+                                onQuickNoteClick = {
+                                    val targetId = if (isTrashSelected) null else uiState.currentFolderId
+                                    libraryViewModel.createQuickScratchpad(targetId) { newId ->
+                                        openDocumentInCanvas(newId)
+                                    }
+                                },
+                                onVoiceNoteClick = openVoiceRecorderWithPermission,
+                                onImportClick = launchImportPicker,
+                                onAskAiClick = { libraryViewModel.showStatusMessage(askAiComingSoonMsg) },
+                                onSelectFilterChip = libraryViewModel::selectFilterChip
                             )
                         } else {
                             Portrait9x16Screen(
@@ -454,14 +516,14 @@ private fun VellumRootHost(
                                     createParentFolderNameOverride = null
                                     showCreateSheet = true
                                 },
-                                onToggleTheme = { libraryViewModel.setAmoledDark(!settings.isAmoledDark) },
+                                onToggleTheme = { dark -> libraryViewModel.setAmoledDark(dark) },
                                 onOpenSettings = {
                                     libraryViewModel.refreshStorageStats()
                                     currentRoute = AppRoute.Settings
                                 },
                                 onCycleSortOrder = handleCycleSortOrder,
                                 onSetFilesViewMode = libraryViewModel::updateViewMode,
-                                onDocumentClick = { doc -> openDocumentInCanvas(doc.id) },
+                                onDocumentClick = openDocumentSmart,
                                 onDocumentLongClick = { doc, rect ->
                                     editingFolderOptions = null
                                     actionsDocOptions = AnchoredDocOptions(doc, rect)
@@ -470,7 +532,17 @@ private fun VellumRootHost(
                                 onExternalDragMove = handleExternalDragMove,
                                 onExternalDragEnd = handleExternalDragEnd,
                                 onExternalDragCancel = { hoveredDropTargetKey = null },
-                                onWebReady = { isWebReady = true }
+                                onWebReady = { isWebReady = true },
+                                onQuickNoteClick = {
+                                    val targetId = if (isTrashSelected) null else uiState.currentFolderId
+                                    libraryViewModel.createQuickScratchpad(targetId) { newId ->
+                                        openDocumentInCanvas(newId)
+                                    }
+                                },
+                                onVoiceNoteClick = openVoiceRecorderWithPermission,
+                                onImportClick = launchImportPicker,
+                                onAskAiClick = { libraryViewModel.showStatusMessage(askAiComingSoonMsg) },
+                                onSelectFilterChip = libraryViewModel::selectFilterChip
                             )
                         }
                     }
@@ -504,6 +576,7 @@ private fun VellumRootHost(
                             onSetAutoCollapseToolbar = libraryViewModel::setAutoCollapseToolbar,
                             onSetDefaultViewMode = libraryViewModel::updateViewMode,
                             onSetDefaultSortOrder = libraryViewModel::updateSortOrder,
+                            onSetCardSizeMode = libraryViewModel::setCardSizeMode,
                             onSetLiveFolderPreviews = libraryViewModel::setLiveFolderPreviews,
                             onSetAutoSyncCadence = libraryViewModel::setAutoSyncCadence,
                             onShareBackupArchive = {
@@ -585,7 +658,7 @@ private fun VellumRootHost(
                     allFolders = uiState.allFoldersFlat,
                     onOpenInCanvas = {
                         actionsDocOptions = null
-                        openDocumentInCanvas(docForActions.id)
+                        openDocumentSmart(docForActions)
                     },
                     onRenameDocument = { newTitle ->
                         libraryViewModel.renameDocument(docForActions.id, newTitle)
@@ -597,9 +670,11 @@ private fun VellumRootHost(
                     },
                     onExportDocument = {
                         val title = docForActions.title
+                        val isVoice = docForActions.type == DocumentType.VOICE
                         actionsDocOptions = null
                         libraryViewModel.exportDocumentToFile(docForActions.id) { file, shareTitle ->
-                            onShareFile(file, "Export $title.vlm ($shareTitle)")
+                            val ext = if (isVoice) "m4a" else "vlm"
+                            onShareFile(file, "Export $title.$ext ($shareTitle)")
                         }
                     },
                     onMoveToFolder = { targetId ->
@@ -679,6 +754,44 @@ private fun VellumRootHost(
                 showEmptyTrashSheet = false
             },
             onDismiss = { showEmptyTrashSheet = false }
+        )
+    }
+
+    if (showVoiceRecorderSheet) {
+        val targetParentId = if (isTrashSelected) null else uiState.currentFolderId
+        val targetFolderName = if (isTrashSelected) "Library" else uiState.currentFolderName
+        VoiceRecorderBottomSheet(
+            targetFolderName = targetFolderName,
+            onDismiss = { showVoiceRecorderSheet = false },
+            onSaveRecording = { title, durationSeconds, tempFile ->
+                showVoiceRecorderSheet = false
+                libraryViewModel.createVoiceNote(
+                    title = title,
+                    folderId = targetParentId,
+                    durationSeconds = durationSeconds,
+                    sourceAudioFile = tempFile
+                )
+            }
+        )
+    }
+
+    val voiceDoc = playingVoiceDoc
+    if (voiceDoc != null) {
+        val audioFile = remember(voiceDoc.id) {
+            libraryViewModel.getVoiceNoteFile(voiceDoc.id)
+        }
+        VoicePlayerBottomSheet(
+            document = voiceDoc,
+            audioFile = audioFile,
+            onDismiss = { playingVoiceDoc = null },
+            onMoveToTrash = {
+                libraryViewModel.trashDocument(voiceDoc.id)
+                playingVoiceDoc = null
+            },
+            onRename = { newTitle ->
+                libraryViewModel.renameDocument(voiceDoc.id, newTitle)
+                playingVoiceDoc = voiceDoc.copy(title = newTitle)
+            }
         )
     }
 }

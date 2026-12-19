@@ -47,4 +47,13 @@
     <string name="cd_smart_tape">Smart tape masking tool</string>
     <string name="cd_document_options">Document options</string>
     <string name="cd_empty_trash">Empty Trash bucket</string>
+    <string name="label_amoled">AMOLED</string>
+    <string name="label_light">Light</string>
+    <string name="action_note_short">Note</string>
+    <string name="tool_quick_note">Quick Note</string>
+    <string name="tool_voice_note">Voice Note</string>
+    <string name="tool_import_pdf_vlm">Import PDF / .vlm</string>
+    <string name="tool_ask_ai">Ask AI</string>
+    <string name="msg_ask_ai_coming_soon">Ask AI is coming in a future update</string>
+    <string name="msg_mic_permission_denied">Microphone permission is needed to record voice notes</string>
 </resources>

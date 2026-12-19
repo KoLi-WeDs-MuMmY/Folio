@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.database.DocumentType
 import com.example.core.settings.AccentPreset
 import com.example.feature.library.model.DocumentUiModel
 import com.example.feature.library.model.FolderUiModel
@@ -115,7 +116,7 @@ fun FloatingItemOptionsPopover(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (palette.isDark) 0.34f else 0.14f))
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.36f else 0.14f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -132,7 +133,7 @@ fun FloatingItemOptionsPopover(
         val leftSafePx = safeInsets.getLeft(density, layoutDirection).toFloat() + marginPx
         val rightSafePx = safeInsets.getRight(density, layoutDirection).toFloat() + marginPx
 
-        val targetPopoverWidthDp = 286.dp.coerceAtMost(maxWidth - 24.dp)
+        val targetPopoverWidthDp = 292.dp.coerceAtMost(maxWidth - 24.dp)
         val estWidthPx = with(density) { targetPopoverWidthDp.toPx() }
 
         var measuredSize by remember { mutableStateOf(IntSize.Zero) }
@@ -166,7 +167,7 @@ fun FloatingItemOptionsPopover(
             )
         }
 
-        val shape = RoundedCornerShape(22.dp)
+        val shape = RoundedCornerShape(24.dp)
         val borderColor = if (palette.isDark) {
             Color.White.copy(alpha = 0.14f)
         } else {
@@ -183,7 +184,7 @@ fun FloatingItemOptionsPopover(
                 initialScale = 0.90f,
                 transformOrigin = TransformOrigin(if (anchorIsLeft) 0.08f else 0.92f, 0.15f),
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMedium
                 )
             ),
@@ -211,7 +212,7 @@ fun FloatingItemOptionsPopover(
                     .border(width = 1.dp, color = borderColor, shape = shape)
                     .drawWithContent {
                         drawContent()
-                        val r = 22.dp.toPx().coerceAtMost(size.width * 0.35f)
+                        val r = 24.dp.toPx().coerceAtMost(size.width * 0.35f)
                         drawLine(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -517,11 +518,13 @@ fun FloatingDocumentOptionsContent(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                val isVoice = document.type == DocumentType.VOICE
                 Text(
-                    text = if (document.isTrashed) {
-                        "In Trash · ${document.pageCount} pg"
-                    } else {
-                        "${document.pageCount} ${if (document.pageCount == 1) "pg" else "pgs"} · ${document.lastModifiedFormatted}"
+                    text = when {
+                        document.isTrashed && isVoice -> "In Trash · Voice note"
+                        document.isTrashed -> "In Trash · ${document.pageCount} pg"
+                        isVoice -> "Audio · ${document.lastModifiedFormatted}"
+                        else -> "${document.pageCount} ${if (document.pageCount == 1) "pg" else "pgs"} · ${document.lastModifiedFormatted}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.secondaryInk,
@@ -601,7 +604,10 @@ fun FloatingDocumentOptionsContent(
                     modifier = Modifier.size(17.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Open Note", color = Color(0xFFF5F5F7))
+                Text(
+                    text = if (document.type == DocumentType.VOICE) "Play Recording" else "Open Note",
+                    color = Color(0xFFF5F5F7)
+                )
             }
 
             if (showRenameEditor) {
@@ -666,7 +672,7 @@ fun FloatingDocumentOptionsContent(
                 )
                 PopoverActionTile(
                     icon = Icons.Outlined.Share,
-                    label = "Export .vlm",
+                    label = if (document.type == DocumentType.VOICE) "Export .m4a" else "Export .vlm",
                     onClick = onExportDocument,
                     modifier = Modifier
                         .weight(1f)

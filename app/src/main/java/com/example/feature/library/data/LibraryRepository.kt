@@ -40,6 +40,9 @@ class LibraryRepository(
     private val workspacesRootDir: File
         get() = File(appContext.filesDir, "workspaces").apply { mkdirs() }
 
+    private val voiceNotesDir: File
+        get() = File(appContext.filesDir, "voice_notes").apply { mkdirs() }
+
     private val thumbnailsCacheDir: File
         get() = File(appContext.cacheDir, "thumbnails").apply { mkdirs() }
 
@@ -58,6 +61,8 @@ class LibraryRepository(
     fun getVlmFile(docId: String): File = File(packagesDir, "$docId.vlm")
 
     fun getWorkspaceDir(docId: String): File = File(workspacesRootDir, docId)
+
+    fun getVoiceNoteFile(docId: String): File = File(voiceNotesDir, "$docId.m4a")
 
     fun getThumbnailCacheFile(docId: String): File = File(thumbnailsCacheDir, "$docId.png")
 
@@ -496,6 +501,43 @@ class LibraryRepository(
         docId
     }
 
+    suspend fun createVoiceNote(
+        title: String,
+        folderId: String?,
+        durationSeconds: Int,
+        sourceAudioFile: File
+    ): String? = withContext(Dispatchers.IO) {
+        if (!sourceAudioFile.exists() || sourceAudioFile.length() == 0L) return@withContext null
+        val trimmed = title.trim().ifEmpty { "Voice Note" }
+        val docId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val destFile = getVoiceNoteFile(docId)
+        val copied = runCatching {
+            sourceAudioFile.copyTo(destFile, overwrite = true)
+            true
+        }.getOrDefault(false)
+        if (!copied) return@withContext null
+
+        val safeDur = durationSeconds.coerceAtLeast(1)
+        database.withTransaction {
+            documentDao.insertDocument(
+                DocumentEntity(
+                    id = docId,
+                    folderId = folderId,
+                    title = trimmed,
+                    type = DocumentType.VOICE,
+                    pageCount = 1,
+                    thumbnailPath = null,
+                    vlmPath = destFile.absolutePath,
+                    tagsCsv = "voice,dur:$safeDur",
+                    lastModified = now,
+                    createdAt = now
+                )
+            )
+        }
+        docId
+    }
+
     suspend fun updateDocumentAfterSave(
         docId: String,
         title: String,
@@ -587,13 +629,24 @@ class LibraryRepository(
         val now = System.currentTimeMillis()
         val newTitle = if (suffixCopy) "${source.title} Copy" else source.title
 
-        val srcVlm = source.vlmPath?.let { File(it) } ?: getVlmFile(source.id)
-        val destVlm = getVlmFile(newDocId)
-        val newVlmPath = if (srcVlm.exists()) {
-            srcVlm.copyTo(destVlm, overwrite = true)
-            destVlm.absolutePath
+        val newVlmPath = if (source.type == DocumentType.VOICE) {
+            val srcAudio = source.vlmPath?.let { File(it) } ?: getVoiceNoteFile(source.id)
+            val destAudio = getVoiceNoteFile(newDocId)
+            if (srcAudio.exists()) {
+                srcAudio.copyTo(destAudio, overwrite = true)
+                destAudio.absolutePath
+            } else {
+                null
+            }
         } else {
-            null
+            val srcVlm = source.vlmPath?.let { File(it) } ?: getVlmFile(source.id)
+            val destVlm = getVlmFile(newDocId)
+            if (srcVlm.exists()) {
+                srcVlm.copyTo(destVlm, overwrite = true)
+                destVlm.absolutePath
+            } else {
+                null
+            }
         }
 
         val srcWorkspace = getWorkspaceDir(source.id)
@@ -693,8 +746,16 @@ class LibraryRepository(
 
     suspend fun prepareDocumentExportFile(docId: String): File? = withContext(Dispatchers.IO) {
         val doc = documentDao.getDocumentById(docId) ?: return@withContext null
-        val existingVlm = doc.vlmPath?.let { File(it) }?.takeIf { it.exists() } ?: getVlmFile(docId).takeIf { it.exists() }
         val safeName = doc.title.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "vellum_note" }
+        if (doc.type == DocumentType.VOICE) {
+            val srcAudio = doc.vlmPath?.let { File(it) }?.takeIf { it.exists() }
+                ?: getVoiceNoteFile(docId).takeIf { it.exists() }
+                ?: return@withContext null
+            val exportFile = File(backupsDir, "$safeName.m4a")
+            srcAudio.copyTo(exportFile, overwrite = true)
+            return@withContext exportFile
+        }
+        val existingVlm = doc.vlmPath?.let { File(it) }?.takeIf { it.exists() } ?: getVlmFile(docId).takeIf { it.exists() }
         val exportFile = File(backupsDir, "$safeName.vlm")
         if (existingVlm != null) {
             existingVlm.copyTo(exportFile, overwrite = true)
@@ -718,7 +779,7 @@ class LibraryRepository(
     suspend fun getWorkspaceStats(): StorageBreakdown = withContext(Dispatchers.IO) {
         StorageBreakdown(
             vlmPackagesBytes = directorySizeBytes(packagesDir),
-            workspacesBytes = directorySizeBytes(workspacesRootDir),
+            workspacesBytes = directorySizeBytes(workspacesRootDir) + directorySizeBytes(voiceNotesDir),
             thumbnailCacheBytes = directorySizeBytes(thumbnailsCacheDir)
         )
     }
@@ -742,6 +803,7 @@ class LibraryRepository(
     private fun cleanupDocumentFiles(docId: String) {
         getVlmFile(docId).delete()
         getWorkspaceDir(docId).deleteRecursively()
+        getVoiceNoteFile(docId).delete()
         getThumbnailCacheFile(docId).delete()
     }
 
