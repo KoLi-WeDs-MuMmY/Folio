@@ -106,7 +106,7 @@ data class VellumSettingsState(
     val accentPreset: AccentPreset = AccentPreset.SAGE,
     val frostedBlurEnabled: Boolean = true,
     val frostedGlassIntensity: Float = 0.72f,
-    val palmRejection: Boolean = true,
+    val palmRejection: Boolean = false,
     val pressureCurve: PressureCurve = PressureCurve.BALANCED,
     val defaultTemplate: PageTemplate = PageTemplate.RULED,
     val autoCollapseToolbar: Boolean = false,
@@ -155,7 +155,7 @@ class SettingsRepository(private val appContext: Context) {
             accentPreset = AccentPreset.fromHex(prefs[Keys.ACCENT_COLOR_HEX]),
             frostedBlurEnabled = prefs[Keys.FROSTED_BLUR_ENABLED] ?: true,
             frostedGlassIntensity = (prefs[Keys.FROSTED_GLASS_INTENSITY] ?: 0.72f).coerceIn(0.25f, 1f),
-            palmRejection = prefs[Keys.PALM_REJECTION] ?: true,
+            palmRejection = prefs[Keys.PALM_REJECTION] ?: false,
             pressureCurve = prefs[Keys.PRESSURE_CURVE]?.let { name ->
                 PressureCurve.entries.firstOrNull { it.name == name }
             } ?: PressureCurve.BALANCED,

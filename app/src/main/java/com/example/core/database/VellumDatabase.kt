@@ -11,9 +11,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         FolderEntity::class,
         DocumentEntity::class,
-        PageEntity::class
+        PageEntity::class,
+        CustomTemplateEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(VellumTypeConverters::class)
@@ -21,6 +22,7 @@ abstract class VellumDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
     abstract fun documentDao(): DocumentDao
     abstract fun pageDao(): PageDao
+    abstract fun customTemplateDao(): CustomTemplateDao
 
     companion object {
         @Volatile
@@ -35,6 +37,28 @@ abstract class VellumDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_templates (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        baseTemplate TEXT NOT NULL,
+                        paperColorHex TEXT NOT NULL,
+                        lineColorHex TEXT NOT NULL,
+                        lineOpacity REAL NOT NULL,
+                        spacing REAL NOT NULL,
+                        showMargin INTEGER NOT NULL,
+                        marginColorHex TEXT NOT NULL,
+                        backgroundImagePath TEXT,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): VellumDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -42,7 +66,7 @@ abstract class VellumDatabase : RoomDatabase() {
                     VellumDatabase::class.java,
                     "vellum_library.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -298,15 +299,21 @@ fun CreateItemBottomSheet(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PageTemplate.entries.forEach { tmpl ->
                         val selected = selectedTemplate == tmpl
-                        val label = tmpl.name.lowercase().replaceFirstChar { it.uppercase() }
+                        val label = tmpl.name
+                            .replace('_', ' ')
+                            .lowercase()
+                            .split(' ')
+                            .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
                         Column(
                             modifier = Modifier
-                                .weight(1f)
+                                .width(84.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) palette.sageChipBg else palette.cardSurface)
                                 .border(
@@ -391,6 +398,34 @@ fun CreateItemBottomSheet(
                                             end = Offset(size.width * 0.38f, size.height - 4.dp.toPx()),
                                             strokeWidth = 1.dp.toPx()
                                         )
+                                    }
+                                    PageTemplate.CHECKLIST -> {
+                                        val step = size.height / 4f
+                                        val boxSize = 5.dp.toPx()
+                                        for (i in 1..3) {
+                                            val y = i * step
+                                            drawRect(
+                                                color = lineColor,
+                                                topLeft = Offset(7.dp.toPx(), y - boxSize / 2f),
+                                                size = androidx.compose.ui.geometry.Size(boxSize, boxSize),
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+                                            )
+                                            drawLine(
+                                                color = lineColor,
+                                                start = Offset(16.dp.toPx(), y),
+                                                end = Offset(size.width - 6.dp.toPx(), y),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                    }
+                                    PageTemplate.ISOMETRIC -> {
+                                        val step = size.width / 4f
+                                        var x = -size.height
+                                        while (x < size.width + size.height) {
+                                            drawLine(lineColor, Offset(x, 0f), Offset(x + size.height * 0.8f, size.height), 0.75.dp.toPx())
+                                            drawLine(lineColor, Offset(x, 0f), Offset(x - size.height * 0.8f, size.height), 0.75.dp.toPx())
+                                            x += step
+                                        }
                                     }
                                     PageTemplate.DOTTED -> {
                                         val stepY = size.height / 4f

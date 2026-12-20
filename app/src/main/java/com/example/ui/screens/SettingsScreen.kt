@@ -715,7 +715,12 @@ private fun SettingsDetailContent(
                     VerticalChoiceList(
                         options = PageTemplate.entries,
                         selected = settings.defaultTemplate,
-                        titleFor = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        titleFor = {
+                            it.name.replace('_', ' ')
+                                .lowercase()
+                                .split(' ')
+                                .joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
+                        },
                         descriptionFor = {
                             when (it) {
                                 PageTemplate.RULED -> "Classic horizontal writing lines"
@@ -724,6 +729,8 @@ private fun SettingsDetailContent(
                                 PageTemplate.BLANK -> "Open archival sheet with no guides"
                                 PageTemplate.NARROW_RULED -> "Denser lines for compact handwriting"
                                 PageTemplate.CORNELL -> "Cue column, notes area, and summary box"
+                                PageTemplate.CHECKLIST -> "Actionable checkboxes aligned with ruled lines"
+                                PageTemplate.ISOMETRIC -> "Triangular isometric grid for 3D sketching"
                             }
                         },
                         onSelect = onSetPaperTemplate,

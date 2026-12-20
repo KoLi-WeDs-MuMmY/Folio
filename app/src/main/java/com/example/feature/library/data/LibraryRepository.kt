@@ -33,6 +33,7 @@ class LibraryRepository(
     private val folderDao = database.folderDao()
     private val documentDao = database.documentDao()
     private val pageDao = database.pageDao()
+    private val customTemplateDao = database.customTemplateDao()
 
     private val packagesDir: File
         get() = File(appContext.filesDir, "vlm_packages").apply { mkdirs() }
@@ -42,6 +43,9 @@ class LibraryRepository(
 
     private val voiceNotesDir: File
         get() = File(appContext.filesDir, "voice_notes").apply { mkdirs() }
+
+    private val customTemplatesDir: File
+        get() = File(appContext.filesDir, "custom_templates").apply { mkdirs() }
 
     private val thumbnailsCacheDir: File
         get() = File(appContext.cacheDir, "thumbnails").apply { mkdirs() }
@@ -54,6 +58,34 @@ class LibraryRepository(
     fun observeFolders(): Flow<List<FolderEntity>> = folderDao.observeAllFolders()
 
     fun observeDocuments(): Flow<List<DocumentEntity>> = documentDao.observeAllDocuments()
+
+    fun observeCustomTemplates(): Flow<List<com.example.core.database.CustomTemplateEntity>> =
+        customTemplateDao.observeAllTemplates()
+
+    suspend fun saveCustomTemplate(template: com.example.core.database.CustomTemplateEntity) =
+        withContext(Dispatchers.IO) {
+            customTemplateDao.upsertTemplate(template)
+        }
+
+    suspend fun deleteCustomTemplate(id: String) = withContext(Dispatchers.IO) {
+        val existing = customTemplateDao.getTemplateById(id)
+        existing?.backgroundImagePath?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        customTemplateDao.deleteTemplateById(id)
+    }
+
+    suspend fun copyTemplateBackgroundImage(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(customTemplatesDir, "tpl_${UUID.randomUUID()}.jpg")
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(file).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@withContext null
+            file.absolutePath
+        }.getOrNull()
+    }
 
     fun observePagesForDocument(documentId: String): Flow<List<PageEntity>> =
         pageDao.observePagesForDocument(documentId)

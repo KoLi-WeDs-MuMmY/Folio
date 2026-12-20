@@ -5,8 +5,51 @@ import java.io.File
 
 enum class VlmBackgroundType {
     NONE,
-    PDF_PAGE
+    PDF_PAGE,
+    IMAGE
 }
+
+data class VlmStrokePoint(
+    val x: Float,
+    val y: Float,
+    val pressure: Float = 1f
+)
+
+enum class VlmPenStyle {
+    FOUNTAIN,
+    BALLPOINT,
+    BRUSH,
+    PENCIL,
+    HIGHLIGHTER,
+    MARKER,
+    DASHED,
+    DOTTED
+}
+
+data class VlmLayer(
+    val id: String = DEFAULT_LAYER_ID,
+    val name: String = "Layer 1",
+    val visible: Boolean = true,
+    val locked: Boolean = false,
+    val opacity: Float = 1f
+) {
+    companion object {
+        const val DEFAULT_LAYER_ID = "layer_default"
+    }
+}
+
+data class VlmTextBox(
+    val id: String,
+    val x: Float,
+    val y: Float,
+    val width: Float = 260f,
+    val text: String,
+    val colorHex: String = "#1E2325",
+    val fontSizeSp: Float = 18f,
+    val isBold: Boolean = false,
+    val bgTintHex: String? = null,
+    val layerId: String = VlmLayer.DEFAULT_LAYER_ID
+)
 
 data class VlmManifest(
     val schemaVersion: Int = 1,
@@ -21,28 +64,14 @@ data class VlmManifest(
     val sourcePdfAsset: String? = null
 )
 
-data class VlmStrokePoint(
-    val x: Float,
-    val y: Float,
-    val pressure: Float = 1f
-)
-
-enum class VlmPenStyle {
-    BALLPOINT,
-    FOUNTAIN,
-    HIGHLIGHTER,
-    PENCIL,
-    DASHED,
-    DOTTED
-}
-
 data class VlmStroke(
     val id: String,
     val points: List<VlmStrokePoint>,
     val colorHex: String = "#1E2325",
     val strokeWidth: Float = 4.5f,
     val isHighlighter: Boolean = false,
-    val penStyle: VlmPenStyle = VlmPenStyle.BALLPOINT,
+    val penStyle: VlmPenStyle = VlmPenStyle.FOUNTAIN,
+    val layerId: String = VlmLayer.DEFAULT_LAYER_ID,
     val audioRefId: String? = null,
     val audioOffsetMs: Long? = null
 )
@@ -81,6 +110,16 @@ sealed class VlmEmbed {
         val zoom: Float
     ) : VlmEmbed()
 
+    data class ImageEmbed(
+        override val id: String,
+        val assetFile: String,
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val layerId: String = VlmLayer.DEFAULT_LAYER_ID
+    ) : VlmEmbed()
+
     data class Unknown(
         override val id: String,
         val type: String,
@@ -90,11 +129,20 @@ sealed class VlmEmbed {
 
 data class VlmPageJson(
     val width: Float = 1000f,
-    val height: Float = 1150f,
-    val template: PageTemplate = PageTemplate.RULED,
+    val height: Float = 1294f,
+    val template: PageTemplate = PageTemplate.DOTTED,
     val background: VlmBackgroundType = VlmBackgroundType.NONE,
     val templateSpacing: Float = 44f,
+    val paperColorHex: String = "#FAF8F3",
+    val lineColorHex: String? = null,
+    val lineOpacity: Float = 0.85f,
+    val showMargin: Boolean = true,
+    val marginColorHex: String = "#B06756",
+    val bgImageAsset: String? = null,
+    val customTemplateId: String? = null,
+    val layers: List<VlmLayer> = listOf(VlmLayer()),
     val strokes: List<VlmStroke> = emptyList(),
+    val textBoxes: List<VlmTextBox> = emptyList(),
     val tapeMasks: List<VlmTapeMask> = emptyList(),
     val embeds: List<VlmEmbed> = emptyList()
 )

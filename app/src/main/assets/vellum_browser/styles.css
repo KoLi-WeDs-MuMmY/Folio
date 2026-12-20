@@ -585,49 +585,54 @@ body.vellum-size-4 .vellum-files-grid {
    AMOLED COLOR TOKENS PER FOLDER (EXACT HANDOFF SPEC)
    ========================================================= */
 .folder-3d[data-folder="onboarding"] {
-  --backplate-fill: #1A1E24;
-  --backplate-stroke: rgba(255, 255, 255, 0.08);
-  --edge-tint: rgba(158, 224, 190, 0.05);
-  --bottom-caustic: rgba(130, 212, 170, 0.04);
-  --border-tint: rgba(167, 224, 194, 0.14);
-  --vignette-mid: rgba(140, 210, 175, 0.0);
-  --vignette-edge: rgba(180, 238, 208, 0.04);
+  --backplate-fill: #1A1F24;
+  --backplate-stroke: rgba(126, 179, 150, 0.14);
+  --pocket-top: rgba(68, 108, 86, 0.42);
+  --pocket-mid: rgba(24, 38, 32, 0.78);
+  --pocket-bot: rgba(10, 13, 16, 0.96);
+  --pocket-light-top: rgba(140, 190, 162, 0.24);
+  --border-tint: rgba(142, 206, 170, 0.24);
+  --specular-top: rgba(190, 238, 212, 0.34);
 }
 .folder-3d[data-folder="integrations"] {
-  --backplate-fill: #1A1E24;
-  --backplate-stroke: rgba(255, 255, 255, 0.08);
-  --edge-tint: rgba(128, 190, 245, 0.05);
-  --bottom-caustic: rgba(93, 164, 232, 0.04);
-  --border-tint: rgba(142, 198, 248, 0.14);
-  --vignette-mid: rgba(128, 190, 245, 0.0);
-  --vignette-edge: rgba(176, 218, 252, 0.04);
+  --backplate-fill: #181D24;
+  --backplate-stroke: rgba(120, 168, 224, 0.14);
+  --pocket-top: rgba(54, 92, 136, 0.44);
+  --pocket-mid: rgba(18, 30, 44, 0.80);
+  --pocket-bot: rgba(9, 12, 17, 0.96);
+  --pocket-light-top: rgba(112, 164, 218, 0.24);
+  --border-tint: rgba(132, 186, 240, 0.24);
+  --specular-top: rgba(182, 218, 250, 0.34);
 }
 .folder-3d[data-folder="documents"] {
-  --backplate-fill: #1A1E24;
-  --backplate-stroke: rgba(255, 255, 255, 0.08);
-  --edge-tint: rgba(245, 184, 108, 0.05);
-  --bottom-caustic: rgba(235, 148, 72, 0.04);
-  --border-tint: rgba(248, 196, 128, 0.14);
-  --vignette-mid: rgba(245, 184, 108, 0.0);
-  --vignette-edge: rgba(252, 214, 160, 0.04);
+  --backplate-fill: #1E1C1A;
+  --backplate-stroke: rgba(226, 174, 104, 0.14);
+  --pocket-top: rgba(138, 96, 48, 0.42);
+  --pocket-mid: rgba(42, 30, 18, 0.80);
+  --pocket-bot: rgba(14, 11, 9, 0.96);
+  --pocket-light-top: rgba(224, 172, 106, 0.24);
+  --border-tint: rgba(236, 186, 118, 0.24);
+  --specular-top: rgba(250, 218, 170, 0.34);
 }
 .folder-3d[data-folder="terracotta"] {
-  --backplate-fill: #1A1E24;
-  --backplate-stroke: rgba(255, 255, 255, 0.08);
-  --edge-tint: rgba(224, 148, 130, 0.05);
-  --bottom-caustic: rgba(204, 124, 106, 0.04);
-  --border-tint: rgba(235, 160, 142, 0.14);
-  --vignette-mid: rgba(224, 148, 130, 0.0);
-  --vignette-edge: rgba(240, 182, 168, 0.04);
+  --backplate-fill: #1F1B1A;
+  --backplate-stroke: rgba(214, 134, 118, 0.14);
+  --pocket-top: rgba(128, 74, 62, 0.42);
+  --pocket-mid: rgba(40, 24, 20, 0.80);
+  --pocket-bot: rgba(14, 10, 9, 0.96);
+  --pocket-light-top: rgba(214, 136, 118, 0.22);
+  --border-tint: rgba(228, 152, 136, 0.24);
+  --specular-top: rgba(244, 192, 180, 0.34);
 }
 .folder-3d[data-folder="xyz"] {
-  --backplate-fill: #1A1E24;
+  --backplate-fill: #191D23;
   --backplate-stroke: rgba(255, 255, 255, 0.08);
-  --edge-tint: rgba(255, 255, 255, 0.04);
-  --bottom-caustic: rgba(255, 255, 255, 0.03);
-  --border-tint: rgba(255, 255, 255, 0.12);
-  --vignette-mid: rgba(255, 255, 255, 0.0);
-  --vignette-edge: rgba(255, 255, 255, 0.04);
+  --pocket-top: rgba(46, 52, 62, 0.42);
+  --pocket-mid: rgba(22, 25, 31, 0.80);
+  --pocket-bot: rgba(10, 12, 16, 0.96);
+  --pocket-light-top: rgba(190, 200, 214, 0.22);
+  --border-tint: rgba(255, 255, 255, 0.14);
+  --specular-top: rgba(255, 255, 255, 0.22);
 }
 
 /* =========================================================
@@ -654,26 +659,26 @@ body.vellum-size-4 .vellum-files-grid {
 
 .folder-files-layer {
   position: absolute;
-  top: 4px;
-  left: 10px;
-  right: 10px;
-  bottom: 4px;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
   z-index: 2;
   pointer-events: none;
+  overflow: visible;
 }
 .folder-file-card {
   position: absolute;
   left: 50%;
-  bottom: 0;
-  width: 92%;
-  height: 86%;
+  bottom: 24%;
+  width: 84%;
+  height: 54%;
   border-radius: 12px;
   overflow: hidden;
   transform-origin: bottom center;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 -3px 10px rgba(0, 0, 0, 0.35),
-    0 6px 16px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 -2px 10px rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 255, 255, 0.22);
   transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
   pointer-events: none;
@@ -682,25 +687,25 @@ body.vellum-size-4 .vellum-files-grid {
 .folder-front-glass {
   position: relative;
   width: 97%;
-  height: 68%;
+  height: 67%;
   z-index: 3;
-  padding: 16px 18px;
+  padding: 15px 17px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   border-radius: 20px;
-  transform: perspective(520px) rotateX(-6deg);
+  transform: perspective(520px) rotateX(-5deg);
   transform-origin: bottom center;
   overflow: hidden;
-  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35);
-  background: linear-gradient(180deg, rgba(18, 22, 28, 0.28) 0%, rgba(14, 17, 22, 0.78) 55%, rgba(10, 12, 16, 0.96) 100%);
+  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.4);
+  background: linear-gradient(180deg, var(--pocket-top, rgba(46, 52, 62, 0.42)) 0%, var(--pocket-mid, rgba(22, 25, 31, 0.80)) 46%, var(--pocket-bot, rgba(10, 12, 16, 0.96)) 100%);
   border: 1px solid var(--border-tint, rgba(255, 255, 255, 0.14));
-  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  border-top: 1px solid var(--specular-top, rgba(255, 255, 255, 0.22));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 16px 32px -6px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 16px 30px -8px rgba(0, 0, 0, 0.82);
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 260ms ease, box-shadow 260ms ease;
 }
 
@@ -783,15 +788,15 @@ body.vellum-size-4 .folder-front-glass { padding: 17px 19px; }
   border-color: rgba(255, 255, 255, 0.80);
 }
 .vellum-light .folder-front-glass {
-  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(245, 247, 250, 0.80) 58%, rgba(248, 249, 252, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.70);
-  border-top: 1px solid rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
+  background: linear-gradient(180deg, var(--pocket-light-top, rgba(255, 255, 255, 0.42)) 0%, rgba(246, 248, 251, 0.82) 52%, rgba(252, 253, 255, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-top: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(255, 255, 255, 0.5),
-    0 14px 30px -6px rgba(15, 23, 42, 0.09),
+    0 0 0 1px rgba(15, 23, 42, 0.04),
+    0 14px 28px -8px rgba(15, 23, 42, 0.11),
     0 4px 10px -2px rgba(15, 23, 42, 0.04);
 }
 .vellum-light .folder-front-glass::before {

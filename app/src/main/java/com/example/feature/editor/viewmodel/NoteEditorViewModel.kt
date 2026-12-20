@@ -1,6 +1,8 @@
 package com.example.feature.editor.viewmodel
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -8,12 +10,15 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.database.CustomTemplateEntity
 import com.example.core.database.PageTemplate
 import com.example.core.settings.PressureCurve
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
 import com.example.core.vlm.GlbMeshLoader
+import com.example.core.vlm.VlmBackgroundType
 import com.example.core.vlm.VlmEmbed
+import com.example.core.vlm.VlmLayer
 import com.example.core.vlm.VlmManifest
 import com.example.core.vlm.VlmPackageManager
 import com.example.core.vlm.VlmPageJson
@@ -21,6 +26,11 @@ import com.example.core.vlm.VlmPenStyle
 import com.example.core.vlm.VlmStroke
 import com.example.core.vlm.VlmStrokePoint
 import com.example.core.vlm.VlmTapeMask
+import com.example.core.vlm.VlmTextBox
+import com.example.feature.editor.engine.RulerState
+import com.example.feature.editor.engine.buildPresetShapePoints
+import com.example.feature.editor.engine.isPointInPolygon
+import com.example.feature.editor.engine.recognizeShapePoints
 import com.example.feature.library.data.LibraryRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,8 +53,16 @@ enum class CanvasTool(val label: String) {
     PEN("Pen"),
     HIGHLIGHTER("Highlight"),
     ERASER("Eraser"),
-    TAPE("Smart Tape")
+    TAPE("Smart Tape"),
+    LASSO("Lasso"),
+    SHAPE("Shape"),
+    TEXT("Text")
 }
+
+data class OpenNoteTab(
+    val documentId: String,
+    val title: String
+)
 
 data class NoteEditorUiState(
     val documentId: String = "",
@@ -52,25 +70,41 @@ data class NoteEditorUiState(
     val folderId: String? = null,
     val accentColorHex: String = "#5B7E6C",
     val manifest: VlmManifest? = null,
-    val page: VlmPageJson = VlmPageJson(),
+    val openTabs: List<OpenNoteTab> = emptyList(),
+    val pages: List<VlmPageJson> = listOf(VlmPageJson()),
+    val currentPageIndex: Int = 0,
+    val activeLayerId: String = VlmLayer.DEFAULT_LAYER_ID,
     val activeTool: CanvasTool = CanvasTool.PEN,
+    val activeShapeKind: String = "RECT",
     val penColorHex: String = "#1E2325",
-    val penStyle: VlmPenStyle = VlmPenStyle.BALLPOINT,
-    val strokeWidth: Float = 5f,
+    val penStyle: VlmPenStyle = VlmPenStyle.FOUNTAIN,
+    val strokeWidth: Float = 5.5f,
     val activeDraftPoints: List<VlmStrokePoint> = emptyList(),
     val tapeDraftRect: VlmTapeMask? = null,
+    val lassoPolygon: List<VlmStrokePoint> = emptyList(),
+    val selectedStrokeIds: Set<String> = emptySet(),
+    val ruler: RulerState = RulerState(),
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
     val isRecording: Boolean = false,
     val recordingEmbedId: String? = null,
     val recordingElapsedMs: Long = 0L,
-    val liveWaveformPeaks: List<Float> = emptyList(),
+    val liveAmplitude: Float = 0.08f,
+    val liveWaveformPeaks: List<Float> = List(36) { 0.08f },
     val playingAudioId: String? = null,
     val playbackPositionMs: Long = 0L,
     val loadedGlbMeshes: Map<String, GlbMeshData> = emptyMap(),
+    val loadedBitmaps: Map<String, Bitmap> = emptyMap(),
     val selectedGlbEmbed: VlmEmbed.Model3dGlb? = null,
-    val isToolbarCollapsed: Boolean = false,
+    val editingTextBox: VlmTextBox? = null,
+    val showNewTextBoxSheet: Boolean = false,
+    val customTemplates: List<CustomTemplateEntity> = emptyList(),
     val isSaving: Boolean = false,
     val statusMessage: String? = null
-)
+) {
+    val page: VlmPageJson
+        get() = pages.getOrNull(currentPageIndex) ?: pages.firstOrNull() ?: VlmPageJson()
+}
 
 class NoteEditorViewModel(
     private val repository: LibraryRepository
@@ -89,10 +123,24 @@ class NoteEditorViewModel(
     private var playbackTickerJob: Job? = null
 
     private var tapeDragOrigin: Pair<Float, Float>? = null
+    private var shapeDragOrigin: Pair<Float, Float>? = null
 
-    fun openDocument(docId: String, fallbackTemplate: PageTemplate = PageTemplate.RULED) {
+    private val undoStacks = mutableMapOf<Int, ArrayDeque<VlmPageJson>>()
+    private val redoStacks = mutableMapOf<Int, ArrayDeque<VlmPageJson>>()
+
+    init {
+        viewModelScope.launch {
+            repository.observeCustomTemplates().collect { list ->
+                _uiState.update { it.copy(customTemplates = list) }
+            }
+        }
+    }
+
+    fun openDocument(docId: String, fallbackTemplate: PageTemplate = PageTemplate.DOTTED) {
         stopRecordingInternal(commitEmbed = false)
         stopPlaybackInternal()
+        undoStacks.clear()
+        redoStacks.clear()
 
         viewModelScope.launch {
             val docEntity = repository.getDocumentById(docId)
@@ -100,11 +148,12 @@ class NoteEditorViewModel(
             val vlmFile = docEntity?.vlmPath?.let { File(it) } ?: repository.getVlmFile(docId)
 
             val loaded = withContext(Dispatchers.IO) {
-                val manifest = if (vlmFile.exists()) {
+                val unpacked = if (vlmFile.exists()) {
                     VlmPackageManager.unpackToWorkspace(vlmFile, wsDir)
                 } else {
                     null
-                } ?: VlmManifest(
+                }
+                val manifest = unpacked ?: VlmManifest(
                     id = docId,
                     title = docEntity?.title ?: "Untitled Note",
                     createdAt = docEntity?.createdAt ?: System.currentTimeMillis(),
@@ -113,21 +162,74 @@ class NoteEditorViewModel(
                     accentColorHex = "#5B7E6C",
                     tags = docEntity?.tagsCsv?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
                 )
-                val page = VlmPackageManager.readPageOneFromWorkspace(wsDir, fallbackTemplate)
-                val meshes = loadMeshesForPage(wsDir, page)
-                Triple(manifest, page, meshes)
+
+                val pageOrder = manifest.pageOrder.ifEmpty { listOf("page_001.json") }
+                val loadedPages = pageOrder.map { name ->
+                    VlmPackageManager.readPageFromWorkspace(wsDir, name, fallbackTemplate)
+                }.ifEmpty { listOf(VlmPageJson(template = fallbackTemplate)) }
+
+                val meshes = mutableMapOf<String, GlbMeshData>()
+                val bitmaps = mutableMapOf<String, Bitmap>()
+                loadedPages.forEach { pg ->
+                    meshes.putAll(loadMeshesForPage(wsDir, pg))
+                    bitmaps.putAll(loadBitmapsForPage(wsDir, pg))
+                }
+                Triple(manifest, loadedPages, meshes to bitmaps)
             }
 
             workspaceDir = wsDir
-            _uiState.value = NoteEditorUiState(
-                documentId = docId,
-                title = docEntity?.title ?: loaded.first.title,
-                folderId = docEntity?.folderId ?: loaded.first.folderId,
-                accentColorHex = loaded.first.accentColorHex,
-                manifest = loaded.first,
-                page = loaded.second,
-                loadedGlbMeshes = loaded.third
-            )
+            val finalTitle = docEntity?.title ?: loaded.first.title
+            val existingTabs = _uiState.value.openTabs
+            val updatedTabs = if (existingTabs.any { it.documentId == docId }) {
+                existingTabs.map { if (it.documentId == docId) it.copy(title = finalTitle) else it }
+            } else {
+                (existingTabs + OpenNoteTab(docId, finalTitle)).takeLast(6)
+            }
+
+            val firstLayer = loaded.second.first().layers.firstOrNull()?.id ?: VlmLayer.DEFAULT_LAYER_ID
+            _uiState.update { state ->
+                state.copy(
+                    documentId = docId,
+                    title = finalTitle,
+                    folderId = docEntity?.folderId ?: loaded.first.folderId,
+                    accentColorHex = loaded.first.accentColorHex,
+                    manifest = loaded.first,
+                    openTabs = updatedTabs,
+                    pages = loaded.second,
+                    currentPageIndex = 0,
+                    activeLayerId = firstLayer,
+                    activeDraftPoints = emptyList(),
+                    tapeDraftRect = null,
+                    lassoPolygon = emptyList(),
+                    selectedStrokeIds = emptySet(),
+                    canUndo = false,
+                    canRedo = false,
+                    loadedGlbMeshes = loaded.third.first,
+                    loadedBitmaps = loaded.third.second
+                )
+            }
+        }
+    }
+
+    fun switchTab(docId: String) {
+        if (docId == _uiState.value.documentId) return
+        saveNote {
+            openDocument(docId)
+        }
+    }
+
+    fun closeTab(docId: String, onAllClosed: () -> Unit) {
+        val currentTabs = _uiState.value.openTabs
+        val remaining = currentTabs.filterNot { it.documentId == docId }
+        if (remaining.isEmpty()) {
+            saveNote(onSaved = onAllClosed)
+            return
+        }
+        _uiState.update { it.copy(openTabs = remaining) }
+        if (docId == _uiState.value.documentId) {
+            saveNote {
+                openDocument(remaining.last().documentId)
+            }
         }
     }
 
@@ -140,168 +242,532 @@ class NoteEditorViewModel(
         return result
     }
 
-    fun selectTool(tool: CanvasTool) {
-        _uiState.update { it.copy(activeTool = tool) }
+    private fun loadBitmapsForPage(wsDir: File, page: VlmPageJson): Map<String, Bitmap> {
+        val result = mutableMapOf<String, Bitmap>()
+        val assetsDir = File(wsDir, "assets")
+        page.bgImageAsset?.let { name ->
+            val file = File(assetsDir, name)
+            if (file.exists()) {
+                BitmapFactory.decodeFile(file.absolutePath)?.let { result[name] = it }
+            }
+        }
+        page.embeds.filterIsInstance<VlmEmbed.ImageEmbed>().forEach { embed ->
+            val file = File(assetsDir, embed.assetFile)
+            if (file.exists()) {
+                BitmapFactory.decodeFile(file.absolutePath)?.let { result[embed.assetFile] = it }
+            }
+        }
+        return result
     }
+
+    // ---- Undo / Redo ----
+    private fun pushUndoSnapshot(pageIndex: Int = _uiState.value.currentPageIndex) {
+        val snap = _uiState.value.pages.getOrNull(pageIndex) ?: return
+        val stack = undoStacks.getOrPut(pageIndex) { ArrayDeque() }
+        stack.addLast(snap)
+        if (stack.size > 30) stack.removeFirst()
+        redoStacks[pageIndex]?.clear()
+        syncUndoFlags(pageIndex)
+    }
+
+    private fun syncUndoFlags(pageIndex: Int = _uiState.value.currentPageIndex) {
+        _uiState.update {
+            it.copy(
+                canUndo = (undoStacks[pageIndex]?.isNotEmpty() == true),
+                canRedo = (redoStacks[pageIndex]?.isNotEmpty() == true)
+            )
+        }
+    }
+
+    private fun updateCurrentPage(recordUndo: Boolean = false, transform: (VlmPageJson) -> VlmPageJson) {
+        val idx = _uiState.value.currentPageIndex
+        if (recordUndo) pushUndoSnapshot(idx)
+        _uiState.update { state ->
+            val list = state.pages.toMutableList()
+            if (idx in list.indices) {
+                list[idx] = transform(list[idx])
+            }
+            state.copy(pages = list)
+        }
+    }
+
+    fun undo() {
+        val idx = _uiState.value.currentPageIndex
+        val undoStack = undoStacks[idx] ?: return
+        if (undoStack.isEmpty()) return
+        val previous = undoStack.removeLast()
+        val current = _uiState.value.page
+        redoStacks.getOrPut(idx) { ArrayDeque() }.addLast(current)
+        _uiState.update { state ->
+            val list = state.pages.toMutableList()
+            if (idx in list.indices) list[idx] = previous
+            state.copy(pages = list, selectedStrokeIds = emptySet())
+        }
+        syncUndoFlags(idx)
+    }
+
+    fun redo() {
+        val idx = _uiState.value.currentPageIndex
+        val redoStack = redoStacks[idx] ?: return
+        if (redoStack.isEmpty()) return
+        val next = redoStack.removeLast()
+        val current = _uiState.value.page
+        undoStacks.getOrPut(idx) { ArrayDeque() }.addLast(current)
+        _uiState.update { state ->
+            val list = state.pages.toMutableList()
+            if (idx in list.indices) list[idx] = next
+            state.copy(pages = list, selectedStrokeIds = emptySet())
+        }
+        syncUndoFlags(idx)
+    }
+
+    // ---- Multi-Page Management ----
+    fun switchPage(index: Int) {
+        val clamped = index.coerceIn(0, (_uiState.value.pages.size - 1).coerceAtLeast(0))
+        _uiState.update { state ->
+            val pg = state.pages[clamped]
+            state.copy(
+                currentPageIndex = clamped,
+                activeLayerId = pg.layers.firstOrNull()?.id ?: VlmLayer.DEFAULT_LAYER_ID,
+                selectedStrokeIds = emptySet(),
+                lassoPolygon = emptyList(),
+                activeDraftPoints = emptyList()
+            )
+        }
+        syncUndoFlags(clamped)
+    }
+
+    fun addPage() {
+        val cur = _uiState.value.page
+        val fresh = VlmPageJson(
+            width = cur.width,
+            height = cur.height,
+            template = cur.template,
+            templateSpacing = cur.templateSpacing,
+            paperColorHex = cur.paperColorHex,
+            lineColorHex = cur.lineColorHex,
+            lineOpacity = cur.lineOpacity,
+            showMargin = cur.showMargin,
+            marginColorHex = cur.marginColorHex,
+            bgImageAsset = cur.bgImageAsset,
+            customTemplateId = cur.customTemplateId
+        )
+        _uiState.update { state ->
+            val newPages = state.pages + fresh
+            val newIndex = newPages.lastIndex
+            state.copy(
+                pages = newPages,
+                currentPageIndex = newIndex,
+                activeLayerId = VlmLayer.DEFAULT_LAYER_ID,
+                selectedStrokeIds = emptySet(),
+                statusMessage = "Page ${newPages.size} added"
+            )
+        }
+        syncUndoFlags()
+        saveNote()
+    }
+
+    fun duplicatePage(index: Int) {
+        val src = _uiState.value.pages.getOrNull(index) ?: return
+        val copy = src.copy(
+            strokes = src.strokes.map { it.copy(id = UUID.randomUUID().toString()) },
+            textBoxes = src.textBoxes.map { it.copy(id = UUID.randomUUID().toString()) }
+        )
+        _uiState.update { state ->
+            val list = state.pages.toMutableList()
+            val insertAt = (index + 1).coerceAtMost(list.size)
+            list.add(insertAt, copy)
+            state.copy(pages = list, currentPageIndex = insertAt, statusMessage = "Page duplicated")
+        }
+        saveNote()
+    }
+
+    fun deletePage(index: Int) {
+        if (_uiState.value.pages.size <= 1) return
+        _uiState.update { state ->
+            val list = state.pages.toMutableList()
+            if (index !in list.indices) return@update state
+            list.removeAt(index)
+            val nextIdx = index.coerceIn(0, list.lastIndex)
+            state.copy(pages = list, currentPageIndex = nextIdx, selectedStrokeIds = emptySet())
+        }
+        saveNote()
+    }
+
+    // ---- Tools & Pen Settings ----
+    fun selectTool(tool: CanvasTool) {
+        _uiState.update {
+            it.copy(
+                activeTool = tool,
+                selectedStrokeIds = if (tool != CanvasTool.LASSO) emptySet() else it.selectedStrokeIds,
+                lassoPolygon = emptyList()
+            )
+        }
+    }
+
+    fun selectPenStyleAndActivate(style: VlmPenStyle) {
+        _uiState.update { state ->
+            val tool = if (style == VlmPenStyle.HIGHLIGHTER) CanvasTool.HIGHLIGHTER else CanvasTool.PEN
+            state.copy(penStyle = style, activeTool = tool, selectedStrokeIds = emptySet())
+        }
+    }
+
+    fun setPenStyle(style: VlmPenStyle) = selectPenStyleAndActivate(style)
 
     fun selectPenColor(hex: String) {
         _uiState.update {
-            val nextTool = if (it.activeTool == CanvasTool.ERASER || it.activeTool == CanvasTool.TAPE) {
-                CanvasTool.PEN
-            } else {
-                it.activeTool
+            val nextTool = when (it.activeTool) {
+                CanvasTool.ERASER, CanvasTool.TAPE -> CanvasTool.PEN
+                else -> it.activeTool
             }
             it.copy(penColorHex = hex, activeTool = nextTool)
         }
     }
 
-    fun setPenStyle(style: VlmPenStyle) {
+    fun setStrokeWidth(width: Float) {
+        _uiState.update { it.copy(strokeWidth = width.coerceIn(1.5f, 28f)) }
+    }
+
+    fun setShapeKind(kind: String) {
+        _uiState.update { it.copy(activeShapeKind = kind, activeTool = CanvasTool.SHAPE) }
+    }
+
+    // ---- Ruler ----
+    fun toggleRuler() {
+        val pg = _uiState.value.page
         _uiState.update { state ->
-            val nextTool = if (state.activeTool == CanvasTool.HIGHLIGHTER ||
-                state.activeTool == CanvasTool.ERASER || state.activeTool == CanvasTool.TAPE
-            ) CanvasTool.PEN else state.activeTool
-            state.copy(penStyle = style, activeTool = nextTool)
+            val next = if (state.ruler.visible) {
+                state.ruler.copy(visible = false)
+            } else {
+                state.ruler.copy(
+                    visible = true,
+                    centerX = pg.width / 2f,
+                    centerY = pg.height * 0.48f,
+                    length = (pg.width * 0.68f).coerceIn(360f, 760f)
+                )
+            }
+            state.copy(ruler = next)
         }
     }
 
-    fun setStrokeWidth(width: Float) {
-        _uiState.update { it.copy(strokeWidth = width.coerceIn(2f, 24f)) }
+    fun moveRuler(dxPage: Float, dyPage: Float) {
+        val pg = _uiState.value.page
+        _uiState.update { state ->
+            state.copy(
+                ruler = state.ruler.copy(
+                    centerX = (state.ruler.centerX + dxPage).coerceIn(40f, pg.width - 40f),
+                    centerY = (state.ruler.centerY + dyPage).coerceIn(40f, pg.height - 40f)
+                )
+            )
+        }
     }
 
-    fun toggleToolbarCollapsed() {
-        _uiState.update { it.copy(isToolbarCollapsed = !it.isToolbarCollapsed) }
+    fun rotateRuler(angleDeg: Float) {
+        _uiState.update { state ->
+            state.copy(ruler = state.ruler.copy(angleDeg = angleDeg))
+        }
     }
 
+    // ---- Title & Custom Templates ----
     fun updateTitle(newTitle: String) {
         val trimmed = newTitle.trim()
         if (trimmed.isEmpty()) return
         _uiState.update { state ->
             state.copy(
                 title = trimmed,
-                manifest = state.manifest?.copy(title = trimmed)
-            )
-        }
-    }
-
-    fun setTemplate(template: PageTemplate) {
-        _uiState.update { state ->
-            state.copy(page = state.page.copy(template = template))
-        }
-    }
-
-    /** B1: custom page size in page units; bumps schema to v2 (additive, v1 files still load). */
-    fun setPageSize(width: Float, height: Float) {
-        val w = width.coerceIn(200f, 6000f)
-        val h = height.coerceIn(200f, 6000f)
-        _uiState.update { state ->
-            state.copy(
-                page = state.page.copy(width = w, height = h),
-                manifest = state.manifest?.copy(schemaVersion = 2)
-            )
-        }
-    }
-
-    fun setTemplateSpacing(spacing: Float) {
-        val v = spacing.coerceIn(24f, 96f)
-        _uiState.update { state ->
-            state.copy(
-                page = state.page.copy(templateSpacing = v),
-                manifest = state.manifest?.copy(schemaVersion = 2)
-            )
-        }
-    }
-
-    /** Discard the in-progress draft without committing (used when a pinch interrupts a stroke). */
-    fun cancelActiveStroke() {
-        tapeDragOrigin = null
-        _uiState.update { it.copy(activeDraftPoints = emptyList(), tapeDraftRect = null) }
-    }
-
-    fun beginStrokeOrAction(
-        pageX: Float,
-        pageY: Float,
-        pressure: Float,
-        pressureCurve: PressureCurve
-    ) {
-        val clampedX = pageX.coerceIn(0f, _uiState.value.page.width)
-        val clampedY = pageY.coerceIn(0f, _uiState.value.page.height)
-        when (_uiState.value.activeTool) {
-            CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
-                val mappedPressure = mapPressure(pressure, pressureCurve)
-                _uiState.update {
-                    it.copy(activeDraftPoints = listOf(VlmStrokePoint(clampedX, clampedY, mappedPressure)))
+                manifest = state.manifest?.copy(title = trimmed),
+                openTabs = state.openTabs.map {
+                    if (it.documentId == state.documentId) it.copy(title = trimmed) else it
                 }
-            }
-            CanvasTool.TAPE -> {
-                tapeDragOrigin = clampedX to clampedY
-                _uiState.update {
-                    it.copy(
-                        tapeDraftRect = VlmTapeMask(
-                            id = UUID.randomUUID().toString(),
-                            x = clampedX,
-                            y = clampedY,
-                            width = 16f,
-                            height = 16f
-                        )
-                    )
-                }
-            }
-            CanvasTool.ERASER -> eraseNear(clampedX, clampedY)
+            )
         }
     }
 
-    fun moveStrokeOrAction(
-        pageX: Float,
-        pageY: Float,
-        pressure: Float,
-        pressureCurve: PressureCurve
+    fun applyTemplateStyle(
+        template: PageTemplate,
+        spacing: Float,
+        paperHex: String,
+        lineHex: String,
+        lineOpacity: Float,
+        showMargin: Boolean
     ) {
-        val clampedX = pageX.coerceIn(0f, _uiState.value.page.width)
-        val clampedY = pageY.coerceIn(0f, _uiState.value.page.height)
-        when (_uiState.value.activeTool) {
-            CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
-                val mappedPressure = mapPressure(pressure, pressureCurve)
-                _uiState.update { state ->
-                    val last = state.activeDraftPoints.lastOrNull()
-                    if (last != null && hypot(clampedX - last.x, clampedY - last.y) < 3f) {
-                        state
-                    } else {
-                        state.copy(
-                            activeDraftPoints = state.activeDraftPoints +
-                                VlmStrokePoint(clampedX, clampedY, mappedPressure)
-                        )
+        updateCurrentPage(recordUndo = true) { pg ->
+            pg.copy(
+                template = template,
+                templateSpacing = spacing.coerceIn(20f, 96f),
+                paperColorHex = paperHex,
+                lineColorHex = lineHex,
+                lineOpacity = lineOpacity.coerceIn(0.1f, 1f),
+                showMargin = showMargin
+            )
+        }
+        saveNote()
+    }
+
+    fun applyCustomTemplate(tpl: CustomTemplateEntity) {
+        viewModelScope.launch {
+            val wsDir = workspaceDir
+            var bgAsset: String? = null
+            var loadedBmp: Bitmap? = null
+            if (!tpl.backgroundImagePath.isNullOrBlank() && wsDir != null) {
+                val src = File(tpl.backgroundImagePath)
+                if (src.exists()) {
+                    withContext(Dispatchers.IO) {
+                        val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+                        val destName = "tpl_bg_${tpl.id}.jpg"
+                        val dest = File(assetsDir, destName)
+                        src.copyTo(dest, overwrite = true)
+                        bgAsset = destName
+                        loadedBmp = BitmapFactory.decodeFile(dest.absolutePath)
                     }
                 }
             }
-            CanvasTool.TAPE -> {
-                val origin = tapeDragOrigin ?: return
-                val minX = min(origin.first, clampedX)
-                val minY = min(origin.second, clampedY)
-                val w = max(24f, abs(clampedX - origin.first))
-                val h = max(24f, abs(clampedY - origin.second))
-                _uiState.update { state ->
-                    state.copy(
-                        tapeDraftRect = state.tapeDraftRect?.copy(
-                            x = minX,
-                            y = minY,
-                            width = w,
-                            height = h
-                        )
+            updateCurrentPage(recordUndo = true) { pg ->
+                pg.copy(
+                    template = tpl.baseTemplate,
+                    templateSpacing = tpl.spacing,
+                    paperColorHex = tpl.paperColorHex,
+                    lineColorHex = tpl.lineColorHex,
+                    lineOpacity = tpl.lineOpacity,
+                    showMargin = tpl.showMargin,
+                    marginColorHex = tpl.marginColorHex,
+                    bgImageAsset = bgAsset,
+                    customTemplateId = tpl.id,
+                    background = if (bgAsset != null) VlmBackgroundType.IMAGE else VlmBackgroundType.NONE
+                )
+            }
+            if (bgAsset != null && loadedBmp != null) {
+                _uiState.update { it.copy(loadedBitmaps = it.loadedBitmaps + (bgAsset!! to loadedBmp!!)) }
+            }
+            saveNote()
+        }
+    }
+
+    fun saveCustomTemplate(entity: CustomTemplateEntity) {
+        viewModelScope.launch {
+            val wsDir = workspaceDir
+            val bgAsset = _uiState.value.page.bgImageAsset
+            val persistedBgPath = if (entity.backgroundImagePath == null && wsDir != null && bgAsset != null) {
+                val src = File(File(wsDir, "assets"), bgAsset)
+                if (src.exists()) repository.copyTemplateBackgroundImage(Uri.fromFile(src)) else null
+            } else {
+                entity.backgroundImagePath
+            }
+            val finalEntity = entity.copy(backgroundImagePath = persistedBgPath)
+            repository.saveCustomTemplate(finalEntity)
+            _uiState.update { it.copy(statusMessage = "Saved template '${finalEntity.name}'") }
+        }
+    }
+
+    fun deleteCustomTemplate(id: String) {
+        viewModelScope.launch {
+            repository.deleteCustomTemplate(id)
+        }
+    }
+
+    fun importBackgroundImage(context: Context, uri: Uri) {
+        val wsDir = workspaceDir ?: return
+        viewModelScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+                val fileName = "bg_${UUID.randomUUID()}.jpg"
+                val dest = File(assetsDir, fileName)
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    } ?: return@withContext null
+                    val bmp = BitmapFactory.decodeFile(dest.absolutePath) ?: return@withContext null
+                    fileName to bmp
+                }.getOrNull()
+            }
+            if (copied != null) {
+                updateCurrentPage(recordUndo = true) {
+                    it.copy(bgImageAsset = copied.first, background = VlmBackgroundType.IMAGE)
+                }
+                _uiState.update {
+                    it.copy(
+                        loadedBitmaps = it.loadedBitmaps + copied,
+                        statusMessage = "Background image applied"
                     )
                 }
+                saveNote()
             }
-            CanvasTool.ERASER -> eraseNear(clampedX, clampedY)
         }
+    }
+
+    fun clearBackgroundImage() {
+        updateCurrentPage(recordUndo = true) {
+            it.copy(bgImageAsset = null, background = VlmBackgroundType.NONE)
+        }
+        saveNote()
+    }
+
+    // ---- Layers Management ----
+    fun selectLayer(layerId: String) {
+        _uiState.update { it.copy(activeLayerId = layerId) }
+    }
+
+    fun addLayer() {
+        val count = _uiState.value.page.layers.size + 1
+        val newLayer = VlmLayer(id = "layer_${UUID.randomUUID().toString().take(8)}", name = "Layer $count")
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(layers = pg.layers + newLayer)
+        }
+        _uiState.update { it.copy(activeLayerId = newLayer.id) }
+    }
+
+    fun toggleLayerVisibility(layerId: String) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(layers = pg.layers.map { if (it.id == layerId) it.copy(visible = !it.visible) else it })
+        }
+    }
+
+    fun toggleLayerLock(layerId: String) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(layers = pg.layers.map { if (it.id == layerId) it.copy(locked = !it.locked) else it })
+        }
+    }
+
+    fun setLayerOpacity(layerId: String, opacity: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(layers = pg.layers.map { if (it.id == layerId) it.copy(opacity = opacity.coerceIn(0.1f, 1f)) else it })
+        }
+    }
+
+    fun moveLayer(layerId: String, delta: Int) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            val list = pg.layers.toMutableList()
+            val idx = list.indexOfFirst { it.id == layerId }
+            val target = (idx + delta).coerceIn(0, list.lastIndex)
+            if (idx in list.indices && target != idx) {
+                val item = list.removeAt(idx)
+                list.add(target, item)
+            }
+            pg.copy(layers = list)
+        }
+    }
+
+    fun deleteLayer(layerId: String) {
+        if (_uiState.value.page.layers.size <= 1) return
+        updateCurrentPage(recordUndo = true) { pg ->
+            val remaining = pg.layers.filterNot { it.id == layerId }
+            pg.copy(
+                layers = remaining,
+                strokes = pg.strokes.filterNot { it.layerId == layerId },
+                textBoxes = pg.textBoxes.filterNot { it.layerId == layerId }
+            )
+        }
+        if (_uiState.value.activeLayerId == layerId) {
+            _uiState.update { it.copy(activeLayerId = it.page.layers.first().id) }
+        }
+    }
+
+    // ---- Drawing, Shapes, Tape, Eraser & Lasso ----
+    private fun isActiveLayerWritable(): Boolean {
+        val pg = _uiState.value.page
+        val layer = pg.layers.firstOrNull { it.id == _uiState.value.activeLayerId } ?: return true
+        return layer.visible && !layer.locked
+    }
+
+    fun cancelActiveStroke() {
+        tapeDragOrigin = null
+        shapeDragOrigin = null
+        _uiState.update { it.copy(activeDraftPoints = emptyList(), tapeDraftRect = null, lassoPolygon = emptyList()) }
+    }
+
+    fun beginStrokeOrAction(pageX: Float, pageY: Float, pressure: Float, pressureCurve: PressureCurve) {
+        val pg = _uiState.value.page
+        val cx = pageX.coerceIn(0f, pg.width)
+        val cy = pageY.coerceIn(0f, pg.height)
+        when (_uiState.value.activeTool) {
+            CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
+                if (!isActiveLayerWritable()) {
+                    _uiState.update { it.copy(statusMessage = "Active layer is locked or hidden") }
+                    return
+                }
+                val p = mapPressure(pressure, pressureCurve)
+                _uiState.update { it.copy(activeDraftPoints = listOf(VlmStrokePoint(cx, cy, p))) }
+            }
+            CanvasTool.SHAPE -> {
+                if (!isActiveLayerWritable()) return
+                shapeDragOrigin = cx to cy
+                _uiState.update { it.copy(activeDraftPoints = listOf(VlmStrokePoint(cx, cy), VlmStrokePoint(cx, cy))) }
+            }
+            CanvasTool.TAPE -> {
+                tapeDragOrigin = cx to cy
+                _uiState.update {
+                    it.copy(tapeDraftRect = VlmTapeMask(UUID.randomUUID().toString(), cx, cy, 18f, 18f))
+                }
+            }
+            CanvasTool.LASSO -> {
+                _uiState.update { it.copy(lassoPolygon = listOf(VlmStrokePoint(cx, cy)), selectedStrokeIds = emptySet()) }
+            }
+            CanvasTool.ERASER -> eraseNear(cx, cy)
+            CanvasTool.TEXT -> {
+                _uiState.update { it.copy(editingTextBox = null, showNewTextBoxSheet = true) }
+            }
+        }
+    }
+
+    fun moveStrokeOrAction(pageX: Float, pageY: Float, pressure: Float, pressureCurve: PressureCurve) {
+        val pg = _uiState.value.page
+        val cx = pageX.coerceIn(0f, pg.width)
+        val cy = pageY.coerceIn(0f, pg.height)
+        when (_uiState.value.activeTool) {
+            CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
+                if (!isActiveLayerWritable()) return
+                val p = mapPressure(pressure, pressureCurve)
+                _uiState.update { state ->
+                    val last = state.activeDraftPoints.lastOrNull()
+                    if (last != null && hypot(cx - last.x, cy - last.y) < 2.2f) state
+                    else state.copy(activeDraftPoints = state.activeDraftPoints + VlmStrokePoint(cx, cy, p))
+                }
+            }
+            CanvasTool.SHAPE -> {
+                val origin = shapeDragOrigin ?: return
+                val pts = buildPresetShapePoints(_uiState.value.activeShapeKind, origin.first, origin.second, cx, cy)
+                _uiState.update { it.copy(activeDraftPoints = pts) }
+            }
+            CanvasTool.TAPE -> {
+                val origin = tapeDragOrigin ?: return
+                val minX = min(origin.first, cx)
+                val minY = min(origin.second, cy)
+                val w = max(28f, abs(cx - origin.first))
+                val h = max(22f, abs(cy - origin.second))
+                _uiState.update { state ->
+                    state.copy(tapeDraftRect = state.tapeDraftRect?.copy(x = minX, y = minY, width = w, height = h))
+                }
+            }
+            CanvasTool.LASSO -> {
+                _uiState.update { state ->
+                    val last = state.lassoPolygon.lastOrNull()
+                    if (last != null && hypot(cx - last.x, cy - last.y) < 8f) state
+                    else state.copy(lassoPolygon = state.lassoPolygon + VlmStrokePoint(cx, cy))
+                }
+            }
+            CanvasTool.ERASER -> eraseNear(cx, cy)
+            CanvasTool.TEXT -> Unit
+        }
+    }
+
+    /** Called when pointer holds steady briefly during drawing to auto-snap into geometric shapes. */
+    fun tryAutoSnapActiveStroke() {
+        val state = _uiState.value
+        if (state.activeTool != CanvasTool.PEN && state.activeTool != CanvasTool.HIGHLIGHTER) return
+        val snapped = recognizeShapePoints(state.activeDraftPoints) ?: return
+        _uiState.update { it.copy(activeDraftPoints = snapped, statusMessage = "Shape snapped") }
     }
 
     fun endStrokeOrAction() {
         val current = _uiState.value
         when (current.activeTool) {
-            CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
+            CanvasTool.PEN, CanvasTool.HIGHLIGHTER, CanvasTool.SHAPE -> {
                 val pts = current.activeDraftPoints
-                if (pts.size >= 2) {
+                if (pts.isNotEmpty()) {
                     val effectiveStyle = if (current.activeTool == CanvasTool.HIGHLIGHTER) {
                         VlmPenStyle.HIGHLIGHTER
+                    } else if (current.activeTool == CanvasTool.SHAPE) {
+                        VlmPenStyle.BALLPOINT
                     } else {
                         current.penStyle
                     }
@@ -310,164 +776,396 @@ class NoteEditorViewModel(
                         id = UUID.randomUUID().toString(),
                         points = pts,
                         colorHex = current.penColorHex,
-                        strokeWidth = if (isHighlighter) current.strokeWidth * 3.2f else current.strokeWidth,
+                        strokeWidth = if (isHighlighter) current.strokeWidth * 3.4f else current.strokeWidth,
                         isHighlighter = isHighlighter,
                         penStyle = effectiveStyle,
+                        layerId = current.activeLayerId,
                         audioRefId = if (current.isRecording) current.recordingEmbedId else null,
                         audioOffsetMs = if (current.isRecording) current.recordingElapsedMs else null
                     )
-                    _uiState.update {
-                        it.copy(
-                            page = it.page.copy(strokes = it.page.strokes + stroke),
-                            activeDraftPoints = emptyList()
-                        )
-                    }
-                } else {
-                    _uiState.update { it.copy(activeDraftPoints = emptyList()) }
+                    updateCurrentPage(recordUndo = true) { it.copy(strokes = it.strokes + stroke) }
                 }
+                shapeDragOrigin = null
+                _uiState.update { it.copy(activeDraftPoints = emptyList()) }
             }
             CanvasTool.TAPE -> {
-                val draft = current.tapeDraftRect
+                val rect = current.tapeDraftRect
+                if (rect != null && rect.width >= 24f && rect.height >= 20f) {
+                    updateCurrentPage(recordUndo = true) { it.copy(tapeMasks = it.tapeMasks + rect) }
+                }
                 tapeDragOrigin = null
-                if (draft != null) {
-                    val finalMask = draft.copy(
-                        width = max(140f, draft.width),
-                        height = max(48f, draft.height)
-                    )
-                    _uiState.update {
-                        it.copy(
-                            page = it.page.copy(tapeMasks = it.page.tapeMasks + finalMask),
-                            tapeDraftRect = null
-                        )
-                    }
+                _uiState.update { it.copy(tapeDraftRect = null) }
+            }
+            CanvasTool.LASSO -> {
+                val poly = current.lassoPolygon
+                if (poly.size >= 3) {
+                    val hits = current.page.strokes.filter { s ->
+                        s.points.any { p -> isPointInPolygon(p.x, p.y, poly) }
+                    }.map { it.id }.toSet()
+                    _uiState.update { it.copy(selectedStrokeIds = hits, lassoPolygon = emptyList()) }
+                } else {
+                    _uiState.update { it.copy(lassoPolygon = emptyList()) }
                 }
             }
-            CanvasTool.ERASER -> Unit
+            CanvasTool.ERASER, CanvasTool.TEXT -> Unit
         }
     }
 
-    private fun eraseNear(x: Float, y: Float) {
-        val hitRadius = 26f
-        _uiState.update { state ->
-            val remainingStrokes = state.page.strokes.filterNot { stroke ->
-                stroke.points.any { pt -> hypot(pt.x - x, pt.y - y) <= hitRadius }
-            }
-            val remainingTapes = state.page.tapeMasks.filterNot { mask ->
-                x in mask.x..(mask.x + mask.width) && y in mask.y..(mask.y + mask.height)
-            }
-            state.copy(
-                page = state.page.copy(
-                    strokes = remainingStrokes,
-                    tapeMasks = remainingTapes
+    private fun eraseNear(pageX: Float, pageY: Float) {
+        val hitRadius = max(24f, _uiState.value.strokeWidth * 3.5f)
+        val pg = _uiState.value.page
+        val unlockedIds = pg.layers.filter { !it.locked && it.visible }.map { it.id }.toSet()
+        val removedStroke = pg.strokes.any { s ->
+            s.layerId in unlockedIds && s.points.any { hypot(it.x - pageX, it.y - pageY) <= hitRadius }
+        }
+        val removedTape = pg.tapeMasks.any { m ->
+            pageX in m.x..(m.x + m.width) && pageY in m.y..(m.y + m.height)
+        }
+        if (removedStroke || removedTape) {
+            updateCurrentPage(recordUndo = true) { p ->
+                p.copy(
+                    strokes = p.strokes.filterNot { s ->
+                        s.layerId in unlockedIds && s.points.any { hypot(it.x - pageX, it.y - pageY) <= hitRadius }
+                    },
+                    tapeMasks = p.tapeMasks.filterNot { m ->
+                        pageX in m.x..(m.x + m.width) && pageY in m.y..(m.y + m.height)
+                    }
                 )
-            )
+            }
         }
     }
 
     fun onCanvasTap(pageX: Float, pageY: Float) {
-        val current = _uiState.value
-        // 1. Check Smart Tape mask tap -> toggle reveal/hide
-        val hitTape = current.page.tapeMasks.lastOrNull { mask ->
-            pageX in mask.x..(mask.x + mask.width) && pageY in mask.y..(mask.y + mask.height)
+        val pg = _uiState.value.page
+        val hitTape = pg.tapeMasks.lastOrNull { m ->
+            pageX in m.x..(m.x + m.width) && pageY in m.y..(m.y + m.height)
         }
         if (hitTape != null) {
-            toggleTapeRevealed(hitTape.id)
+            updateCurrentPage(recordUndo = false) { p ->
+                p.copy(tapeMasks = p.tapeMasks.map { if (it.id == hitTape.id) it.copy(isRevealed = !it.isRevealed) else it })
+            }
             return
         }
-
-        // 2. Check Audio-Ink Sync stroke tap -> seek playback to stroke timestamp!
-        val syncedStroke = current.page.strokes.lastOrNull { stroke ->
-            stroke.audioRefId != null && stroke.points.any { pt -> hypot(pt.x - pageX, pt.y - pageY) <= 28f }
+        // Audio-ink sync tap
+        val audioStroke = pg.strokes.lastOrNull { s ->
+            s.audioRefId != null && s.points.any { hypot(it.x - pageX, it.y - pageY) <= 28f }
         }
-        if (syncedStroke != null) {
-            val embed = current.page.embeds
-                .filterIsInstance<VlmEmbed.AudioWaveform>()
-                .firstOrNull { it.id == syncedStroke.audioRefId }
+        if (audioStroke?.audioRefId != null) {
+            val embed = pg.embeds.filterIsInstance<VlmEmbed.AudioWaveform>().firstOrNull { it.id == audioStroke.audioRefId }
             if (embed != null) {
-                playOrPauseAudio(embed, startOffsetMs = syncedStroke.audioOffsetMs ?: 0L, forceSeek = true)
+                playOrPauseAudio(embed, seekToMs = audioStroke.audioOffsetMs ?: 0L)
             }
         }
     }
 
-    fun toggleTapeRevealed(tapeId: String) {
-        _uiState.update { state ->
-            val updated = state.page.tapeMasks.map { mask ->
-                if (mask.id == tapeId) mask.copy(isRevealed = !mask.isRevealed) else mask
-            }
-            state.copy(page = state.page.copy(tapeMasks = updated))
+    // ---- Lasso Selection Actions ----
+    fun moveSelection(dx: Float, dy: Float) {
+        val sel = _uiState.value.selectedStrokeIds
+        if (sel.isEmpty()) return
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(strokes = pg.strokes.map { s ->
+                if (s.id in sel) s.copy(points = s.points.map { it.copy(x = it.x + dx, y = it.y + dy) }) else s
+            })
         }
     }
 
-    fun undoLast() {
-        _uiState.update { state ->
-            when {
-                state.page.strokes.isNotEmpty() ->
-                    state.copy(page = state.page.copy(strokes = state.page.strokes.dropLast(1)))
-                state.page.tapeMasks.isNotEmpty() ->
-                    state.copy(page = state.page.copy(tapeMasks = state.page.tapeMasks.dropLast(1)))
-                else -> state
+    fun scaleSelection(factor: Float) {
+        val sel = _uiState.value.selectedStrokeIds
+        if (sel.isEmpty()) return
+        val pg = _uiState.value.page
+        val selected = pg.strokes.filter { it.id in sel }
+        val pts = selected.flatMap { it.points }
+        if (pts.isEmpty()) return
+        val cx = pts.map { it.x }.average().toFloat()
+        val cy = pts.map { it.y }.average().toFloat()
+        updateCurrentPage(recordUndo = true) { p ->
+            p.copy(strokes = p.strokes.map { s ->
+                if (s.id in sel) {
+                    s.copy(points = s.points.map { pt ->
+                        pt.copy(x = cx + (pt.x - cx) * factor, y = cy + (pt.y - cy) * factor)
+                    })
+                } else s
+            })
+        }
+    }
+
+    fun recolorSelection(colorHex: String) {
+        val sel = _uiState.value.selectedStrokeIds
+        if (sel.isEmpty()) return
+        updateCurrentPage(recordUndo = true) { pg ->
+            pg.copy(strokes = pg.strokes.map { if (it.id in sel) it.copy(colorHex = colorHex) else it })
+        }
+    }
+
+    fun duplicateSelection() {
+        val sel = _uiState.value.selectedStrokeIds
+        if (sel.isEmpty()) return
+        val copies = _uiState.value.page.strokes.filter { it.id in sel }.map { s ->
+            s.copy(id = UUID.randomUUID().toString(), points = s.points.map { it.copy(x = it.x + 28f, y = it.y + 28f) })
+        }
+        updateCurrentPage(recordUndo = true) { it.copy(strokes = it.strokes + copies) }
+        _uiState.update { it.copy(selectedStrokeIds = copies.map { c -> c.id }.toSet()) }
+    }
+
+    fun deleteSelection() {
+        val sel = _uiState.value.selectedStrokeIds
+        if (sel.isEmpty()) return
+        updateCurrentPage(recordUndo = true) { pg -> pg.copy(strokes = pg.strokes.filterNot { it.id in sel }) }
+        _uiState.update { it.copy(selectedStrokeIds = emptySet()) }
+    }
+
+    fun clearSelection() {
+        _uiState.update { it.copy(selectedStrokeIds = emptySet(), lassoPolygon = emptyList()) }
+    }
+
+    // ---- Text Boxes ----
+    fun openNewTextBoxSheet() = _uiState.update { it.copy(editingTextBox = null, showNewTextBoxSheet = true) }
+    fun openEditTextBox(tb: VlmTextBox) = _uiState.update { it.copy(editingTextBox = tb, showNewTextBoxSheet = true) }
+    fun dismissTextBoxSheet() = _uiState.update { it.copy(editingTextBox = null, showNewTextBoxSheet = false) }
+
+    fun saveTextBox(text: String, fontSizeSp: Float, isBold: Boolean, colorHex: String, bgTintHex: String?) {
+        val existing = _uiState.value.editingTextBox
+        updateCurrentPage(recordUndo = true) { pg ->
+            if (existing != null) {
+                pg.copy(textBoxes = pg.textBoxes.map {
+                    if (it.id == existing.id) it.copy(text = text, fontSizeSp = fontSizeSp, isBold = isBold, colorHex = colorHex, bgTintHex = bgTintHex) else it
+                })
+            } else {
+                val tb = VlmTextBox(
+                    id = UUID.randomUUID().toString(),
+                    x = pg.width * 0.16f,
+                    y = pg.height * 0.22f,
+                    width = 340f,
+                    text = text,
+                    colorHex = colorHex,
+                    fontSizeSp = fontSizeSp,
+                    isBold = isBold,
+                    bgTintHex = bgTintHex,
+                    layerId = _uiState.value.activeLayerId
+                )
+                pg.copy(textBoxes = pg.textBoxes + tb)
+            }
+        }
+        dismissTextBoxSheet()
+    }
+
+    fun moveTextBox(id: String, dx: Float, dy: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(textBoxes = pg.textBoxes.map {
+                if (it.id == id) it.copy(x = (it.x + dx).coerceIn(10f, pg.width - 60f), y = (it.y + dy).coerceIn(10f, pg.height - 40f)) else it
+            })
+        }
+    }
+
+    fun deleteTextBox(id: String) {
+        updateCurrentPage(recordUndo = true) { pg -> pg.copy(textBoxes = pg.textBoxes.filterNot { it.id == id }) }
+        dismissTextBoxSheet()
+    }
+
+    // ---- Image Insertion on Canvas ----
+    fun insertImageEmbed(context: Context, uri: Uri) {
+        val wsDir = workspaceDir ?: return
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+                val fileName = "img_${UUID.randomUUID()}.jpg"
+                val dest = File(assetsDir, fileName)
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    } ?: return@withContext null
+                    val bmp = BitmapFactory.decodeFile(dest.absolutePath) ?: return@withContext null
+                    fileName to bmp
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                val (fileName, bmp) = loaded
+                val ratio = (bmp.height.toFloat() / bmp.width.coerceAtLeast(1)).coerceIn(0.4f, 1.8f)
+                val w = 320f
+                val h = w * ratio
+                val embed = VlmEmbed.ImageEmbed(
+                    id = UUID.randomUUID().toString(),
+                    assetFile = fileName,
+                    x = (_uiState.value.page.width - w) / 2f,
+                    y = 220f,
+                    width = w,
+                    height = h,
+                    layerId = _uiState.value.activeLayerId
+                )
+                updateCurrentPage(recordUndo = true) { it.copy(embeds = it.embeds + embed) }
+                _uiState.update { it.copy(loadedBitmaps = it.loadedBitmaps + (fileName to bmp), statusMessage = "Image inserted") }
+                saveNote()
             }
         }
     }
 
+    fun moveImageEmbed(id: String, dx: Float, dy: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(embeds = pg.embeds.map { e ->
+                if (e is VlmEmbed.ImageEmbed && e.id == id) {
+                    e.copy(
+                        x = (e.x + dx).coerceIn(10f, pg.width - e.width - 10f),
+                        y = (e.y + dy).coerceIn(10f, pg.height - e.height - 10f)
+                    )
+                } else e
+            })
+        }
+    }
+
+    fun removeImageEmbed(id: String) {
+        updateCurrentPage(recordUndo = true) { pg -> pg.copy(embeds = pg.embeds.filterNot { it.id == id }) }
+    }
+
+    // ---- 3D GLB Models (kept cleanly bounded inside page!) ----
+    fun insertBundledGlb(preset: BundledGlbPreset) {
+        val wsDir = workspaceDir ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+                val dest = File(assetsDir, "${UUID.randomUUID().toString().take(8)}_${preset.fileName}")
+                GlbMeshLoader.writeBundledGlb(preset, dest)
+                val mesh = GlbMeshLoader.loadMesh(dest)
+                val embed = VlmEmbed.Model3dGlb(
+                    id = UUID.randomUUID().toString(),
+                    assetFile = dest.name,
+                    label = preset.displayLabel,
+                    x = 120f,
+                    y = 240f,
+                    width = 240f,
+                    height = 196f,
+                    yaw = 24f,
+                    pitch = -16f,
+                    zoom = 1f
+                )
+                embed to mesh
+            }
+            updateCurrentPage(recordUndo = true) { it.copy(embeds = it.embeds + result.first) }
+            _uiState.update { it.copy(loadedGlbMeshes = it.loadedGlbMeshes + (result.first.id to result.second)) }
+            saveNote()
+        }
+    }
+
+    fun importCustomGlb(context: Context, uri: Uri, displayName: String) {
+        val wsDir = workspaceDir ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+                val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "model.glb" }
+                val dest = File(assetsDir, "${UUID.randomUUID().toString().take(8)}_$safeName")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(dest).use { out -> input.copyTo(out) }
+                } ?: return@withContext null
+                val mesh = GlbMeshLoader.loadMesh(dest)
+                val embed = VlmEmbed.Model3dGlb(
+                    id = UUID.randomUUID().toString(),
+                    assetFile = dest.name,
+                    label = displayName.removeSuffix(".glb"),
+                    x = 140f,
+                    y = 240f,
+                    width = 240f,
+                    height = 196f,
+                    yaw = 24f,
+                    pitch = -16f,
+                    zoom = 1f
+                )
+                embed to mesh
+            }
+            if (result != null) {
+                updateCurrentPage(recordUndo = true) { it.copy(embeds = it.embeds + result.first) }
+                _uiState.update { it.copy(loadedGlbMeshes = it.loadedGlbMeshes + (result.first.id to result.second)) }
+                saveNote()
+            }
+        }
+    }
+
+    fun moveGlbEmbed(embedId: String, dxPage: Float, dyPage: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(embeds = pg.embeds.map { embed ->
+                if (embed is VlmEmbed.Model3dGlb && embed.id == embedId) {
+                    embed.copy(
+                        x = (embed.x + dxPage).coerceIn(16f, (pg.width - embed.width - 16f).coerceAtLeast(16f)),
+                        y = (embed.y + dyPage).coerceIn(16f, (pg.height - embed.height - 16f).coerceAtLeast(16f))
+                    )
+                } else embed
+            })
+        }
+    }
+
+    fun openGlbInspect(embed: VlmEmbed.Model3dGlb) = _uiState.update { it.copy(selectedGlbEmbed = embed) }
+    fun closeGlbInspect() = _uiState.update { it.copy(selectedGlbEmbed = null) }
+
+    fun updateGlbTransform(embedId: String, yaw: Float, pitch: Float, zoom: Float) {
+        var nextSelected = _uiState.value.selectedGlbEmbed
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(embeds = pg.embeds.map { embed ->
+                if (embed is VlmEmbed.Model3dGlb && embed.id == embedId) {
+                    val next = embed.copy(yaw = yaw, pitch = pitch.coerceIn(-80f, 80f), zoom = zoom.coerceIn(0.6f, 2.2f))
+                    if (nextSelected?.id == embedId) nextSelected = next
+                    next
+                } else embed
+            })
+        }
+        _uiState.update { it.copy(selectedGlbEmbed = nextSelected) }
+    }
+
+    fun removeGlbEmbed(embedId: String) {
+        updateCurrentPage(recordUndo = true) { pg -> pg.copy(embeds = pg.embeds.filterNot { it.id == embedId }) }
+        _uiState.update { it.copy(selectedGlbEmbed = if (it.selectedGlbEmbed?.id == embedId) null else it.selectedGlbEmbed) }
+        saveNote()
+    }
+
+    // ---- Voice Recording (High-Frequency 33ms Smooth Sampling!) ----
     fun startRecording(context: Context) {
         if (_uiState.value.isRecording) return
         val wsDir = workspaceDir ?: return
-        val assetsDir = File(wsDir, "assets").apply { mkdirs() }
-        val embedId = UUID.randomUUID().toString()
-        val audioFile = File(assetsDir, "voice_${embedId.take(8)}.m4a")
-
-        val recorder = try {
-            @Suppress("DEPRECATION")
-            val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                MediaRecorder()
+        runCatching {
+            val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+            val embedId = UUID.randomUUID().toString()
+            val outFile = File(assetsDir, "voice_${embedId.take(8)}.m4a")
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+            recorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(44100)
+                setAudioEncodingBitRate(128000)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+                start()
             }
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mr.setAudioEncodingBitRate(96_000)
-            mr.setAudioSamplingRate(44_100)
-            mr.setOutputFile(audioFile.absolutePath)
-            mr.prepare()
-            mr.start()
-            mr
-        } catch (ex: Exception) {
-            audioFile.delete()
+            mediaRecorder = recorder
+            recordingFile = outFile
+            recordingStartMs = System.currentTimeMillis()
             _uiState.update {
-                it.copy(statusMessage = "Microphone unavailable on this device (${ex.localizedMessage ?: "error"})")
+                it.copy(
+                    isRecording = true,
+                    recordingEmbedId = embedId,
+                    recordingElapsedMs = 0L,
+                    liveAmplitude = 0.08f,
+                    liveWaveformPeaks = List(36) { 0.08f }
+                )
             }
-            return
-        }
-
-        mediaRecorder = recorder
-        recordingFile = audioFile
-        recordingStartMs = System.currentTimeMillis()
-        _uiState.update {
-            it.copy(
-                isRecording = true,
-                recordingEmbedId = embedId,
-                recordingElapsedMs = 0L,
-                liveWaveformPeaks = listOf(0.2f),
-                statusMessage = "Recording voice note · Write ink to audio-sync"
-            )
-        }
-
-        recordingTickerJob?.cancel()
-        recordingTickerJob = viewModelScope.launch {
-            while (_uiState.value.isRecording) {
-                delay(140L)
-                val amp = runCatching { mediaRecorder?.maxAmplitude ?: 0 }.getOrDefault(0)
-                val normalized = (amp / 22_000f).coerceIn(0.14f, 1f)
-                val elapsed = System.currentTimeMillis() - recordingStartMs
-                _uiState.update { state ->
-                    state.copy(
-                        recordingElapsedMs = elapsed,
-                        liveWaveformPeaks = (state.liveWaveformPeaks + normalized).takeLast(48)
-                    )
+            var smoothed = 0.08f
+            var tick = 0
+            recordingTickerJob = viewModelScope.launch {
+                while (_uiState.value.isRecording) {
+                    val raw = runCatching { mediaRecorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+                    val target = (raw / 15_000f).coerceIn(0.08f, 1f)
+                    // Smooth EMA envelope so waveforms flow fluidly instead of snapping.
+                    smoothed = smoothed * 0.58f + target * 0.42f
+                    val elapsed = System.currentTimeMillis() - recordingStartMs
+                    tick++
+                    _uiState.update { state ->
+                        val nextPeaks = if (tick % 2 == 0) {
+                            (state.liveWaveformPeaks.drop(1) + smoothed)
+                        } else state.liveWaveformPeaks
+                        state.copy(recordingElapsedMs = elapsed, liveAmplitude = smoothed, liveWaveformPeaks = nextPeaks)
+                    }
+                    delay(33L) // ~30 Hz envelope feed -> silky 60 FPS animated Compose ribbon
                 }
             }
+        }.onFailure {
+            _uiState.update { it.copy(statusMessage = "Unable to start microphone") }
         }
     }
 
@@ -478,257 +1176,75 @@ class NoteEditorViewModel(
     private fun stopRecordingInternal(commitEmbed: Boolean) {
         recordingTickerJob?.cancel()
         recordingTickerJob = null
-
-        val recorder = mediaRecorder
+        val rec = mediaRecorder
         mediaRecorder = null
-        if (recorder != null) {
-            runCatching { recorder.stop() }
-            runCatching { recorder.release() }
-        }
-
-        val current = _uiState.value
-        val file = recordingFile
+        val outFile = recordingFile
         recordingFile = null
+        val embedId = _uiState.value.recordingEmbedId
+        val duration = _uiState.value.recordingElapsedMs
+        val peaks = _uiState.value.liveWaveformPeaks
 
-        if (commitEmbed && current.isRecording && file != null && file.exists()) {
-            val embedId = current.recordingEmbedId ?: UUID.randomUUID().toString()
-            val peaks = current.liveWaveformPeaks.ifEmpty { listOf(0.3f, 0.5f, 0.4f) }
-            val duration = max(500L, current.recordingElapsedMs)
+        val stoppedOk = rec?.let {
+            val ok = runCatching { it.stop(); true }.getOrDefault(false)
+            runCatching { it.reset(); it.release() }
+            ok
+        } ?: false
+
+        _uiState.update { it.copy(isRecording = false, recordingEmbedId = null, recordingElapsedMs = 0L) }
+        if (commitEmbed && stoppedOk && outFile != null && outFile.exists() && embedId != null && duration > 400L) {
             val embed = VlmEmbed.AudioWaveform(
                 id = embedId,
-                assetFile = file.name,
+                assetFile = outFile.name,
                 durationMs = duration,
                 waveformPeaks = peaks,
                 createdAt = System.currentTimeMillis()
             )
-            _uiState.update { state ->
-                state.copy(
-                    isRecording = false,
-                    recordingEmbedId = null,
-                    recordingElapsedMs = 0L,
-                    liveWaveformPeaks = emptyList(),
-                    page = state.page.copy(embeds = state.page.embeds + embed),
-                    statusMessage = "Voice note saved into .vlm assets"
-                )
-            }
+            updateCurrentPage(recordUndo = false) { it.copy(embeds = it.embeds + embed) }
             saveNote()
-        } else {
-            _uiState.update {
-                it.copy(
-                    isRecording = false,
-                    recordingEmbedId = null,
-                    recordingElapsedMs = 0L,
-                    liveWaveformPeaks = emptyList()
-                )
-            }
         }
     }
 
-    fun playOrPauseAudio(
-        embed: VlmEmbed.AudioWaveform,
-        startOffsetMs: Long = 0L,
-        forceSeek: Boolean = false
-    ) {
-        val currentPlaying = _uiState.value.playingAudioId
-        if (currentPlaying == embed.id && !forceSeek) {
+    fun playOrPauseAudio(embed: VlmEmbed.AudioWaveform, seekToMs: Long? = null) {
+        val wsDir = workspaceDir ?: return
+        if (_uiState.value.playingAudioId == embed.id && seekToMs == null) {
             stopPlaybackInternal()
             return
         }
-
         stopPlaybackInternal()
-        val wsDir = workspaceDir ?: return
-        val audioFile = File(File(wsDir, "assets"), embed.assetFile)
-        if (!audioFile.exists()) {
-            _uiState.update { it.copy(statusMessage = "Audio file missing in package") }
-            return
-        }
-
-        try {
-            val mp = MediaPlayer().apply {
-                setDataSource(audioFile.absolutePath)
+        val file = File(File(wsDir, "assets"), embed.assetFile)
+        if (!file.exists()) return
+        runCatching {
+            val player = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
                 prepare()
-                if (startOffsetMs > 0L) {
-                    seekTo(startOffsetMs.toInt().coerceIn(0, duration))
-                }
-                setOnCompletionListener {
-                    stopPlaybackInternal()
-                }
+                if (seekToMs != null && seekToMs > 0L) seekTo(seekToMs.toInt())
                 start()
+                setOnCompletionListener { stopPlaybackInternal() }
             }
-            mediaPlayer = mp
-            _uiState.update {
-                it.copy(
-                    playingAudioId = embed.id,
-                    playbackPositionMs = startOffsetMs
-                )
-            }
+            mediaPlayer = player
+            _uiState.update { it.copy(playingAudioId = embed.id, playbackPositionMs = seekToMs ?: 0L) }
             playbackTickerJob = viewModelScope.launch {
                 while (_uiState.value.playingAudioId == embed.id) {
                     val pos = runCatching { mediaPlayer?.currentPosition?.toLong() ?: 0L }.getOrDefault(0L)
                     _uiState.update { it.copy(playbackPositionMs = pos) }
-                    delay(120L)
+                    delay(40L)
                 }
             }
-        } catch (ex: Exception) {
-            stopPlaybackInternal()
-            _uiState.update { it.copy(statusMessage = "Unable to play audio clip") }
         }
     }
 
     private fun stopPlaybackInternal() {
         playbackTickerJob?.cancel()
         playbackTickerJob = null
-        val mp = mediaPlayer
-        mediaPlayer = null
-        if (mp != null) {
-            runCatching { mp.stop() }
-            runCatching { mp.release() }
+        mediaPlayer?.let {
+            runCatching { it.stop() }
+            runCatching { it.reset(); it.release() }
         }
+        mediaPlayer = null
         _uiState.update { it.copy(playingAudioId = null, playbackPositionMs = 0L) }
     }
 
-    fun insertBundledGlb(preset: BundledGlbPreset) {
-        val wsDir = workspaceDir ?: return
-        viewModelScope.launch {
-            val (embed, mesh) = withContext(Dispatchers.IO) {
-                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
-                val embedId = UUID.randomUUID().toString()
-                val fileName = "${embedId.take(6)}_${preset.fileName}"
-                val glbFile = File(assetsDir, fileName)
-                GlbMeshLoader.writeBundledGlb(preset, glbFile)
-                val meshData = GlbMeshLoader.loadMesh(glbFile)
-                val modelEmbed = VlmEmbed.Model3dGlb(
-                    id = embedId,
-                    assetFile = fileName,
-                    label = preset.displayLabel,
-                    x = 220f,
-                    y = 320f,
-                    width = 360f,
-                    height = 280f,
-                    yaw = 26f,
-                    pitch = -18f,
-                    zoom = 1f
-                )
-                modelEmbed to meshData
-            }
-            _uiState.update { state ->
-                state.copy(
-                    page = state.page.copy(embeds = state.page.embeds + embed),
-                    loadedGlbMeshes = state.loadedGlbMeshes + (embed.id to mesh),
-                    statusMessage = "Embedded ${preset.displayLabel} (.glb)"
-                )
-            }
-            saveNote()
-        }
-    }
-
-    fun importCustomGlb(context: Context, uri: Uri, displayName: String) {
-        val wsDir = workspaceDir ?: return
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
-                val embedId = UUID.randomUUID().toString()
-                val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "custom_model.glb" }
-                val destName = "${embedId.take(6)}_$safeName"
-                val destFile = File(assetsDir, destName)
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(destFile).use { output ->
-                        input.copyTo(output)
-                        output.flush()
-                    }
-                } ?: return@withContext null
-
-                val parsed = GlbMeshLoader.parseGlbBytes(destFile.readBytes())
-                if (parsed == null) {
-                    destFile.delete()
-                    return@withContext null
-                }
-                val embed = VlmEmbed.Model3dGlb(
-                    id = embedId,
-                    assetFile = destName,
-                    label = displayName.substringBeforeLast('.').ifBlank { "3D Model" },
-                    x = 220f,
-                    y = 340f,
-                    width = 360f,
-                    height = 280f,
-                    yaw = 25f,
-                    pitch = -16f,
-                    zoom = 1f
-                )
-                embed to parsed
-            }
-            if (result != null) {
-                _uiState.update { state ->
-                    state.copy(
-                        page = state.page.copy(embeds = state.page.embeds + result.first),
-                        loadedGlbMeshes = state.loadedGlbMeshes + (result.first.id to result.second),
-                        statusMessage = "Imported ${result.first.label}"
-                    )
-                }
-                saveNote()
-            } else {
-                _uiState.update { it.copy(statusMessage = "Invalid binary .glb file") }
-            }
-        }
-    }
-
-    fun moveGlbEmbed(embedId: String, dxPage: Float, dyPage: Float) {
-        _uiState.update { state ->
-            val updated = state.page.embeds.map { embed ->
-                if (embed is VlmEmbed.Model3dGlb && embed.id == embedId) {
-                    embed.copy(
-                        x = (embed.x + dxPage).coerceIn(20f, state.page.width - embed.width - 20f),
-                        y = (embed.y + dyPage).coerceIn(20f, state.page.height - embed.height - 20f)
-                    )
-                } else {
-                    embed
-                }
-            }
-            state.copy(page = state.page.copy(embeds = updated))
-        }
-    }
-
-    fun openGlbInspect(embed: VlmEmbed.Model3dGlb) {
-        _uiState.update { it.copy(selectedGlbEmbed = embed) }
-    }
-
-    fun closeGlbInspect() {
-        _uiState.update { it.copy(selectedGlbEmbed = null) }
-    }
-
-    fun updateGlbTransform(embedId: String, yaw: Float, pitch: Float, zoom: Float) {
-        _uiState.update { state ->
-            var updatedSelected: VlmEmbed.Model3dGlb? = state.selectedGlbEmbed
-            val updated = state.page.embeds.map { embed ->
-                if (embed is VlmEmbed.Model3dGlb && embed.id == embedId) {
-                    val next = embed.copy(
-                        yaw = yaw,
-                        pitch = pitch.coerceIn(-80f, 80f),
-                        zoom = zoom.coerceIn(0.6f, 2.2f)
-                    )
-                    if (updatedSelected?.id == embedId) updatedSelected = next
-                    next
-                } else {
-                    embed
-                }
-            }
-            state.copy(
-                page = state.page.copy(embeds = updated),
-                selectedGlbEmbed = updatedSelected
-            )
-        }
-    }
-
-    fun removeGlbEmbed(embedId: String) {
-        _uiState.update { state ->
-            state.copy(
-                page = state.page.copy(embeds = state.page.embeds.filterNot { it.id == embedId }),
-                selectedGlbEmbed = if (state.selectedGlbEmbed?.id == embedId) null else state.selectedGlbEmbed
-            )
-        }
-        saveNote()
-    }
-
+    // ---- Save All Pages into .vlm ----
     fun saveNote(onSaved: (() -> Unit)? = null) {
         val current = _uiState.value
         val docId = current.documentId
@@ -743,6 +1259,7 @@ class NoteEditorViewModel(
             val now = System.currentTimeMillis()
             val vlmFile = repository.getVlmFile(docId)
             val thumbCacheFile = repository.getThumbnailCacheFile(docId)
+            val pageNames = current.pages.indices.map { idx -> "page_%03d.json".format(idx + 1) }
             val manifest = (current.manifest ?: VlmManifest(
                 id = docId,
                 title = current.title,
@@ -751,38 +1268,37 @@ class NoteEditorViewModel(
                 folderId = current.folderId,
                 accentColorHex = current.accentColorHex
             )).copy(
+                schemaVersion = 3,
                 title = current.title,
-                lastModified = now
+                lastModified = now,
+                pageOrder = pageNames
             )
 
             withContext(Dispatchers.IO) {
+                // Persist every page before packing
+                current.pages.forEachIndexed { idx, pg ->
+                    VlmPackageManager.writePageToWorkspace(wsDir, pageNames[idx], pg)
+                }
                 VlmPackageManager.packFromWorkspace(
                     workspaceDir = wsDir,
                     destVlmFile = vlmFile,
                     manifest = manifest,
-                    pageOneSnapshot = current.page
+                    pageOneSnapshot = current.pages.first()
                 )
                 val wsThumb = File(wsDir, "thumbnail.png")
-                if (wsThumb.exists()) {
-                    wsThumb.copyTo(thumbCacheFile, overwrite = true)
-                }
+                if (wsThumb.exists()) wsThumb.copyTo(thumbCacheFile, overwrite = true)
             }
 
             repository.updateDocumentAfterSave(
                 docId = docId,
                 title = current.title,
-                pageCount = manifest.pageOrder.size.coerceAtLeast(1),
+                pageCount = pageNames.size.coerceAtLeast(1),
                 thumbnailPath = thumbCacheFile.absolutePath,
                 vlmPath = vlmFile.absolutePath,
                 lastModified = now
             )
 
-            _uiState.update {
-                it.copy(
-                    manifest = manifest,
-                    isSaving = false
-                )
-            }
+            _uiState.update { it.copy(manifest = manifest, isSaving = false) }
             onSaved?.invoke()
         }
     }
@@ -795,6 +1311,7 @@ class NoteEditorViewModel(
         val now = System.currentTimeMillis()
         val vlmFile = repository.getVlmFile(docId)
         val thumbCacheFile = repository.getThumbnailCacheFile(docId)
+        val pageNames = current.pages.indices.map { idx -> "page_%03d.json".format(idx + 1) }
         val manifest = (current.manifest ?: VlmManifest(
             id = docId,
             title = current.title,
@@ -802,24 +1319,25 @@ class NoteEditorViewModel(
             lastModified = now,
             folderId = current.folderId,
             accentColorHex = current.accentColorHex
-        )).copy(title = current.title, lastModified = now)
+        )).copy(schemaVersion = 3, title = current.title, lastModified = now, pageOrder = pageNames)
 
         withContext(Dispatchers.IO) {
+            current.pages.forEachIndexed { idx, pg ->
+                VlmPackageManager.writePageToWorkspace(wsDir, pageNames[idx], pg)
+            }
             VlmPackageManager.packFromWorkspace(
                 workspaceDir = wsDir,
                 destVlmFile = vlmFile,
                 manifest = manifest,
-                pageOneSnapshot = current.page
+                pageOneSnapshot = current.pages.first()
             )
             val wsThumb = File(wsDir, "thumbnail.png")
-            if (wsThumb.exists()) {
-                wsThumb.copyTo(thumbCacheFile, overwrite = true)
-            }
+            if (wsThumb.exists()) wsThumb.copyTo(thumbCacheFile, overwrite = true)
         }
         repository.updateDocumentAfterSave(
             docId = docId,
             title = current.title,
-            pageCount = manifest.pageOrder.size.coerceAtLeast(1),
+            pageCount = pageNames.size.coerceAtLeast(1),
             thumbnailPath = thumbCacheFile.absolutePath,
             vlmPath = vlmFile.absolutePath,
             lastModified = now
@@ -827,16 +1345,14 @@ class NoteEditorViewModel(
         return vlmFile
     }
 
-    fun clearStatusMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
-    }
+    fun clearStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
 
     private fun mapPressure(raw: Float, curve: PressureCurve): Float {
-        val p = raw.coerceIn(0.2f, 1.4f)
+        val p = raw.coerceIn(0.25f, 1.45f)
         return when (curve) {
-            PressureCurve.SOFT -> (p * 1.18f).coerceIn(0.4f, 1.4f)
+            PressureCurve.SOFT -> (p * 1.18f).coerceIn(0.4f, 1.45f)
             PressureCurve.BALANCED -> p
-            PressureCurve.FIRM -> (p * 0.82f).coerceIn(0.3f, 1.2f)
+            PressureCurve.FIRM -> (p * 0.82f).coerceIn(0.3f, 1.25f)
         }
     }
 

@@ -405,44 +405,43 @@
     // Empty folders render ONLY back pocket + frosted front flap — no peeking card.
     if (sheets.length === 0 || Number(folder.fileCount || 0) === 0) return;
 
-    // Exact handoff closed & open transforms
-    // Closed: primary card sits high enough that ~26-32px (header row) clears the
-    // front pocket lip (68% height) with zero clipping; secondary cards peek gently behind.
+    // Closed: compact rounded sheet strips peek cleanly above the front pocket lip
+    // while keeping the sculpted frosted-glass folder pocket clearly visible.
     const closedTransforms = {
-      1: ['translateX(-50%) translateY(-12px) scale(1)'],
+      1: ['translateX(-50%) translateY(-4px) scale(0.96)'],
       2: [
-        'translateX(-50%) translateY(-12px) scale(1)',
-        'translateX(-54%) translateY(-13px) rotate(-3deg) scale(0.97)'
+        'translateX(-50%) translateY(-2px) scale(0.96)',
+        'translateX(-53%) translateY(-10px) rotate(-1.6deg) scale(0.92)'
       ],
       3: [
-        'translateX(-50%) translateY(-12px) scale(1)',
-        'translateX(-54%) translateY(-13px) rotate(-3deg) scale(0.97)',
-        'translateX(-46%) translateY(-11px) rotate(2.5deg) scale(0.97)'
+        'translateX(-50%) translateY(-2px) scale(0.96)',
+        'translateX(-54%) translateY(-10px) rotate(-1.8deg) scale(0.92)',
+        'translateX(-46%) translateY(-13px) rotate(1.6deg) scale(0.90)'
       ],
       4: [
-        'translateX(-50%) translateY(-12px) scale(1)',
-        'translateX(-54%) translateY(-13px) rotate(-3deg) scale(0.97)',
-        'translateX(-46%) translateY(-11px) rotate(2.5deg) scale(0.97)',
-        'translateX(-50%) translateY(-14px) rotate(-1deg) scale(0.94)'
+        'translateX(-50%) translateY(-2px) scale(0.96)',
+        'translateX(-54%) translateY(-10px) rotate(-1.8deg) scale(0.92)',
+        'translateX(-46%) translateY(-13px) rotate(1.6deg) scale(0.90)',
+        'translateX(-50%) translateY(-17px) rotate(-0.8deg) scale(0.88)'
       ]
     };
 
     const openTransforms = {
-      1: ['translateX(-50%) translateY(-16px) scale(1.03)'],
+      1: ['translateX(-50%) translateY(-12px) scale(0.99)'],
       2: [
-        'translateX(-50%) translateY(-12px) scale(1.02)',
-        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)'
+        'translateX(-50%) translateY(-8px) scale(0.98)',
+        'translateX(-58%) translateY(-20px) rotate(-5.5deg) scale(0.94)'
       ],
       3: [
-        'translateX(-50%) translateY(-12px) scale(1.02)',
-        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
-        'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)'
+        'translateX(-50%) translateY(-8px) scale(0.98)',
+        'translateX(-58%) translateY(-20px) rotate(-5.5deg) scale(0.94)',
+        'translateX(-42%) translateY(-19px) rotate(5deg) scale(0.94)'
       ],
       4: [
-        'translateX(-50%) translateY(-12px) scale(1.02)',
-        'translateX(-66%) translateY(-20px) rotate(-9deg) scale(0.97)',
-        'translateX(-34%) translateY(-18px) rotate(8.5deg) scale(0.97)',
-        'translateX(-52%) translateY(-26px) rotate(-3deg) scale(0.94)'
+        'translateX(-50%) translateY(-8px) scale(0.98)',
+        'translateX(-58%) translateY(-20px) rotate(-5.5deg) scale(0.94)',
+        'translateX(-42%) translateY(-19px) rotate(5deg) scale(0.94)',
+        'translateX(-51%) translateY(-26px) rotate(-2deg) scale(0.91)'
       ]
     };
 

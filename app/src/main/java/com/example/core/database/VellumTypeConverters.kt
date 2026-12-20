@@ -15,7 +15,9 @@ enum class PageTemplate {
     NARROW_RULED,
     DOTTED,
     GRID,
-    CORNELL
+    CORNELL,
+    CHECKLIST,
+    ISOMETRIC
 }
 
 class VellumTypeConverters {

@@ -3,9 +3,13 @@ package com.example.ui.components
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,12 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +81,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
+import kotlin.math.PI
+import kotlin.math.sin
 
 private fun formatDurationSeconds(seconds: Int): String {
     val safe = seconds.coerceAtLeast(0)
@@ -106,7 +109,8 @@ fun VoiceRecorderBottomSheet(
     var hasRecorded by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val amplitudeBars = remember { mutableStateListOf<Float>().apply { repeat(36) { add(0.08f) } } }
+    var liveAmplitude by remember { mutableFloatStateOf(0.10f) }
+    val amplitudeBars = remember { mutableStateListOf<Float>().apply { repeat(36) { add(0.10f) } } }
 
     var recorderRef by remember { mutableStateOf<MediaRecorder?>(null) }
     val tempAudioFile = remember {
@@ -147,8 +151,9 @@ fun VoiceRecorderBottomSheet(
             isRecording = true
             hasRecorded = false
             elapsedSeconds = 0
+            liveAmplitude = 0.12f
             amplitudeBars.clear()
-            repeat(36) { amplitudeBars.add(0.08f) }
+            repeat(36) { amplitudeBars.add(0.10f) }
         }.onFailure { err ->
             releaseRecorderSafely(discardFile = true)
             isRecording = false
@@ -178,19 +183,28 @@ fun VoiceRecorderBottomSheet(
     }
 
     LaunchedEffect(isRecording) {
-        var tickMs = 0L
+        var elapsedMs = 0L
+        var smoothed = 0.12f
+        var pushCounter = 0
         while (isRecording) {
-            delay(100L)
-            tickMs += 100L
-            if (tickMs >= 1000L) {
-                tickMs = 0L
-                elapsedSeconds += 1
+            delay(33L)
+            elapsedMs += 33L
+            val nextSec = (elapsedMs / 1000L).toInt()
+            if (nextSec != elapsedSeconds) {
+                elapsedSeconds = nextSec
             }
             val rawAmp = runCatching { recorderRef?.maxAmplitude ?: 0 }.getOrDefault(0)
-            val normalized = (rawAmp / 18_000f).coerceIn(0.08f, 1f)
-            if (amplitudeBars.size >= 36) amplitudeBars.removeAt(0)
-            amplitudeBars.add(normalized)
+            val target = (rawAmp / 16_000f).coerceIn(0.10f, 1f)
+            smoothed = smoothed * 0.58f + target * 0.42f
+            liveAmplitude = smoothed
+            pushCounter++
+            if (pushCounter >= 2) {
+                pushCounter = 0
+                if (amplitudeBars.size >= 36) amplitudeBars.removeAt(0)
+                amplitudeBars.add(smoothed)
+            }
         }
+        liveAmplitude = 0.10f
     }
 
     DisposableEffect(Unit) {
@@ -249,22 +263,59 @@ fun VoiceRecorderBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val recPulseTransition = rememberInfiniteTransition(label = "rec_icon_pulse")
+                val haloScale by recPulseTransition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 1.24f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "rec_halo_scale"
+                )
+                val haloAlpha by recPulseTransition.animateFloat(
+                    initialValue = 0.34f,
+                    targetValue = 0.08f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "rec_halo_alpha"
+                )
                 Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (isRecording) palette.errorRed.copy(alpha = 0.16f)
-                            else accent.copy(alpha = 0.16f)
-                        ),
+                    modifier = Modifier.size(44.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = if (isRecording) palette.errorRed else accent,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    if (isRecording) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .graphicsLayer {
+                                    scaleX = haloScale
+                                    scaleY = haloScale
+                                    alpha = haloAlpha
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.errorRed)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isRecording) palette.errorRed.copy(alpha = 0.16f)
+                                else accent.copy(alpha = 0.16f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = if (isRecording) palette.errorRed else accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -343,27 +394,24 @@ fun VoiceRecorderBottomSheet(
                 )
 
                 val barColor = if (isRecording) palette.errorRed else accent
-                val trackColor = palette.cardBorder
-                Canvas(
+                val secondaryWaveColor = if (isRecording) {
+                    palette.errorRed.copy(alpha = 0.48f)
+                } else {
+                    accent.copy(alpha = 0.45f)
+                }
+                FluidVoiceWaveform(
+                    peaks = amplitudeBars,
+                    liveAmplitude = if (isRecording) liveAmplitude else 0.14f,
+                    isLive = isRecording,
+                    progressFraction = if (hasRecorded) 1f else 0f,
+                    activeColor = barColor,
+                    secondaryColor = secondaryWaveColor,
+                    inactiveColor = palette.cardBorder,
+                    barCount = 36,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                ) {
-                    val count = amplitudeBars.size
-                    val gap = 4.dp.toPx()
-                    val barWidth = max(2.dp.toPx(), (size.width - gap * (count - 1)) / count)
-                    val centerY = size.height / 2f
-                    amplitudeBars.forEachIndexed { index, amp ->
-                        val h = (amp * size.height).coerceAtLeast(5.dp.toPx())
-                        val x = index * (barWidth + gap)
-                        drawRoundRect(
-                            color = if (amp > 0.1f) barColor else trackColor,
-                            topLeft = Offset(x, centerY - h / 2f),
-                            size = Size(barWidth, h),
-                            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-                        )
-                    }
-                }
+                        .height(58.dp)
+                )
 
                 Text(
                     text = when {
@@ -514,7 +562,7 @@ fun VoicePlayerBottomSheet(
             if (p != null) {
                 positionMs = runCatching { p.currentPosition }.getOrDefault(positionMs)
             }
-            delay(120L)
+            delay(40L)
         }
     }
 
@@ -525,9 +573,18 @@ fun VoicePlayerBottomSheet(
 
     val progressAnimated by animateFloatAsState(
         targetValue = sliderValue,
-        animationSpec = tween(durationMillis = 80),
+        animationSpec = tween(durationMillis = 60),
         label = "voice_progress"
     )
+    val playbackPeaks = remember(document.id) {
+        val seed = document.id.hashCode()
+        List(36) { idx ->
+            val t = idx / 35f
+            val h1 = sin(t * PI * 4.0 + (seed and 7)).toFloat() * 0.5f + 0.5f
+            val h2 = sin(t * PI * 9.0 + ((seed shr 3) and 7)).toFloat() * 0.5f + 0.5f
+            (0.22f + 0.68f * (h1 * 0.62f + h2 * 0.38f)).coerceIn(0.18f, 0.96f)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -689,6 +746,19 @@ fun VoicePlayerBottomSheet(
                         color = palette.errorRed
                     )
                 } else {
+                    FluidVoiceWaveform(
+                        peaks = playbackPeaks,
+                        liveAmplitude = if (isPlaying) 0.72f else 0.25f,
+                        isLive = isPlaying,
+                        progressFraction = progressAnimated,
+                        activeColor = accent,
+                        secondaryColor = accent.copy(alpha = 0.42f),
+                        inactiveColor = palette.cardBorder,
+                        barCount = 36,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    )
                     Slider(
                         value = progressAnimated,
                         onValueChange = { fraction ->

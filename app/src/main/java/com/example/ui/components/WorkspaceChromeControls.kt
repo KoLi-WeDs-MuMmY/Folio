@@ -308,15 +308,6 @@ fun QuickToolsStrip(
                 testTag = "quick_tool_import"
             )
         }
-        item(key = "ask_ai") {
-            QuickToolGlassPill(
-                icon = Icons.Outlined.AutoAwesome,
-                label = stringResource(R.string.tool_ask_ai),
-                tintedSage = true,
-                onClick = onAskAiClick,
-                testTag = "quick_tool_ask_ai"
-            )
-        }
     }
 }
 

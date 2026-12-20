@@ -29,13 +29,17 @@ object VlmThumbnailRenderer {
         val bitmap = Bitmap.createBitmap(THUMB_WIDTH, THUMB_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val bgColor = when (page.template) {
+        val bgColor = page.paperColorHex.takeIf { it.isNotBlank() }?.let { hex ->
+            runCatching { Color.parseColor(hex) }.getOrNull()
+        } ?: when (page.template) {
             PageTemplate.RULED -> Color.parseColor("#F7F1E5")
             PageTemplate.GRID -> Color.parseColor("#F2F5F8")
             PageTemplate.DOTTED -> Color.parseColor("#F4F5F2")
             PageTemplate.BLANK -> Color.parseColor("#F8F7F3")
             PageTemplate.NARROW_RULED -> Color.parseColor("#F7F1E5")
             PageTemplate.CORNELL -> Color.parseColor("#F5F2EA")
+            PageTemplate.CHECKLIST -> Color.parseColor("#F6F5F0")
+            PageTemplate.ISOMETRIC -> Color.parseColor("#F3F6F8")
         }
         canvas.drawColor(bgColor)
 
@@ -75,7 +79,12 @@ object VlmThumbnailRenderer {
             val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = baseColor
                 val effectiveStyle = if (stroke.isHighlighter) VlmPenStyle.HIGHLIGHTER else stroke.penStyle
-                alpha = if (effectiveStyle == VlmPenStyle.HIGHLIGHTER) 92 else if (effectiveStyle == VlmPenStyle.PENCIL) 150 else 235
+                alpha = when (effectiveStyle) {
+                    VlmPenStyle.HIGHLIGHTER -> 92
+                    VlmPenStyle.PENCIL -> 150
+                    VlmPenStyle.MARKER -> 195
+                    else -> 235
+                }
                 if (effectiveStyle == VlmPenStyle.DASHED) {
                     pathEffect = android.graphics.DashPathEffect(floatArrayOf(16f, 10f), 0f)
                 } else if (effectiveStyle == VlmPenStyle.DOTTED) {
@@ -83,7 +92,7 @@ object VlmThumbnailRenderer {
                 }
                 style = Paint.Style.STROKE
                 strokeWidth = (stroke.strokeWidth * scaleX).coerceIn(1.5f, 18f)
-                strokeCap = Paint.Cap.ROUND
+                strokeCap = if (effectiveStyle == VlmPenStyle.HIGHLIGHTER) Paint.Cap.SQUARE else Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
             }
             val path = Path()
@@ -167,6 +176,19 @@ object VlmThumbnailRenderer {
                     val cy = rect.centerY()
                     val r = (minOf(rect.width(), rect.height()) * 0.28f).coerceAtLeast(12f)
                     canvas.drawCircle(cx, cy, r, borderPaint)
+                }
+                is VlmEmbed.ImageEmbed -> {
+                    val rect = RectF(
+                        embed.x * scaleX,
+                        embed.y * scaleY,
+                        (embed.x + embed.width) * scaleX,
+                        (embed.y + embed.height) * scaleY
+                    )
+                    val imgPlaceholder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#E0E6EC")
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawRoundRect(rect, 8f, 8f, imgPlaceholder)
                 }
                 is VlmEmbed.Unknown -> Unit
             }
@@ -255,6 +277,28 @@ object VlmThumbnailRenderer {
                         x += 28f
                     }
                     y += 28f
+                }
+            }
+            PageTemplate.CHECKLIST -> {
+                var y = 104f
+                val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#A5ABA6")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.6f
+                }
+                while (y < THUMB_HEIGHT - 24f) {
+                    canvas.drawRoundRect(RectF(32f, y - 14f, 48f, y + 2f), 4f, 4f, boxPaint)
+                    canvas.drawLine(62f, y, THUMB_WIDTH - 28f, y, rulePaint)
+                    y += 34f
+                }
+            }
+            PageTemplate.ISOMETRIC -> {
+                val step = 36f
+                var y = -THUMB_WIDTH.toFloat()
+                while (y < THUMB_HEIGHT + THUMB_WIDTH) {
+                    canvas.drawLine(0f, y, THUMB_WIDTH.toFloat(), y + THUMB_WIDTH * 0.577f, rulePaint)
+                    canvas.drawLine(0f, y, THUMB_WIDTH.toFloat(), y - THUMB_WIDTH * 0.577f, rulePaint)
+                    y += step
                 }
             }
         }
