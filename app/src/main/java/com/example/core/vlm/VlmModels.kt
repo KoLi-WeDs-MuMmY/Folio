@@ -27,12 +27,22 @@ data class VlmStrokePoint(
     val pressure: Float = 1f
 )
 
+enum class VlmPenStyle {
+    BALLPOINT,
+    FOUNTAIN,
+    HIGHLIGHTER,
+    PENCIL,
+    DASHED,
+    DOTTED
+}
+
 data class VlmStroke(
     val id: String,
     val points: List<VlmStrokePoint>,
     val colorHex: String = "#1E2325",
     val strokeWidth: Float = 4.5f,
     val isHighlighter: Boolean = false,
+    val penStyle: VlmPenStyle = VlmPenStyle.BALLPOINT,
     val audioRefId: String? = null,
     val audioOffsetMs: Long? = null
 )

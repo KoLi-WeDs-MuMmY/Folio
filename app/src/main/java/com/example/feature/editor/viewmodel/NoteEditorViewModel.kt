@@ -17,6 +17,7 @@ import com.example.core.vlm.VlmEmbed
 import com.example.core.vlm.VlmManifest
 import com.example.core.vlm.VlmPackageManager
 import com.example.core.vlm.VlmPageJson
+import com.example.core.vlm.VlmPenStyle
 import com.example.core.vlm.VlmStroke
 import com.example.core.vlm.VlmStrokePoint
 import com.example.core.vlm.VlmTapeMask
@@ -54,6 +55,7 @@ data class NoteEditorUiState(
     val page: VlmPageJson = VlmPageJson(),
     val activeTool: CanvasTool = CanvasTool.PEN,
     val penColorHex: String = "#1E2325",
+    val penStyle: VlmPenStyle = VlmPenStyle.BALLPOINT,
     val strokeWidth: Float = 5f,
     val activeDraftPoints: List<VlmStrokePoint> = emptyList(),
     val tapeDraftRect: VlmTapeMask? = null,
@@ -150,6 +152,15 @@ class NoteEditorViewModel(
                 it.activeTool
             }
             it.copy(penColorHex = hex, activeTool = nextTool)
+        }
+    }
+
+    fun setPenStyle(style: VlmPenStyle) {
+        _uiState.update { state ->
+            val nextTool = if (state.activeTool == CanvasTool.HIGHLIGHTER ||
+                state.activeTool == CanvasTool.ERASER || state.activeTool == CanvasTool.TAPE
+            ) CanvasTool.PEN else state.activeTool
+            state.copy(penStyle = style, activeTool = nextTool)
         }
     }
 
@@ -289,13 +300,19 @@ class NoteEditorViewModel(
             CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
                 val pts = current.activeDraftPoints
                 if (pts.size >= 2) {
-                    val isHighlighter = current.activeTool == CanvasTool.HIGHLIGHTER
+                    val effectiveStyle = if (current.activeTool == CanvasTool.HIGHLIGHTER) {
+                        VlmPenStyle.HIGHLIGHTER
+                    } else {
+                        current.penStyle
+                    }
+                    val isHighlighter = effectiveStyle == VlmPenStyle.HIGHLIGHTER
                     val stroke = VlmStroke(
                         id = UUID.randomUUID().toString(),
                         points = pts,
                         colorHex = current.penColorHex,
                         strokeWidth = if (isHighlighter) current.strokeWidth * 3.2f else current.strokeWidth,
                         isHighlighter = isHighlighter,
+                        penStyle = effectiveStyle,
                         audioRefId = if (current.isRecording) current.recordingEmbedId else null,
                         audioOffsetMs = if (current.isRecording) current.recordingElapsedMs else null
                     )

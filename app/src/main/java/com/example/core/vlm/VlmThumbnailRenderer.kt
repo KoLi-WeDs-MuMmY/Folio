@@ -74,7 +74,13 @@ object VlmThumbnailRenderer {
                 .getOrElse { Color.parseColor("#1E2325") }
             val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = baseColor
-                alpha = if (stroke.isHighlighter) 92 else 235
+                val effectiveStyle = if (stroke.isHighlighter) VlmPenStyle.HIGHLIGHTER else stroke.penStyle
+                alpha = if (effectiveStyle == VlmPenStyle.HIGHLIGHTER) 92 else if (effectiveStyle == VlmPenStyle.PENCIL) 150 else 235
+                if (effectiveStyle == VlmPenStyle.DASHED) {
+                    pathEffect = android.graphics.DashPathEffect(floatArrayOf(16f, 10f), 0f)
+                } else if (effectiveStyle == VlmPenStyle.DOTTED) {
+                    pathEffect = android.graphics.DashPathEffect(floatArrayOf(0.1f, 14f), 0f)
+                }
                 style = Paint.Style.STROKE
                 strokeWidth = (stroke.strokeWidth * scaleX).coerceIn(1.5f, 18f)
                 strokeCap = Paint.Cap.ROUND

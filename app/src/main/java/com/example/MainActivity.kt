@@ -552,6 +552,7 @@ private fun VellumRootHost(
                             uiState = editorState,
                             settings = settings,
                             viewModel = editorViewModel,
+                            onSetPalmRejection = libraryViewModel::setPalmRejection,
                             onShareVlmFile = { file ->
                                 onShareFile(file, "Share ${editorState.title}.vlm")
                             },

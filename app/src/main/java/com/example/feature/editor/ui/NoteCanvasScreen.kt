@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.FileOpen
@@ -75,6 +76,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -121,6 +123,7 @@ import com.example.core.settings.VellumSettingsState
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
 import com.example.core.vlm.VlmEmbed
+import com.example.core.vlm.VlmPenStyle
 import com.example.core.vlm.VlmStroke
 import com.example.feature.editor.viewmodel.CanvasTool
 import com.example.feature.editor.viewmodel.NoteEditorUiState
@@ -143,6 +146,7 @@ fun NoteCanvasScreen(
     uiState: NoteEditorUiState,
     settings: VellumSettingsState,
     viewModel: NoteEditorViewModel,
+    onSetPalmRejection: (Boolean) -> Unit = {},
     onShareVlmFile: (File) -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -152,6 +156,7 @@ fun NoteCanvasScreen(
 
     var showTitleTemplateSheet by remember { mutableStateOf(false) }
     var showInsert3dSheet by remember { mutableStateOf(false) }
+    var showPenSettingsSheet by remember { mutableStateOf(false) }
     var permissionHintBanner by remember { mutableStateOf<String?>(null) }
 
     // B1: viewport zoom/pan (1f = fit-to-box). Pinch/pan via two fingers; Zoom Lock freezes both.
@@ -394,22 +399,27 @@ fun NoteCanvasScreen(
                             .pointerInput(uiState.activeTool, settings.palmRejection, settings.pressureCurve, zoomLocked) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
-                                    // Palm rejection ignores non-stylus multi-touch if enabled when stylus is preferred
-                                    if (settings.palmRejection && down.type == PointerType.Unknown) {
-                                        return@awaitEachGesture
-                                    }
+                                    // B2 palm rejection by pointer type: pen/stylus (and mouse) always draw.
+                                    // Stylus-Only ON: touch never starts a stroke — it only feeds pinch/pan
+                                    // (this inherently rejects palms regardless of contact size).
+                                    // Stylus-Only OFF: touch draws too (finger-drawing fallback).
+                                    val canDraw = !settings.palmRejection ||
+                                        down.type == PointerType.Stylus ||
+                                        down.type == PointerType.Mouse
                                     val scaleX = uiState.page.width / size.width.toFloat().coerceAtLeast(1f)
                                     val scaleY = uiState.page.height / size.height.toFloat().coerceAtLeast(1f)
                                     val startX = down.position.x * scaleX
                                     val startY = down.position.y * scaleY
                                     var maxMove = 0f
 
-                                    viewModel.beginStrokeOrAction(
-                                        pageX = startX,
-                                        pageY = startY,
-                                        pressure = down.pressure,
-                                        pressureCurve = settings.pressureCurve
-                                    )
+                                    if (canDraw) {
+                                        viewModel.beginStrokeOrAction(
+                                            pageX = startX,
+                                            pageY = startY,
+                                            pressure = down.pressure,
+                                            pressureCurve = settings.pressureCurve
+                                        )
+                                    }
 
                                     // B1 two-finger transform: pinch zoom (clamped 0.25x-5x of fit) + pan.
                                     // Second finger cancels the in-progress draft instead of committing it.
@@ -423,7 +433,9 @@ fun NoteCanvasScreen(
                                             event.changes.forEach { it.consume() }
                                             break
                                         }
-                                        if (!zoomLocked && pressed.size >= 2) {
+                                        if (!zoomLocked && pressed.size >= 2 &&
+                                            (down.type == PointerType.Touch || down.type == PointerType.Unknown)
+                                        ) {
                                             var cx = 0f
                                             var cy = 0f
                                             pressed.forEach { cx += it.position.x; cy += it.position.y }
@@ -457,6 +469,12 @@ fun NoteCanvasScreen(
                                             pressed.forEach { it.consume() }
                                             continue
                                         }
+                                        if (!canDraw) {
+                                            pressed.forEach { it.consume() }
+                                            continue
+                                        }
+                                        // Consume/ignore any extra pointers (e.g. palm) while the pen stroke continues.
+                                        pressed.filter { it.id != down.id }.forEach { it.consume() }
                                         val change = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
                                         val px = change.position.x * scaleX
                                         val py = change.position.y * scaleY
@@ -471,13 +489,13 @@ fun NoteCanvasScreen(
                                         change.consume()
                                     }
 
-                                    if (!isTransforming && maxMove < with(density) { 10.dp.toPx() } &&
+                                    if (canDraw && !isTransforming && maxMove < with(density) { 10.dp.toPx() } &&
                                         uiState.activeTool != CanvasTool.ERASER
                                     ) {
                                         // Discard tiny accidental tap stroke and process tap (tape / audio-ink seek)
                                         viewModel.endStrokeOrAction()
                                         viewModel.onCanvasTap(startX, startY)
-                                    } else if (!isTransforming) {
+                                    } else if (canDraw && !isTransforming) {
                                         viewModel.endStrokeOrAction()
                                     }
                                 }
@@ -496,6 +514,7 @@ fun NoteCanvasScreen(
                                     stroke = stroke,
                                     sx = sx,
                                     sy = sy,
+                                    isDarkPaper = palette.isDark,
                                     isActivePlaybackMatch = uiState.playingAudioId != null &&
                                         stroke.audioRefId == uiState.playingAudioId &&
                                         (stroke.audioOffsetMs ?: 0L) <= uiState.playbackPositionMs + 400L
@@ -512,9 +531,14 @@ fun NoteCanvasScreen(
                                     } else {
                                         uiState.strokeWidth
                                     },
-                                    isHighlighter = uiState.activeTool == CanvasTool.HIGHLIGHTER
+                                    isHighlighter = uiState.activeTool == CanvasTool.HIGHLIGHTER,
+                                    penStyle = if (uiState.activeTool == CanvasTool.HIGHLIGHTER) {
+                                        VlmPenStyle.HIGHLIGHTER
+                                    } else {
+                                        uiState.penStyle
+                                    }
                                 )
-                                drawVlmStroke(draftStroke, sx, sy, isActivePlaybackMatch = false)
+                                drawVlmStroke(draftStroke, sx, sy, palette.isDark, isActivePlaybackMatch = false)
                             }
 
                             uiState.page.tapeMasks.forEach { mask ->
@@ -806,6 +830,14 @@ fun NoteCanvasScreen(
                         testTag = "tool_tape"
                     )
 
+                    ToolDockButton(
+                        selected = showPenSettingsSheet,
+                        icon = Icons.Outlined.Brush,
+                        label = "Style",
+                        onClick = { showPenSettingsSheet = true },
+                        testTag = "tool_pen_style"
+                    )
+
                     // Ink swatches
                     val inkSwatches = listOf("#1E2325", "#5B7E6C", "#4C6478", "#B06756", "#A68449")
                     inkSwatches.forEach { hex ->
@@ -892,6 +924,18 @@ fun NoteCanvasScreen(
                 showTitleTemplateSheet = false
             },
             onDismiss = { showTitleTemplateSheet = false }
+        )
+    }
+
+    if (showPenSettingsSheet) {
+        PenSettingsBottomSheet(
+            currentStyle = uiState.penStyle,
+            currentWidth = uiState.strokeWidth,
+            palmRejection = settings.palmRejection,
+            onSelectStyle = { viewModel.setPenStyle(it) },
+            onWidthChange = { viewModel.setStrokeWidth(it) },
+            onPalmRejectionChange = { onSetPalmRejection(it) },
+            onDismiss = { showPenSettingsSheet = false }
         )
     }
 
@@ -1152,6 +1196,136 @@ private fun EditorBottomSheetShell(
                 )
             }
             content()
+        }
+    }
+}
+
+@Composable
+private fun PenSettingsBottomSheet(
+    currentStyle: VlmPenStyle,
+    currentWidth: Float,
+    palmRejection: Boolean,
+    onSelectStyle: (VlmPenStyle) -> Unit,
+    onWidthChange: (Float) -> Unit,
+    onPalmRejectionChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = VellumTheme.palette
+    val penStyles = listOf(
+        VlmPenStyle.BALLPOINT to "Ballpoint",
+        VlmPenStyle.FOUNTAIN to "Fountain",
+        VlmPenStyle.PENCIL to "Pencil",
+        VlmPenStyle.DASHED to "Dashed",
+        VlmPenStyle.DOTTED to "Dotted"
+    )
+    EditorBottomSheetShell(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "Pen Settings",
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
+                color = palette.primaryInk
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Applies to the Pen tool. Use the Mark tool for the highlighter.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.secondaryInk
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            penStyles.chunked(3).forEach { rowStyles ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowStyles.forEach { (style, label) ->
+                        val selected = currentStyle == style
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) palette.sageChipBg else palette.cardSurface)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) palette.sageBorder else palette.cardBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectStyle(style) }
+                                .testTag("pen_style_" + style.name.lowercase()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) palette.primaryInk else palette.secondaryInk,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Stroke Width",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.secondaryInk,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = currentWidth.roundToInt().toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
+                    color = palette.primaryInk
+                )
+            }
+            Slider(
+                value = currentWidth,
+                onValueChange = onWidthChange,
+                valueRange = 2f..24f,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.sageAccent,
+                    activeTrackColor = palette.sageAccent,
+                    inactiveTrackColor = palette.cardBorder
+                ),
+                modifier = Modifier.testTag("pen_width_slider")
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Stylus Only (Palm Rejection)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.primaryInk
+                    )
+                    Text(
+                        text = "Pen draws; touch only pans and zooms. Off lets fingers draw.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.secondaryInk
+                    )
+                }
+                Switch(
+                    checked = palmRejection,
+                    onCheckedChange = onPalmRejectionChange,
+                    modifier = Modifier.testTag("palm_rejection_switch"),
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.sageAccent
+                    )
+                )
+            }
         }
     }
 }
@@ -1684,16 +1858,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVlmStroke(
     stroke: VlmStroke,
     sx: Float,
     sy: Float,
+    isDarkPaper: Boolean = false,
     isActivePlaybackMatch: Boolean
 ) {
     if (stroke.points.size < 2) return
     val baseColor = parseHexColor(stroke.colorHex, Color(0xFF1E2325))
-    val drawColor = when {
-        stroke.isHighlighter -> baseColor.copy(alpha = 0.32f)
-        isActivePlaybackMatch -> AccentSagePrimary
-        else -> baseColor
-    }
-    val path = Path().apply {
+    val effectiveStyle = if (stroke.isHighlighter) VlmPenStyle.HIGHLIGHTER else stroke.penStyle
+    val playbackColor = if (isActivePlaybackMatch) AccentSagePrimary else baseColor
+    val baseW = stroke.strokeWidth * sx
+    val avgPressure = stroke.points.map { it.pressure }.average().toFloat().coerceIn(0.4f, 1.4f)
+
+    fun buildPath(): Path = Path().apply {
         val first = stroke.points.first()
         moveTo(first.x * sx, first.y * sy)
         for (i in 1 until stroke.points.size) {
@@ -1701,16 +1876,96 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVlmStroke(
             lineTo(pt.x * sx, pt.y * sy)
         }
     }
-    val avgPressure = stroke.points.map { it.pressure }.average().toFloat().coerceIn(0.4f, 1.4f)
-    drawPath(
-        path = path,
-        color = drawColor,
-        style = Stroke(
-            width = stroke.strokeWidth * sx * avgPressure,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
-    )
+
+    when (effectiveStyle) {
+        VlmPenStyle.FOUNTAIN -> {
+            // Velocity + pressure sensitive tapered width, drawn segment-by-segment.
+            for (i in 1 until stroke.points.size) {
+                val p0 = stroke.points[i - 1]
+                val p1 = stroke.points[i]
+                val segLen = hypot(p1.x - p0.x, p1.y - p0.y)
+                val speedThin = (segLen / 55f).coerceIn(0f, 0.85f)
+                val segPressure = ((p0.pressure + p1.pressure) / 2f).coerceIn(0.35f, 1.4f)
+                val widthFactor = (segPressure * (1.45f - speedThin)).coerceIn(0.3f, 1.7f)
+                drawLine(
+                    color = playbackColor,
+                    start = Offset(p0.x * sx, p0.y * sy),
+                    end = Offset(p1.x * sx, p1.y * sy),
+                    strokeWidth = (baseW * widthFactor).coerceAtLeast(0.6.dp.toPx()),
+                    cap = StrokeCap.Round
+                )
+            }
+            // Round joints so tapered segments blend smoothly.
+            stroke.points.forEach { pt ->
+                drawCircle(
+                    color = playbackColor,
+                    radius = (baseW * pt.pressure.coerceIn(0.35f, 1.4f) * 0.55f).coerceAtLeast(0.5.dp.toPx()),
+                    center = Offset(pt.x * sx, pt.y * sy)
+                )
+            }
+        }
+        VlmPenStyle.HIGHLIGHTER -> {
+            drawPath(
+                path = buildPath(),
+                color = playbackColor,
+                style = Stroke(width = baseW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                alpha = if (isDarkPaper) 0.30f else 0.38f,
+                blendMode = if (isDarkPaper) androidx.compose.ui.graphics.BlendMode.SrcOver else androidx.compose.ui.graphics.BlendMode.Multiply
+            )
+        }
+        VlmPenStyle.PENCIL -> {
+            drawPath(
+                path = buildPath(),
+                color = playbackColor.copy(alpha = 0.16f),
+                style = Stroke(width = baseW * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = buildPath(),
+                color = playbackColor.copy(alpha = 0.55f),
+                style = Stroke(
+                    width = baseW * 0.75f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(baseW * 0.9f, baseW * 0.45f))
+                )
+            )
+        }
+        VlmPenStyle.DASHED -> {
+            drawPath(
+                path = buildPath(),
+                color = playbackColor,
+                style = Stroke(
+                    width = baseW * avgPressure.coerceIn(0.85f, 1.15f),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(baseW * 2.4f, baseW * 1.7f))
+                )
+            )
+        }
+        VlmPenStyle.DOTTED -> {
+            drawPath(
+                path = buildPath(),
+                color = playbackColor,
+                style = Stroke(
+                    width = baseW * avgPressure.coerceIn(0.85f, 1.15f),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1f, baseW * 1.9f))
+                )
+            )
+        }
+        VlmPenStyle.BALLPOINT -> {
+            drawPath(
+                path = buildPath(),
+                color = playbackColor,
+                style = Stroke(
+                    width = baseW * avgPressure.coerceIn(0.85f, 1.15f),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+    }
     if (stroke.audioRefId != null) {
         val start = stroke.points.first()
         drawCircle(

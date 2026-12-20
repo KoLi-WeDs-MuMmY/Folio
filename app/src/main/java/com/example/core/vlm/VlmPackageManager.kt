@@ -275,6 +275,7 @@ object VlmPackageManager {
                     put("colorHex", stroke.colorHex)
                     put("strokeWidth", stroke.strokeWidth.toDouble())
                     put("isHighlighter", stroke.isHighlighter)
+                    put("penStyle", stroke.penStyle.name)
                     if (stroke.audioRefId != null) put("audioRefId", stroke.audioRefId)
                     if (stroke.audioOffsetMs != null) put("audioOffsetMs", stroke.audioOffsetMs)
                 })
@@ -359,6 +360,8 @@ object VlmPackageManager {
                 colorHex = sObj.optString("colorHex", "#1E2325"),
                 strokeWidth = sObj.optDouble("strokeWidth", 4.5).toFloat(),
                 isHighlighter = sObj.optBoolean("isHighlighter", false),
+                penStyle = VlmPenStyle.entries.find { it.name == sObj.optString("penStyle") }
+                    ?: if (sObj.optBoolean("isHighlighter", false)) VlmPenStyle.HIGHLIGHTER else VlmPenStyle.BALLPOINT,
                 audioRefId = sObj.optString("audioRefId").takeIf { it.isNotBlank() && it != "null" },
                 audioOffsetMs = if (sObj.has("audioOffsetMs") && !sObj.isNull("audioOffsetMs")) {
                     sObj.getLong("audioOffsetMs")
