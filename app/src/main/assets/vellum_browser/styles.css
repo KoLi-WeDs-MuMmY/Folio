@@ -432,15 +432,15 @@ body.vellum-size-4 .section-block {
    ========================================================= */
 .vellum-folders-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(202px, 224px));
-  gap: 28px 24px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 220px));
+  gap: 20px 18px;
   align-items: end;
   width: 100%;
 }
 .vellum-files-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 196px));
-  gap: 28px 24px;
+  gap: 24px 20px;
   align-items: start;
   width: 100%;
 }
@@ -537,8 +537,8 @@ body.vellum-size-4 .vellum-files-grid {
 .folder-3d {
   position: relative;
   width: 100%;
-  max-width: 224px;
-  aspect-ratio: 224 / 186;
+  max-width: 220px;
+  aspect-ratio: 220 / 172;
   border-radius: 20px;
   display: flex;
   align-items: flex-end;
@@ -568,9 +568,9 @@ body.vellum-size-4 .vellum-files-grid {
 .folder-3d.is-drop-target .folder-front-glass {
   position: relative;
   width: 97%;
-  height: 70%;
+  height: 68%;
   z-index: 3;
-  padding: 15px 16px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -578,19 +578,15 @@ body.vellum-size-4 .vellum-files-grid {
   transform: perspective(520px) rotateX(-6deg);
   transform-origin: bottom center;
   overflow: hidden;
-  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35) brightness(0.94);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35) brightness(0.94);
-  background:
-    radial-gradient(ellipse 92% 58% at 50% -4%, var(--accent-glow, rgba(111,163,136,0.35)) 0%, transparent 68%),
-    linear-gradient(180deg, rgba(20, 24, 30, 0.36) 0%, rgba(16, 19, 24, 0.68) 44%, rgba(16, 19, 24, 0.92) 100%);
+  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
+  background: linear-gradient(180deg, rgba(20, 24, 30, 0.28) 0%, rgba(15, 18, 23, 0.78) 55%, rgba(12, 14, 18, 0.96) 100%);
   border: 1px solid var(--border-tint, rgba(255, 255, 255, 0.14));
   border-top: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 2px 0 6px var(--edge-tint, rgba(255, 255, 255, 0.05)),
-    inset -2px 0 6px var(--edge-tint, rgba(255, 255, 255, 0.05)),
-    inset 0 -3px 8px var(--bottom-caustic, rgba(255, 255, 255, 0.04)),
-    0 10px 24px -12px rgba(0, 0, 0, 0.55);
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 16px 32px -6px rgba(0, 0, 0, 0.85);
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 260ms ease, box-shadow 260ms ease;
 }
 .vellum-light .folder-3d.is-drop-target .folder-front-glass {
@@ -605,74 +601,49 @@ body.vellum-size-4 .vellum-files-grid {
    AMOLED COLOR TOKENS PER FOLDER (EXACT HANDOFF SPEC)
    ========================================================= */
 .folder-3d[data-folder="onboarding"] {
-  --backplate-fill: #243D30;
-  --backplate-stroke: rgba(167, 224, 194, 0.22);
+  --backplate-fill: #1A1E24;
+  --backplate-stroke: rgba(255, 255, 255, 0.08);
   --edge-tint: rgba(158, 224, 190, 0.05);
   --bottom-caustic: rgba(130, 212, 170, 0.04);
   --border-tint: rgba(167, 224, 194, 0.14);
   --vignette-mid: rgba(140, 210, 175, 0.0);
   --vignette-edge: rgba(180, 238, 208, 0.04);
-  --accent: #6FA388;
-  --accent-rgb: 111, 163, 136;
-  --accent-glow: rgba(111, 163, 136, 0.42);
-  --accent-glow-light: rgba(111, 163, 136, 0.52);
-  --accent-shadow-light: rgba(91, 126, 108, 0.16);
 }
 .folder-3d[data-folder="integrations"] {
-  --backplate-fill: #213447;
-  --backplate-stroke: rgba(142, 198, 248, 0.22);
+  --backplate-fill: #1A1E24;
+  --backplate-stroke: rgba(255, 255, 255, 0.08);
   --edge-tint: rgba(128, 190, 245, 0.05);
   --bottom-caustic: rgba(93, 164, 232, 0.04);
   --border-tint: rgba(142, 198, 248, 0.14);
   --vignette-mid: rgba(128, 190, 245, 0.0);
   --vignette-edge: rgba(176, 218, 252, 0.04);
-  --accent: #6E97C4;
-  --accent-rgb: 110, 151, 196;
-  --accent-glow: rgba(110, 151, 196, 0.42);
-  --accent-glow-light: rgba(110, 151, 196, 0.52);
-  --accent-shadow-light: rgba(74, 107, 138, 0.16);
 }
 .folder-3d[data-folder="documents"] {
-  --backplate-fill: #45301C;
-  --backplate-stroke: rgba(248, 196, 128, 0.22);
+  --backplate-fill: #1A1E24;
+  --backplate-stroke: rgba(255, 255, 255, 0.08);
   --edge-tint: rgba(245, 184, 108, 0.05);
   --bottom-caustic: rgba(235, 148, 72, 0.04);
   --border-tint: rgba(248, 196, 128, 0.14);
   --vignette-mid: rgba(245, 184, 108, 0.0);
   --vignette-edge: rgba(252, 214, 160, 0.04);
-  --accent: #D99B52;
-  --accent-rgb: 217, 155, 82;
-  --accent-glow: rgba(217, 155, 82, 0.44);
-  --accent-glow-light: rgba(217, 155, 82, 0.55);
-  --accent-shadow-light: rgba(168, 122, 68, 0.18);
 }
 .folder-3d[data-folder="terracotta"] {
-  --backplate-fill: #3B231E;
-  --backplate-stroke: rgba(235, 160, 142, 0.22);
+  --backplate-fill: #1A1E24;
+  --backplate-stroke: rgba(255, 255, 255, 0.08);
   --edge-tint: rgba(224, 148, 130, 0.05);
   --bottom-caustic: rgba(204, 124, 106, 0.04);
   --border-tint: rgba(235, 160, 142, 0.14);
   --vignette-mid: rgba(224, 148, 130, 0.0);
   --vignette-edge: rgba(240, 182, 168, 0.04);
-  --accent: #C87B69;
-  --accent-rgb: 200, 123, 105;
-  --accent-glow: rgba(200, 123, 105, 0.42);
-  --accent-glow-light: rgba(200, 123, 105, 0.52);
-  --accent-shadow-light: rgba(176, 103, 86, 0.16);
 }
 .folder-3d[data-folder="xyz"] {
-  --backplate-fill: #232730;
-  --backplate-stroke: rgba(255, 255, 255, 0.16);
+  --backplate-fill: #1A1E24;
+  --backplate-stroke: rgba(255, 255, 255, 0.08);
   --edge-tint: rgba(255, 255, 255, 0.04);
   --bottom-caustic: rgba(255, 255, 255, 0.03);
   --border-tint: rgba(255, 255, 255, 0.12);
   --vignette-mid: rgba(255, 255, 255, 0.0);
   --vignette-edge: rgba(255, 255, 255, 0.04);
-  --accent: #9AA3B2;
-  --accent-rgb: 154, 163, 178;
-  --accent-glow: rgba(154, 163, 178, 0.26);
-  --accent-glow-light: rgba(154, 163, 178, 0.30);
-  --accent-shadow-light: rgba(100, 116, 139, 0.12);
 }
 
 /* =========================================================
@@ -699,10 +670,10 @@ body.vellum-size-4 .vellum-files-grid {
 
 .folder-files-layer {
   position: absolute;
-  top: 8px;
-  left: 14px;
-  right: 14px;
-  bottom: 6px;
+  top: 4px;
+  left: 10px;
+  right: 10px;
+  bottom: 4px;
   z-index: 2;
   pointer-events: none;
 }
@@ -710,9 +681,9 @@ body.vellum-size-4 .vellum-files-grid {
   position: absolute;
   left: 50%;
   bottom: 0;
-  width: 84%;
+  width: 92%;
   height: 84%;
-  border-radius: 14px 14px 10px 10px;
+  border-radius: 12px;
   overflow: hidden;
   transform-origin: bottom center;
   box-shadow:
@@ -763,12 +734,7 @@ body.vellum-size-4 .vellum-files-grid {
   border-radius: inherit;
   pointer-events: none;
   z-index: 0;
-  background: radial-gradient(
-    ellipse 90% 62% at 50% -6%,
-    var(--accent-glow, rgba(111, 163, 136, 0.35)) 0%,
-    rgba(var(--accent-rgb, 111, 163, 136), 0.12) 42%,
-    transparent 72%
-  );
+  background: transparent;
 }
 
 .folder-front-glass::after {
@@ -789,21 +755,20 @@ body.vellum-size-4 .vellum-files-grid {
   );
 }
 
-body.vellum-size-1 .folder-3d { max-width: 186px; }
+body.vellum-size-1 .folder-3d { max-width: 190px; }
 body.vellum-size-2 .folder-3d { max-width: 208px; }
-body.vellum-size-4 .folder-3d { max-width: 248px; }
+body.vellum-size-4 .folder-3d { max-width: 240px; }
 
-body.vellum-size-1 .folder-front-glass { padding: 14px; }
-body.vellum-size-2 .folder-front-glass { padding: 15px; }
-body.vellum-size-4 .folder-front-glass { padding: 18px; }
+body.vellum-size-1 .folder-front-glass { padding: 14px 15px; }
+body.vellum-size-2 .folder-front-glass { padding: 15px 17px; }
+body.vellum-size-4 .folder-front-glass { padding: 17px 19px; }
 
 .folder-3d:hover .folder-front-glass {
   transform: perspective(520px) rotateX(-10deg) translateY(2px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.30),
-    inset 0 -3px 8px var(--bottom-caustic, rgba(255, 255, 255, 0.04)),
-    0 14px 30px -12px rgba(0, 0, 0, 0.55),
-    0 0 22px rgba(var(--accent-rgb, 111, 163, 136), 0.18);
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 16px 32px -6px rgba(0, 0, 0, 0.9);
 }
 .folder-3d.is-open .folder-front-glass {
   transform: perspective(520px) rotateX(-16deg) translateY(4px);
@@ -816,7 +781,7 @@ body.vellum-size-4 .folder-front-glass { padding: 18px; }
 }
 .folder-title {
   font-family: 'Commissioner', system-ui, sans-serif;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.25;
   color: #F5F5F7;
@@ -826,19 +791,19 @@ body.vellum-size-4 .folder-front-glass { padding: 18px; }
 }
 .folder-count {
   font-family: 'Commissioner', system-ui, sans-serif;
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 400;
-  color: rgba(208, 214, 224, 0.78);
+  color: rgba(232, 236, 242, 0.65);
   font-variant-numeric: tabular-nums;
   margin-top: 1px;
 }
 
 /* Contact glow pools */
-.glow-sage { background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.16) 0%, rgba(91, 126, 108, 0) 72%); }
-.glow-slate { background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.16) 0%, rgba(74, 107, 138, 0) 72%); }
-.glow-amber { background: radial-gradient(ellipse at center, rgba(168, 122, 68, 0.16) 0%, rgba(168, 122, 68, 0) 72%); }
-.glow-terracotta { background: radial-gradient(ellipse at center, rgba(176, 103, 86, 0.16) 0%, rgba(176, 103, 86, 0) 72%); }
+.glow-sage { background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.10) 0%, rgba(91, 126, 108, 0) 72%); }
+.glow-slate { background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.10) 0%, rgba(74, 107, 138, 0) 72%); }
+.glow-amber { background: radial-gradient(ellipse at center, rgba(168, 122, 68, 0.10) 0%, rgba(168, 122, 68, 0) 72%); }
+.glow-terracotta { background: radial-gradient(ellipse at center, rgba(176, 103, 86, 0.10) 0%, rgba(176, 103, 86, 0) 72%); }
 .glow-neutral { background: radial-gradient(ellipse at center, rgba(100, 105, 115, 0.08) 0%, rgba(100, 105, 115, 0) 72%); }
 
 /* =========================================================
@@ -848,13 +813,9 @@ body.vellum-size-4 .folder-front-glass { padding: 18px; }
   filter: drop-shadow(0 10px 22px rgba(15, 23, 42, 0.08));
 }
 .vellum-light .folder-tab-fill {
-  fill: rgba(232, 237, 243, 0.95);
+  fill: #E8ECF2;
   stroke: rgba(255, 255, 255, 0.95);
 }
-.vellum-light .folder-3d[data-folder="onboarding"] .folder-tab-fill { fill: rgba(221, 238, 227, 0.95); }
-.vellum-light .folder-3d[data-folder="integrations"] .folder-tab-fill { fill: rgba(222, 234, 245, 0.95); }
-.vellum-light .folder-3d[data-folder="documents"] .folder-tab-fill { fill: rgba(247, 236, 217, 0.95); }
-.vellum-light .folder-3d[data-folder="terracotta"] .folder-tab-fill { fill: rgba(246, 229, 222, 0.95); }
 .vellum-light .folder-file-card {
   box-shadow:
     0 -2px 10px rgba(15, 23, 42, 0.08),
@@ -862,27 +823,19 @@ body.vellum-size-4 .folder-front-glass { padding: 18px; }
   border-color: rgba(255, 255, 255, 0.80);
 }
 .vellum-light .folder-front-glass {
-  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(1.35);
-  background:
-    radial-gradient(ellipse 92% 60% at 50% -4%, var(--accent-glow-light, rgba(111, 163, 136, 0.45)) 0%, transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(250, 251, 253, 0.62) 46%, rgba(244, 246, 249, 0.93) 100%);
+  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(246, 248, 251, 0.78) 55%, rgba(248, 249, 252, 0.96) 100%);
   border: 1px solid rgba(255, 255, 255, 0.70);
   border-top: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -6px 14px rgba(255, 255, 255, 0.55),
-    0 12px 28px rgba(15, 23, 42, 0.08),
-    0 14px 32px -14px var(--accent-shadow-light, rgba(91, 126, 108, 0.16));
+    0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 14px 30px -6px rgba(15, 23, 42, 0.10),
+    0 4px 10px -2px rgba(15, 23, 42, 0.04);
 }
 .vellum-light .folder-front-glass::before {
-  background: radial-gradient(
-    ellipse 90% 62% at 50% -6%,
-    var(--accent-glow-light, rgba(111, 163, 136, 0.45)) 0%,
-    rgba(var(--accent-rgb, 111, 163, 136), 0.18) 44%,
-    rgba(255, 255, 255, 0.18) 78%,
-    transparent 100%
-  );
+  background: transparent;
 }
 .vellum-light .folder-front-glass::after {
   background: linear-gradient(
@@ -895,15 +848,16 @@ body.vellum-size-4 .folder-front-glass { padding: 18px; }
 .vellum-light .folder-3d:hover .folder-front-glass {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 16px 34px rgba(15, 23, 42, 0.10),
-    0 12px 28px -10px var(--accent-shadow-light, rgba(91, 126, 108, 0.20));
+    0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 14px 30px -6px rgba(15, 23, 42, 0.13),
+    0 4px 10px -2px rgba(15, 23, 42, 0.05);
 }
 .vellum-light .folder-title { color: #111318; }
-.vellum-light .folder-count { color: #5B6675; }
-.vellum-light .glow-sage { background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.36) 0%, rgba(91, 126, 108, 0) 72%); }
-.vellum-light .glow-slate { background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.36) 0%, rgba(74, 107, 138, 0) 72%); }
-.vellum-light .glow-amber { background: radial-gradient(ellipse at center, rgba(180, 120, 50, 0.34) 0%, rgba(180, 120, 50, 0) 72%); }
-.vellum-light .glow-terracotta { background: radial-gradient(ellipse at center, rgba(176, 103, 86, 0.32) 0%, rgba(176, 103, 86, 0) 72%); }
+.vellum-light .folder-count { color: rgba(17, 19, 24, 0.65); }
+.vellum-light .glow-sage { background: radial-gradient(ellipse at center, rgba(91, 126, 108, 0.18) 0%, rgba(91, 126, 108, 0) 72%); }
+.vellum-light .glow-slate { background: radial-gradient(ellipse at center, rgba(74, 107, 138, 0.18) 0%, rgba(74, 107, 138, 0) 72%); }
+.vellum-light .glow-amber { background: radial-gradient(ellipse at center, rgba(180, 120, 50, 0.18) 0%, rgba(180, 120, 50, 0) 72%); }
+.vellum-light .glow-terracotta { background: radial-gradient(ellipse at center, rgba(176, 103, 86, 0.18) 0%, rgba(176, 103, 86, 0) 72%); }
 .vellum-light .glow-neutral { background: radial-gradient(ellipse at center, rgba(100, 116, 139, 0.22) 0%, rgba(100, 116, 139, 0) 72%); }
 
 /* =========================================================
@@ -926,7 +880,7 @@ body.vellum-size-2 .cute-file-wrap {
   position: relative;
   width: 100%;
   max-width: 196px;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 196 / 224;
   cursor: pointer;
   touch-action: pan-y;
   transform-style: preserve-3d;
@@ -935,15 +889,15 @@ body.vellum-size-2 .cute-file-wrap {
 }
 body.vellum-size-1 .cute-file-card {
   max-width: 168px;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 168 / 192;
 }
 body.vellum-size-2 .cute-file-card {
   max-width: 180px;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 180 / 206;
 }
 body.vellum-size-4 .cute-file-card {
-  max-width: 224px;
-  aspect-ratio: 4 / 5;
+  max-width: 220px;
+  aspect-ratio: 220 / 251;
 }
 
 .cute-file-card:hover,
@@ -1059,12 +1013,10 @@ body.vellum-size-4 .cute-stack-1 {
   z-index: 3;
   border-radius: 20px;
   overflow: hidden;
-  background: linear-gradient(180deg, #151920 0%, #12151A 100%);
+  background: #12151B;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 8px 20px -8px rgba(0, 0, 0, 0.45);
+  border-top-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.8);
   padding: 16px 16px 14px;
   display: flex;
   flex-direction: column;
@@ -1091,13 +1043,13 @@ body.vellum-size-4 .cute-sheet {
   z-index: 2;
 }
 .cute-type-pill {
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: var(--cute-pill-bg);
   color: var(--cute-pill-text);
   font-family: 'Spline Sans Mono', monospace;
-  font-size: 9.5px;
-  font-weight: 500;
+  font-size: 10px;
+  font-weight: 700;
   letter-spacing: 0.04em;
 }
 body.vellum-size-1 .cute-type-pill {
@@ -1114,7 +1066,7 @@ body.vellum-size-4 .cute-type-pill {
 }
 .cute-page-label {
   font-family: 'Spline Sans Mono', monospace;
-  font-size: 9.5px;
+  font-size: 10px;
   color: #9A9FA8;
   white-space: nowrap;
 }
@@ -1151,10 +1103,7 @@ body.vellum-size-4 .cute-sheet-canvas {
 }
 .cute-sheet-canvas.has-cover {
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-}
-.vellum-light .cute-sheet-canvas.has-cover {
-  border-color: rgba(15, 23, 42, 0.08);
+  border: none;
 }
 .cute-cover-img {
   width: 100%;
@@ -1167,13 +1116,7 @@ body.vellum-size-4 .cute-sheet-canvas {
   justify-content: center;
 }
 .cute-ruled {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent,
-    transparent 16px,
-    rgba(255, 255, 255, 0.07) 16px,
-    rgba(255, 255, 255, 0.07) 17px
-  );
+  background-image: none;
 }
 .cute-lines-col { display: flex; flex-direction: column; gap: 10px; }
 .cute-dots-col { display: flex; flex-direction: column; gap: 12px; }
@@ -1223,10 +1166,10 @@ body.vellum-size-4 .cute-svg-flower { width: 112px; height: 112px; }
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .cute-file-title {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.25;
   color: #F5F5F7;
@@ -1242,15 +1185,16 @@ body.vellum-size-4 .cute-file-title { font-size: 14px; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 11px;
   color: #9A9FA8;
+  opacity: 0.85;
 }
-body.vellum-size-1 .cute-file-sub { font-size: 9.5px; }
-body.vellum-size-2 .cute-file-sub { font-size: 10px; }
-body.vellum-size-4 .cute-file-sub { font-size: 11px; }
+body.vellum-size-1 .cute-file-sub { font-size: 10px; }
+body.vellum-size-2 .cute-file-sub { font-size: 10.5px; }
+body.vellum-size-4 .cute-file-sub { font-size: 11.5px; }
 .cute-pgs-badge {
   font-family: 'Spline Sans Mono', monospace;
-  font-size: 9.5px;
+  font-size: 11px;
   color: #D1D5DB;
   white-space: nowrap;
 }
@@ -1346,21 +1290,13 @@ body.vellum-size-4 .cute-pgs-badge { font-size: 10px; }
 }
 .vellum-light .cute-sheet {
   background: #FFFFFF;
-  border-color: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(15, 23, 42, 0.06);
   border-top-color: rgba(255, 255, 255, 0.9);
-  box-shadow:
-    inset 0 1px 0 #FFFFFF,
-    0 8px 24px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.07);
 }
 .vellum-light .cute-page-label { color: #6B7280; }
 .vellum-light .cute-ruled {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent,
-    transparent 16px,
-    rgba(15, 23, 42, 0.06) 16px,
-    rgba(15, 23, 42, 0.06) 17px
-  );
+  background-image: none;
 }
 .vellum-light .cute-line { background: rgba(15, 23, 42, 0.11); }
 .vellum-light .cute-file-title { color: #111318; }
@@ -1391,7 +1327,7 @@ body.vellum-size-4 .cute-pgs-badge { font-size: 10px; }
 .peek-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0; }
 .peek-title {
   font-family: 'Commissioner', system-ui, sans-serif;
-  font-size: 9.5px; font-weight: 600; line-height: 1.2;
+  font-size: 10.5px; font-weight: 600; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
 }
 .peek-pill {
@@ -1416,7 +1352,7 @@ body.vellum-size-4 .cute-pgs-badge { font-size: 10px; }
 .peek-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vellum-light .peek-card { box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
 .cute-file-card:hover .cute-sheet, .cute-file-card.is-armed .cute-sheet { transition: box-shadow 260ms ease; }
-.vellum-light .cute-file-card:hover .cute-sheet { box-shadow: inset 0 1px 0 #FFFFFF, 0 12px 28px rgba(15, 23, 42, 0.09); }
+.vellum-light .cute-file-card:hover .cute-sheet { box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.10); }
 
 /* =========================================================
    DRAG GHOST & DROP HINT

@@ -396,9 +396,9 @@
     folderEl.classList.toggle('is-open', state.open && sheets.length > 0);
     filesLayer.innerHTML = '';
 
-    // Glass pocket spec: blur(20px) saturate(135%) so the peeking card's accent
-    // bleeds/glows through the top of the frosted front flap. Open state relaxes to 16px.
-    const dynamicBlur = state.open ? '16px' : sheets.length >= 4 ? '22px' : '20px';
+    // Glass pocket spec: blur(18px) saturate(135%) — color comes ONLY from the
+    // peeking card (Layer 2) bleeding through the translucent pocket (Layer 3).
+    const dynamicBlur = state.open ? '15px' : sheets.length >= 4 ? '19px' : '18px';
     frontGlass.style.setProperty('--glass-blur', dynamicBlur);
     folderEl.classList.toggle('is-empty', sheets.length === 0 || Number(folder.fileCount || 0) === 0);
 
@@ -406,22 +406,24 @@
     if (sheets.length === 0 || Number(folder.fileCount || 0) === 0) return;
 
     // Exact handoff closed & open transforms
+    // Closed: primary card sits high enough that ~26-32px (header row) clears the
+    // front pocket lip (68% height) with zero clipping; secondary cards peek gently behind.
     const closedTransforms = {
-      1: ['translateX(-50%) translateY(-2px) scale(1)'],
+      1: ['translateX(-50%) translateY(-4px) scale(1)'],
       2: [
-        'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)'
+        'translateX(-50%) translateY(-4px) scale(1)',
+        'translateX(-54%) translateY(-6px) rotate(-3deg) scale(0.97)'
       ],
       3: [
-        'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
-        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)'
+        'translateX(-50%) translateY(-4px) scale(1)',
+        'translateX(-54%) translateY(-6px) rotate(-3deg) scale(0.97)',
+        'translateX(-46%) translateY(-5px) rotate(2.5deg) scale(0.97)'
       ],
       4: [
-        'translateX(-50%) translateY(-2px) scale(1)',
-        'translateX(-56%) translateY(-5px) rotate(-5deg) scale(0.95)',
-        'translateX(-44%) translateY(-4px) rotate(4.5deg) scale(0.95)',
-        'translateX(-51%) translateY(-8px) rotate(-1.5deg) scale(0.92)'
+        'translateX(-50%) translateY(-4px) scale(1)',
+        'translateX(-54%) translateY(-6px) rotate(-3deg) scale(0.97)',
+        'translateX(-46%) translateY(-5px) rotate(2.5deg) scale(0.97)',
+        'translateX(-50%) translateY(-8px) rotate(-1deg) scale(0.94)'
       ]
     };
 
@@ -487,8 +489,8 @@
 
     folder3d.innerHTML = `
       <div class="folder-tab-backplate">
-        <svg viewBox="0 0 224 186" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
-          <path class="folder-tab-fill" d="M 18 4 H 76 C 87 4, 92 16, 106 20 H 198 C 208 20, 214 26, 214 36 V 170 C 214 179, 208 184, 198 184 H 26 C 17 184, 10 177, 10 168 V 18 C 10 9, 12 4, 18 4 Z"/>
+        <svg viewBox="0 0 224 175" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+          <path class="folder-tab-fill" d="M 20 6 H 88 C 99 6, 102 17, 114 20 H 198 C 208 20, 214 26, 214 36 V 157 C 214 166, 208 171, 198 171 H 26 C 17 171, 10 164, 10 155 V 20 C 10 11, 13 6, 20 6 Z"/>
         </svg>
       </div>
       <div class="folder-files-layer"></div>
