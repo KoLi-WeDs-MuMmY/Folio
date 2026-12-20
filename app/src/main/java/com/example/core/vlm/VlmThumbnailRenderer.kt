@@ -34,6 +34,8 @@ object VlmThumbnailRenderer {
             PageTemplate.GRID -> Color.parseColor("#F2F5F8")
             PageTemplate.DOTTED -> Color.parseColor("#F4F5F2")
             PageTemplate.BLANK -> Color.parseColor("#F8F7F3")
+            PageTemplate.NARROW_RULED -> Color.parseColor("#F7F1E5")
+            PageTemplate.CORNELL -> Color.parseColor("#F5F2EA")
         }
         canvas.drawColor(bgColor)
 
@@ -205,6 +207,33 @@ object VlmThumbnailRenderer {
                 while (y < THUMB_HEIGHT) {
                     canvas.drawLine(0f, y, THUMB_WIDTH.toFloat(), y, rulePaint)
                     y += 32f
+                }
+            }
+            PageTemplate.NARROW_RULED -> {
+                val marginPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#D38477")
+                    strokeWidth = 1.6f
+                }
+                canvas.drawLine(64f, 0f, THUMB_WIDTH.toFloat(), 0f, rulePaint)
+                canvas.drawLine(64f, 0f, 64f, THUMB_HEIGHT.toFloat(), marginPaint)
+                var y = 72f
+                while (y < THUMB_HEIGHT - 24f) {
+                    canvas.drawLine(0f, y, THUMB_WIDTH.toFloat(), y, rulePaint)
+                    y += 20f
+                }
+            }
+            PageTemplate.CORNELL -> {
+                val marginPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#8A8474")
+                    strokeWidth = 1.8f
+                }
+                canvas.drawLine(28f, 84f, THUMB_WIDTH.toFloat() - 28f, 84f, marginPaint)
+                canvas.drawLine(THUMB_WIDTH * 0.36f, 84f, THUMB_WIDTH * 0.36f, THUMB_HEIGHT - 120f, marginPaint)
+                canvas.drawLine(28f, THUMB_HEIGHT - 120f, THUMB_WIDTH.toFloat() - 28f, THUMB_HEIGHT - 120f, marginPaint)
+                var y = 120f
+                while (y < THUMB_HEIGHT - 132f) {
+                    canvas.drawLine(THUMB_WIDTH * 0.36f + 16f, y, THUMB_WIDTH.toFloat() - 28f, y, rulePaint)
+                    y += 28f
                 }
             }
             PageTemplate.DOTTED -> {

@@ -12,8 +12,10 @@ enum class DocumentType {
 enum class PageTemplate {
     BLANK,
     RULED,
+    NARROW_RULED,
+    DOTTED,
     GRID,
-    DOTTED
+    CORNELL
 }
 
 class VellumTypeConverters {

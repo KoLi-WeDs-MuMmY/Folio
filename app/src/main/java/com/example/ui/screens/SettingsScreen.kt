@@ -722,6 +722,8 @@ private fun SettingsDetailContent(
                                 PageTemplate.GRID -> "Even graph grid for diagrams and math"
                                 PageTemplate.DOTTED -> "Subtle dotted matrix for structured sketches"
                                 PageTemplate.BLANK -> "Open archival sheet with no guides"
+                                PageTemplate.NARROW_RULED -> "Denser lines for compact handwriting"
+                                PageTemplate.CORNELL -> "Cue column, notes area, and summary box"
                             }
                         },
                         onSelect = onSetPaperTemplate,

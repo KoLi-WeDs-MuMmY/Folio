@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Layers
@@ -80,6 +82,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -150,6 +153,11 @@ fun NoteCanvasScreen(
     var showTitleTemplateSheet by remember { mutableStateOf(false) }
     var showInsert3dSheet by remember { mutableStateOf(false) }
     var permissionHintBanner by remember { mutableStateOf<String?>(null) }
+
+    // B1: viewport zoom/pan (1f = fit-to-box). Pinch/pan via two fingers; Zoom Lock freezes both.
+    var zoomScale by remember(uiState.documentId) { mutableFloatStateOf(1f) }
+    var panOffset by remember(uiState.documentId) { mutableStateOf(Offset.Zero) }
+    var zoomLocked by remember(uiState.documentId) { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -349,29 +357,41 @@ fun NoteCanvasScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     val sheetAspect = uiState.page.width / uiState.page.height
                     val density = LocalDensity.current
                     val maxW = maxWidth
                     val maxH = maxHeight
-                    val sheetModifier = if (maxW / maxH > sheetAspect) {
-                        Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(sheetAspect)
-                    } else {
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(sheetAspect)
-                    }
+                    // Fit size first; zoom scales the actual sheet box so pointer->page mapping
+                    // (page.width / boxWidth) stays correct at any zoom without extra math.
+                    val fitByHeight = maxW / maxH > sheetAspect
+                    val fitW = if (fitByHeight) maxH * sheetAspect else maxW
+                    val fitH = if (fitByHeight) maxH else maxW / sheetAspect
+                    val dispW = fitW * zoomScale
+                    val dispH = fitH * zoomScale
+                    val viewportWPx = with(density) { maxW.toPx() }
+                    val viewportHPx = with(density) { maxH.toPx() }
+                    val dispWPx = with(density) { dispW.toPx() }
+                    val dispHPx = with(density) { dispH.toPx() }
 
                     Box(
-                        modifier = sheetModifier
+                        modifier = Modifier
+                            .width(dispW)
+                            .height(dispH)
+                            .align(Alignment.TopStart)
+                            .offset {
+                                IntOffset(
+                                    (((viewportWPx - dispWPx) / 2f) + panOffset.x).roundToInt(),
+                                    (((viewportHPx - dispHPx) / 2f) + panOffset.y).roundToInt()
+                                )
+                            }
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFFFAF8F3))
                             .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
-                            .pointerInput(uiState.activeTool, settings.palmRejection, settings.pressureCurve) {
+                            .pointerInput(uiState.activeTool, settings.palmRejection, settings.pressureCurve, zoomLocked) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     // Palm rejection ignores non-stylus multi-touch if enabled when stylus is preferred
@@ -391,15 +411,53 @@ fun NoteCanvasScreen(
                                         pressureCurve = settings.pressureCurve
                                     )
 
+                                    // B1 two-finger transform: pinch zoom (clamped 0.25x-5x of fit) + pan.
+                                    // Second finger cancels the in-progress draft instead of committing it.
+                                    var isTransforming = false
+                                    var prevCentroid = down.position
+                                    var prevPinchDist = 0f
                                     while (true) {
                                         val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                            ?: event.changes.firstOrNull()
-                                            ?: break
-                                        if (!change.pressed) {
-                                            change.consume()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) {
+                                            event.changes.forEach { it.consume() }
                                             break
                                         }
+                                        if (!zoomLocked && pressed.size >= 2) {
+                                            var cx = 0f
+                                            var cy = 0f
+                                            pressed.forEach { cx += it.position.x; cy += it.position.y }
+                                            val centroid = Offset(cx / pressed.size, cy / pressed.size)
+                                            val pinchDist = hypot(
+                                                pressed[0].position.x - pressed[1].position.x,
+                                                pressed[0].position.y - pressed[1].position.y
+                                            )
+                                            if (!isTransforming) {
+                                                isTransforming = true
+                                                viewModel.cancelActiveStroke()
+                                                prevCentroid = centroid
+                                                prevPinchDist = pinchDist
+                                            } else {
+                                                if (prevPinchDist > 0f && pinchDist > 0f) {
+                                                    zoomScale = (zoomScale * pinchDist / prevPinchDist).coerceIn(0.25f, 5f)
+                                                }
+                                                // Local (sheet) deltas are in pre-zoom px; scale by current zoom to pan in screen px.
+                                                val delta = (centroid - prevCentroid) * zoomScale
+                                                panOffset = Offset(
+                                                    (panOffset.x + delta.x).coerceIn(-2500f, 2500f),
+                                                    (panOffset.y + delta.y).coerceIn(-2500f, 2500f)
+                                                )
+                                                prevCentroid = centroid
+                                                prevPinchDist = pinchDist
+                                            }
+                                            pressed.forEach { it.consume() }
+                                            continue
+                                        }
+                                        if (isTransforming) {
+                                            pressed.forEach { it.consume() }
+                                            continue
+                                        }
+                                        val change = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
                                         val px = change.position.x * scaleX
                                         val py = change.position.y * scaleY
                                         val dist = hypot(change.position.x - down.position.x, change.position.y - down.position.y)
@@ -413,13 +471,13 @@ fun NoteCanvasScreen(
                                         change.consume()
                                     }
 
-                                    if (maxMove < with(density) { 10.dp.toPx() } &&
+                                    if (!isTransforming && maxMove < with(density) { 10.dp.toPx() } &&
                                         uiState.activeTool != CanvasTool.ERASER
                                     ) {
                                         // Discard tiny accidental tap stroke and process tap (tape / audio-ink seek)
                                         viewModel.endStrokeOrAction()
                                         viewModel.onCanvasTap(startX, startY)
-                                    } else {
+                                    } else if (!isTransforming) {
                                         viewModel.endStrokeOrAction()
                                     }
                                 }
@@ -431,7 +489,7 @@ fun NoteCanvasScreen(
                             val sx = size.width / uiState.page.width
                             val sy = size.height / uiState.page.height
 
-                            drawPaperTemplate(uiState.page.template, sx, sy)
+                            drawPaperTemplate(uiState.page.template, sx, sy, uiState.page.width, uiState.page.height, uiState.page.templateSpacing, palette.isDark)
 
                             uiState.page.strokes.forEach { stroke ->
                                 drawVlmStroke(
@@ -589,6 +647,65 @@ fun NoteCanvasScreen(
                                 }
                             }
                         }
+                    }
+
+                    // B1 floating zoom pill: live %, 100% / Fit Width reset, Zoom Lock.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                            .testTag("zoom_pill")
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.cardSurface.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, palette.cardBorder)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${(zoomScale * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily, fontSize = 12.sp),
+                                    color = palette.primaryInk,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                androidx.compose.material3.TextButton(
+                                    onClick = { zoomScale = 1f; panOffset = Offset.Zero },
+                                    modifier = Modifier.testTag("zoom_reset_100")
+                                ) { Text("100%", style = MaterialTheme.typography.labelMedium) }
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
+                                        zoomScale = (maxW / fitW).coerceIn(0.25f, 5f)
+                                        panOffset = Offset.Zero
+                                    },
+                                    modifier = Modifier.testTag("zoom_fit_width")
+                                ) { Text("Fit", style = MaterialTheme.typography.labelMedium) }
+                                IconButton(
+                                    onClick = { zoomLocked = !zoomLocked },
+                                    modifier = Modifier.testTag("zoom_lock_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = if (zoomLocked) "Unlock zoom" else "Lock zoom",
+                                        tint = if (zoomLocked) palette.sageActive else palette.secondaryInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (zoomLocked) {
+                        Text(
+                            text = "Zoom locked",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                            color = palette.secondaryInk,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 8.dp)
+                                .testTag("zoom_locked_badge")
+                        )
                     }
                 }
 
@@ -763,9 +880,14 @@ fun NoteCanvasScreen(
         TitleAndTemplateBottomSheet(
             currentTitle = uiState.title,
             currentTemplate = uiState.page.template,
-            onSave = { newTitle, newTemplate ->
+            currentSpacing = uiState.page.templateSpacing,
+            currentWidth = uiState.page.width,
+            currentHeight = uiState.page.height,
+            onSave = { newTitle, newTemplate, newSpacing, newWidth, newHeight ->
                 viewModel.updateTitle(newTitle)
                 viewModel.setTemplate(newTemplate)
+                viewModel.setTemplateSpacing(newSpacing)
+                viewModel.setPageSize(newWidth, newHeight)
                 viewModel.saveNote()
                 showTitleTemplateSheet = false
             },
@@ -1038,12 +1160,25 @@ private fun EditorBottomSheetShell(
 private fun TitleAndTemplateBottomSheet(
     currentTitle: String,
     currentTemplate: PageTemplate,
-    onSave: (String, PageTemplate) -> Unit,
+    currentSpacing: Float,
+    currentWidth: Float,
+    currentHeight: Float,
+    onSave: (String, PageTemplate, Float, Float, Float) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
     var titleInput by remember(currentTitle) { mutableStateOf(currentTitle) }
     var selectedTemplate by remember(currentTemplate) { mutableStateOf(currentTemplate) }
+    var selectedSpacing by remember(currentSpacing) { mutableStateOf(currentSpacing) }
+    var widthInput by remember(currentWidth) { mutableStateOf(currentWidth.roundToInt().toString()) }
+    var heightInput by remember(currentHeight) { mutableStateOf(currentHeight.roundToInt().toString()) }
+    val sizePresets = listOf(
+        Triple("A4", 2100f, 2970f),
+        Triple("A5", 1480f, 2100f),
+        Triple("Letter", 2160f, 2790f),
+        Triple("Square", 1400f, 1400f),
+        Triple("16:9", 1920f, 1080f)
+    )
 
     EditorBottomSheetShell(onDismiss = onDismiss) {
         Column(
@@ -1080,37 +1215,162 @@ private fun TitleAndTemplateBottomSheet(
                 color = palette.secondaryInk
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PageTemplate.entries.forEach { tmpl ->
-                    val selected = selectedTemplate == tmpl
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) palette.sageChipBg else palette.cardSurface)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) palette.sageBorder else palette.cardBorder,
-                                shape = RoundedCornerShape(12.dp)
+            PageTemplate.entries.chunked(3).forEach { rowTemplates ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowTemplates.forEach { tmpl ->
+                        val selected = selectedTemplate == tmpl
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) palette.sageChipBg else palette.cardSurface)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) palette.sageBorder else palette.cardBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { selectedTemplate = tmpl },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tmpl.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) palette.primaryInk else palette.secondaryInk,
+                                maxLines = 1
                             )
-                            .clickable { selectedTemplate = tmpl },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tmpl.name.lowercase().replaceFirstChar { it.uppercase() },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) palette.primaryInk else palette.secondaryInk
-                        )
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            if (selectedTemplate != PageTemplate.BLANK) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Line Spacing",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.secondaryInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = selectedSpacing.roundToInt().toString(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily),
+                        color = palette.primaryInk
+                    )
+                }
+                Slider(
+                    value = selectedSpacing,
+                    onValueChange = { selectedSpacing = it },
+                    valueRange = 24f..96f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.sageAccent,
+                        activeTrackColor = palette.sageAccent,
+                        inactiveTrackColor = palette.cardBorder
+                    ),
+                    modifier = Modifier.testTag("template_spacing_slider")
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Page Size",
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.secondaryInk
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            sizePresets.chunked(3).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowPresets.forEach { (label, presetW, presetH) ->
+                        val isActive = widthInput.toFloatOrNull() == presetW && heightInput.toFloatOrNull() == presetH
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isActive) palette.sageChipBg else palette.cardSurface)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isActive) palette.sageBorder else palette.cardBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    widthInput = presetW.roundToInt().toString()
+                                    heightInput = presetH.roundToInt().toString()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isActive) palette.primaryInk else palette.secondaryInk
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = widthInput,
+                    onValueChange = { widthInput = it },
+                    singleLine = true,
+                    label = { Text("Width") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.sageAccent,
+                        unfocusedBorderColor = palette.cardBorder,
+                        focusedTextColor = palette.primaryInk,
+                        unfocusedTextColor = palette.primaryInk
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).testTag("page_width_input")
+                )
+                OutlinedTextField(
+                    value = heightInput,
+                    onValueChange = { heightInput = it },
+                    singleLine = true,
+                    label = { Text("Height") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.sageAccent,
+                        unfocusedBorderColor = palette.cardBorder,
+                        focusedTextColor = palette.primaryInk,
+                        unfocusedTextColor = palette.primaryInk
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).testTag("page_height_input")
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { val tmp = widthInput; widthInput = heightInput; heightInput = tmp },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp).testTag("page_swap_orientation")
+            ) {
+                Text("Swap Orientation", color = palette.primaryInk)
             }
             Spacer(modifier = Modifier.height(22.dp))
             Button(
-                onClick = { onSave(titleInput, selectedTemplate) },
+                onClick = {
+                onSave(
+                    titleInput,
+                    selectedTemplate,
+                    selectedSpacing,
+                    widthInput.toFloatOrNull() ?: currentWidth,
+                    heightInput.toFloatOrNull() ?: currentHeight
+                )
+            },
                 enabled = titleInput.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.sageAccent),
                 shape = RoundedCornerShape(12.dp),
@@ -1334,65 +1594,87 @@ private fun Inspect3dModelBottomSheet(
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPaperTemplate(
     template: PageTemplate,
     sx: Float,
-    sy: Float
+    sy: Float,
+    pageW: Float,
+    pageH: Float,
+    spacing: Float,
+    isDark: Boolean
 ) {
-    val lineColor = Color(0xFFDFDBD0)
+    // Theme-aware contrast on the cream paper surface (paper stays light in both themes for ink legibility).
+    val lineColor = if (isDark) Color(0xFFCFC8B8) else Color(0xFFDFDBD0)
+    val dotColor = if (isDark) Color(0xFFB7B09E) else Color(0xFFC8C3B6)
+    val marginX = pageW * 0.042f
+    val rightX = pageW * 0.958f
+    val topY = pageH * 0.055f
+    val bottomY = pageH * 0.966f
+    val step = spacing.coerceIn(24f, 96f)
+    fun ruledLines(fromX: Float, toX: Float, fromY: Float, toY: Float, stepY: Float, color: Color, widthDp: Float) {
+        var y = fromY
+        while (y < toY) {
+            drawLine(color = color, start = Offset(fromX * sx, y * sy), end = Offset(toX * sx, y * sy), strokeWidth = widthDp.dp.toPx())
+            y += stepY
+        }
+    }
     when (template) {
         PageTemplate.BLANK -> Unit
         PageTemplate.RULED -> {
-            var y = 80f
-            while (y < 1120f) {
-                drawLine(
-                    color = lineColor,
-                    start = Offset(42f * sx, y * sy),
-                    end = Offset(958f * sx, y * sy),
-                    strokeWidth = 1.dp.toPx()
-                )
-                y += 44f
-            }
+            ruledLines(marginX + pageW * 0.054f, rightX, topY + step, bottomY, step, lineColor, 1f)
             drawLine(
                 color = AccentTerracottaPrimary.copy(alpha = 0.28f),
-                start = Offset(96f * sx, 40f * sy),
-                end = Offset(96f * sx, 1110f * sy),
+                start = Offset(pageW * 0.096f * sx, pageH * 0.035f * sy),
+                end = Offset(pageW * 0.096f * sx, bottomY * sy),
+                strokeWidth = 1.2.dp.toPx()
+            )
+        }
+        PageTemplate.NARROW_RULED -> {
+            ruledLines(marginX + pageW * 0.054f, rightX, topY + step * 0.62f, bottomY, step * 0.62f, lineColor, 0.9f)
+            drawLine(
+                color = AccentTerracottaPrimary.copy(alpha = 0.28f),
+                start = Offset(pageW * 0.096f * sx, pageH * 0.035f * sy),
+                end = Offset(pageW * 0.096f * sx, bottomY * sy),
                 strokeWidth = 1.2.dp.toPx()
             )
         }
         PageTemplate.GRID -> {
-            val step = 44f
             var x = step
-            while (x < 980f) {
+            while (x < rightX) {
                 drawLine(
                     color = lineColor.copy(alpha = 0.72f),
-                    start = Offset(x * sx, 36f * sy),
-                    end = Offset(x * sx, 1114f * sy),
+                    start = Offset(x * sx, topY * sy),
+                    end = Offset(x * sx, bottomY * sy),
                     strokeWidth = 0.8.dp.toPx()
                 )
                 x += step
             }
-            var y = step
-            while (y < 1120f) {
-                drawLine(
-                    color = lineColor.copy(alpha = 0.72f),
-                    start = Offset(36f * sx, y * sy),
-                    end = Offset(964f * sx, y * sy),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                y += step
-            }
+            ruledLines(marginX, rightX, step, bottomY, step, lineColor.copy(alpha = 0.72f), 0.8f)
         }
         PageTemplate.DOTTED -> {
-            var x = 56f
-            while (x < 960f) {
-                var y = 64f
-                while (y < 1100f) {
-                    drawCircle(
-                        color = Color(0xFFC8C3B6),
-                        radius = 1.6.dp.toPx(),
-                        center = Offset(x * sx, y * sy)
-                    )
-                    y += 42f
+            var x = pageW * 0.056f
+            while (x < rightX) {
+                var y = pageH * 0.06f
+                while (y < bottomY) {
+                    drawCircle(color = dotColor, radius = 1.6.dp.toPx(), center = Offset(x * sx, y * sy))
+                    y += step
                 }
-                x += 42f
+                x += step
+            }
+        }
+        PageTemplate.CORNELL -> {
+            val headerY = pageH * 0.10f
+            val cueX = pageW * 0.34f
+            val summaryY = pageH * 0.82f
+            val strong = lineColor.copy(alpha = 0.95f)
+            // Header rule + cue column + summary box
+            drawLine(color = strong, start = Offset(marginX * sx, headerY * sy), end = Offset(rightX * sx, headerY * sy), strokeWidth = 1.4.dp.toPx())
+            drawLine(color = strong, start = Offset(cueX * sx, headerY * sy), end = Offset(cueX * sx, summaryY * sy), strokeWidth = 1.2.dp.toPx())
+            drawLine(color = strong, start = Offset(marginX * sx, summaryY * sy), end = Offset(rightX * sx, summaryY * sy), strokeWidth = 1.4.dp.toPx())
+            ruledLines(cueX + pageW * 0.02f, rightX, headerY + step, summaryY - step * 0.4f, step, lineColor, 1f)
+            ruledLines(marginX, rightX, summaryY + step, bottomY, step, lineColor, 1f)
+            // Cue-column dots aligned to note lines
+            var cy = headerY + step
+            while (cy < summaryY - step * 0.4f) {
+                drawCircle(color = dotColor, radius = 1.6.dp.toPx(), center = Offset((marginX + pageW * 0.02f) * sx, cy * sy))
+                cy += step
             }
         }
     }

@@ -178,6 +178,34 @@ class NoteEditorViewModel(
         }
     }
 
+    /** B1: custom page size in page units; bumps schema to v2 (additive, v1 files still load). */
+    fun setPageSize(width: Float, height: Float) {
+        val w = width.coerceIn(200f, 6000f)
+        val h = height.coerceIn(200f, 6000f)
+        _uiState.update { state ->
+            state.copy(
+                page = state.page.copy(width = w, height = h),
+                manifest = state.manifest?.copy(schemaVersion = 2)
+            )
+        }
+    }
+
+    fun setTemplateSpacing(spacing: Float) {
+        val v = spacing.coerceIn(24f, 96f)
+        _uiState.update { state ->
+            state.copy(
+                page = state.page.copy(templateSpacing = v),
+                manifest = state.manifest?.copy(schemaVersion = 2)
+            )
+        }
+    }
+
+    /** Discard the in-progress draft without committing (used when a pinch interrupts a stroke). */
+    fun cancelActiveStroke() {
+        tapeDragOrigin = null
+        _uiState.update { it.copy(activeDraftPoints = emptyList(), tapeDraftRect = null) }
+    }
+
     fun beginStrokeOrAction(
         pageX: Float,
         pageY: Float,

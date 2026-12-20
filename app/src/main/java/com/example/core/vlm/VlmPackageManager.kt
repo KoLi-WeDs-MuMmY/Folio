@@ -328,6 +328,7 @@ object VlmPackageManager {
             put("width", page.width.toDouble())
             put("height", page.height.toDouble())
             put("template", page.template.name)
+            put("templateSpacing", page.templateSpacing.toDouble())
             put("background", page.background.name)
             put("strokes", strokesArr)
             put("tapeMasks", tapesArr)
@@ -419,6 +420,7 @@ object VlmPackageManager {
             width = obj.optDouble("width", 1000.0).toFloat(),
             height = obj.optDouble("height", 1150.0).toFloat(),
             template = template,
+            templateSpacing = obj.optDouble("templateSpacing", 44.0).toFloat().coerceIn(24f, 96f),
             background = background,
             strokes = strokes,
             tapeMasks = tapeMasks,

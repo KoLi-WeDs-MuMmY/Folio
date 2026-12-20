@@ -83,6 +83,7 @@ data class VlmPageJson(
     val height: Float = 1150f,
     val template: PageTemplate = PageTemplate.RULED,
     val background: VlmBackgroundType = VlmBackgroundType.NONE,
+    val templateSpacing: Float = 44f,
     val strokes: List<VlmStroke> = emptyList(),
     val tapeMasks: List<VlmTapeMask> = emptyList(),
     val embeds: List<VlmEmbed> = emptyList()

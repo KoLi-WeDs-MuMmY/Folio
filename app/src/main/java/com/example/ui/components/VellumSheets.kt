@@ -362,6 +362,36 @@ fun CreateItemBottomSheet(
                                             drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 0.75.dp.toPx())
                                         }
                                     }
+                                    PageTemplate.NARROW_RULED -> {
+                                        val step = size.height / 8f
+                                        for (i in 1..7) {
+                                            val y = i * step
+                                            drawLine(
+                                                color = lineColor,
+                                                start = Offset(6.dp.toPx(), y),
+                                                end = Offset(size.width - 6.dp.toPx(), y),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                    }
+                                    PageTemplate.CORNELL -> {
+                                        val step = size.height / 5f
+                                        for (i in 1..4) {
+                                            val y = i * step
+                                            drawLine(
+                                                color = lineColor,
+                                                start = Offset(size.width * 0.38f, y),
+                                                end = Offset(size.width - 6.dp.toPx(), y),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                        drawLine(
+                                            color = lineColor,
+                                            start = Offset(size.width * 0.38f, 4.dp.toPx()),
+                                            end = Offset(size.width * 0.38f, size.height - 4.dp.toPx()),
+                                            strokeWidth = 1.dp.toPx()
+                                        )
+                                    }
                                     PageTemplate.DOTTED -> {
                                         val stepY = size.height / 4f
                                         val stepX = size.width / 5f
