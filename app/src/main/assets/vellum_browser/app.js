@@ -396,9 +396,9 @@
     folderEl.classList.toggle('is-open', state.open && sheets.length > 0);
     filesLayer.innerHTML = '';
 
-    // Glass pocket spec: blur(18px) saturate(135%) — color comes ONLY from the
+    // Glass pocket spec: blur(20px) saturate(135%) — color comes ONLY from the
     // peeking card (Layer 2) bleeding through the translucent pocket (Layer 3).
-    const dynamicBlur = state.open ? '15px' : sheets.length >= 4 ? '19px' : '18px';
+    const dynamicBlur = state.open ? '16px' : sheets.length >= 4 ? '21px' : '20px';
     frontGlass.style.setProperty('--glass-blur', dynamicBlur);
     folderEl.classList.toggle('is-empty', sheets.length === 0 || Number(folder.fileCount || 0) === 0);
 
@@ -409,21 +409,21 @@
     // Closed: primary card sits high enough that ~26-32px (header row) clears the
     // front pocket lip (68% height) with zero clipping; secondary cards peek gently behind.
     const closedTransforms = {
-      1: ['translateX(-50%) translateY(-4px) scale(1)'],
+      1: ['translateX(-50%) translateY(-12px) scale(1)'],
       2: [
-        'translateX(-50%) translateY(-4px) scale(1)',
-        'translateX(-54%) translateY(-6px) rotate(-3deg) scale(0.97)'
+        'translateX(-50%) translateY(-12px) scale(1)',
+        'translateX(-54%) translateY(-13px) rotate(-3deg) scale(0.97)'
       ],
       3: [
-        'translateX(-50%) translateY(-4px) scale(1)',
-        'translateX(-54%) translateY(-6px) rotate(-3deg) scale(0.97)',
-        'translateX(-46%) translateY(-5px) rotate(2.5deg) scale(0.97)'
+        'translateX(-50%) translateY(-12px) scale(1)',
+        'translateX(-54%) translateY(-13px) rotate(-3deg) scale(0.97)',
+        'translateX(-46%) translateY(-11px) rotate(2.5deg) scale(0.97)'
       ],
       4: [
-        'translateX(-50%) translateY(-4px) scale(1)',
-        'translateX(-54%) translateY(-6px) rotate(-3deg) scale(0.97)',
-        'translateX(-46%) translateY(-5px) rotate(2.5deg) scale(0.97)',
-        'translateX(-50%) translateY(-8px) rotate(-1deg) scale(0.94)'
+        'translateX(-50%) translateY(-12px) scale(1)',
+        'translateX(-54%) translateY(-13px) rotate(-3deg) scale(0.97)',
+        'translateX(-46%) translateY(-11px) rotate(2.5deg) scale(0.97)',
+        'translateX(-50%) translateY(-14px) rotate(-1deg) scale(0.94)'
       ]
     };
 
