@@ -12,6 +12,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.database.CustomTemplateEntity
 import com.example.core.database.PageTemplate
+import com.example.core.settings.LassoMode
+import com.example.core.settings.LassoTypeFilters
+import com.example.core.settings.PerToolSettings
 import com.example.core.settings.PressureCurve
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
@@ -29,15 +32,18 @@ import com.example.core.vlm.VlmTapeMask
 import com.example.core.vlm.VlmTemplateConfig
 import com.example.core.vlm.VlmTextBox
 import com.example.feature.editor.engine.AdaptiveStrokeFilter
+import com.example.feature.editor.engine.LiveInkController
 import com.example.feature.editor.engine.MagicStrokeAnim
 import com.example.feature.editor.engine.RulerState
 import com.example.feature.editor.engine.buildPresetShapePoints
 import com.example.feature.editor.engine.isPointInPolygon
 import com.example.feature.editor.engine.recognizeShapePoints
 import com.example.feature.editor.engine.snapLineEndpointWithAngleHint
+import com.example.feature.editor.engine.strokeMatchesBox
 import com.example.feature.editor.engine.strokeMatchesLasso
 import com.example.feature.editor.ui.BrowserPresentationMode
 import com.example.feature.library.data.LibraryRepository
+import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,8 +98,14 @@ data class NoteEditorUiState(
     val activeShapeKind: String = "RECT",
     val penColorHex: String = "#1E2325",
     val penStyle: VlmPenStyle = VlmPenStyle.FOUNTAIN,
-    val nibAngleDeg: Float = 40f,
-    val strokeWidth: Float = 5.5f,
+    val nibAngleDeg: Float = 42f,
+    val strokeWidth: Float = 5.2f,
+    val strokeOpacity: Float = 1f,
+    val toolSettings: Map<VlmPenStyle, PerToolSettings> = PerToolSettings.defaultMap(),
+    val lassoMode: LassoMode = LassoMode.FREEDOM,
+    val lassoFilters: LassoTypeFilters = LassoTypeFilters(),
+    val hasClipboard: Boolean = false,
+    val hasActiveMagic: Boolean = false,
     val activeDraftPoints: List<VlmStrokePoint> = emptyList(),
     val isLineHoldMode: Boolean = false,
     val magicStrokes: List<MagicStrokeAnim> = emptyList(),
@@ -169,6 +181,18 @@ class NoteEditorViewModel(
 
     private var mediaPlayer: MediaPlayer? = null
     private var playbackTickerJob: Job? = null
+
+    val liveInk = LiveInkController()
+
+    private data class ClipboardPayload(
+        val strokes: List<VlmStroke> = emptyList(),
+        val textBoxes: List<VlmTextBox> = emptyList(),
+        val tapeMasks: List<VlmTapeMask> = emptyList(),
+        val embeds: List<VlmEmbed> = emptyList()
+    ) {
+        val isNotEmpty: Boolean get() = strokes.isNotEmpty() || textBoxes.isNotEmpty() || tapeMasks.isNotEmpty() || embeds.isNotEmpty()
+    }
+    private var clipboard: ClipboardPayload? = null
 
     private var tapeDragOrigin: Pair<Float, Float>? = null
     private var shapeDragOrigin: Pair<Float, Float>? = null
@@ -485,12 +509,30 @@ class NoteEditorViewModel(
         }
     }
 
+    fun syncToolSettingsFromPrefs(map: Map<VlmPenStyle, PerToolSettings>) {
+        _uiState.update { state ->
+            val cur = map[state.penStyle] ?: PerToolSettings.defaultFor(state.penStyle)
+            state.copy(
+                toolSettings = map,
+                strokeWidth = cur.size,
+                strokeOpacity = cur.opacity,
+                nibAngleDeg = cur.nibAngleDeg,
+                penColorHex = cur.colorHex
+            )
+        }
+    }
+
     fun selectPenStyleAndActivate(style: VlmPenStyle) {
         _uiState.update { state ->
             val tool = if (style == VlmPenStyle.HIGHLIGHTER) CanvasTool.HIGHLIGHTER else CanvasTool.PEN
+            val ts = state.toolSettings[style] ?: PerToolSettings.defaultFor(style)
             state.copy(
                 penStyle = style,
                 activeTool = tool,
+                strokeWidth = ts.size,
+                strokeOpacity = ts.opacity,
+                nibAngleDeg = ts.nibAngleDeg,
+                penColorHex = ts.colorHex,
                 selectedStrokeIds = emptySet(),
                 selectedEmbedIds = emptySet(),
                 selectedTextBoxIds = emptySet(),
@@ -501,22 +543,71 @@ class NoteEditorViewModel(
 
     fun setPenStyle(style: VlmPenStyle) = selectPenStyleAndActivate(style)
 
+    fun updateActiveToolSettings(style: VlmPenStyle, updated: PerToolSettings): Map<VlmPenStyle, PerToolSettings> {
+        val nextMap = _uiState.value.toolSettings + (style to updated)
+        _uiState.update { state ->
+            if (state.penStyle == style) {
+                state.copy(
+                    toolSettings = nextMap,
+                    strokeWidth = updated.size,
+                    strokeOpacity = updated.opacity,
+                    nibAngleDeg = updated.nibAngleDeg,
+                    penColorHex = updated.colorHex
+                )
+            } else {
+                state.copy(toolSettings = nextMap)
+            }
+        }
+        return nextMap
+    }
+
+    fun setLassoMode(mode: LassoMode) {
+        liveInk.lassoMode = mode
+        _uiState.update { it.copy(lassoMode = mode) }
+    }
+
+    fun setLassoFilters(filters: LassoTypeFilters) {
+        _uiState.update { it.copy(lassoFilters = filters) }
+    }
+
     fun setNibAngleDeg(angleDeg: Float) {
-        _uiState.update { it.copy(nibAngleDeg = angleDeg.coerceIn(0f, 90f)) }
+        val clamped = angleDeg.coerceIn(0f, 90f)
+        val style = _uiState.value.penStyle
+        val cur = _uiState.value.toolSettings[style] ?: PerToolSettings.defaultFor(style)
+        _uiState.update {
+            it.copy(
+                nibAngleDeg = clamped,
+                toolSettings = it.toolSettings + (style to cur.copy(nibAngleDeg = clamped))
+            )
+        }
     }
 
     fun selectPenColor(hex: String) {
-        _uiState.update {
-            val nextTool = when (it.activeTool) {
+        _uiState.update { state ->
+            val nextTool = when (state.activeTool) {
                 CanvasTool.ERASER, CanvasTool.TAPE -> CanvasTool.PEN
-                else -> it.activeTool
+                else -> state.activeTool
             }
-            it.copy(penColorHex = hex, activeTool = nextTool)
+            val style = state.penStyle
+            val cur = state.toolSettings[style] ?: PerToolSettings.defaultFor(style)
+            state.copy(
+                penColorHex = hex,
+                activeTool = nextTool,
+                toolSettings = state.toolSettings + (style to cur.copy(colorHex = hex))
+            )
         }
     }
 
     fun setStrokeWidth(width: Float) {
-        _uiState.update { it.copy(strokeWidth = width.coerceIn(1.5f, 28f)) }
+        val clamped = width.coerceIn(1.5f, 28f)
+        val style = _uiState.value.penStyle
+        val cur = _uiState.value.toolSettings[style] ?: PerToolSettings.defaultFor(style)
+        _uiState.update {
+            it.copy(
+                strokeWidth = clamped,
+                toolSettings = it.toolSettings + (style to cur.copy(size = clamped))
+            )
+        }
     }
 
     fun setShapeKind(kind: String) {
@@ -524,15 +615,10 @@ class NoteEditorViewModel(
     }
 
     fun pruneExpiredMagicStrokes(nowMs: Long) {
-        val current = _uiState.value.magicStrokes
-        if (current.isEmpty()) return
-        val maxLife = MagicStrokeAnim.HOLD_MS + MagicStrokeAnim.FADE_MS
-        val filtered = current.filter { anim ->
-            val end = anim.endedAtMs ?: return@filter true
-            (nowMs - end) < maxLife
-        }
-        if (filtered.size != current.size) {
-            _uiState.update { it.copy(magicStrokes = filtered) }
+        val changed = liveInk.pruneExpiredMagic(nowMs)
+        if (changed) {
+            liveInk.notifyDraw()
+            _uiState.update { it.copy(hasActiveMagic = liveInk.hasActiveMagic) }
         }
     }
 
@@ -785,14 +871,7 @@ class NoteEditorViewModel(
         shapeDragOrigin = null
         lineHoldAnchor = null
         strokeFilter.reset()
-        _uiState.update {
-            it.copy(
-                activeDraftPoints = emptyList(),
-                isLineHoldMode = false,
-                tapeDraftRect = null,
-                lassoPolygon = emptyList()
-            )
-        }
+        liveInk.clearDraft()
     }
 
     fun beginStrokeOrAction(
@@ -805,11 +884,17 @@ class NoteEditorViewModel(
         tiltY: Float = 0f,
         timeMs: Long = System.currentTimeMillis()
     ) {
-        val pg = _uiState.value.page
+        val state = _uiState.value
+        val pg = state.page
         val cx = pageX.coerceIn(0f, pg.width)
         val cy = pageY.coerceIn(0f, pg.height)
         lineHoldAnchor = null
-        when (_uiState.value.activeTool) {
+        liveInk.activePageIndex = state.currentPageIndex
+        liveInk.lassoMode = state.lassoMode
+
+        val toolSet = state.toolSettings[state.penStyle] ?: PerToolSettings.defaultFor(state.penStyle)
+
+        when (state.activeTool) {
             CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
                 if (!isActiveLayerWritable()) {
                     _uiState.update { it.copy(statusMessage = "Active layer is locked or hidden") }
@@ -817,34 +902,64 @@ class NoteEditorViewModel(
                 }
                 strokeFilter.reset()
                 val mappedP = mapPressure(pressure, pressureCurve)
-                val pt = strokeFilter.filter(cx, cy, mappedP, isStylus, tiltX, tiltY, timeMs)
-                _uiState.update { it.copy(activeDraftPoints = listOf(pt), isLineHoldMode = false) }
+                val pt = strokeFilter.filter(
+                    x = cx,
+                    y = cy,
+                    rawPressure = mappedP,
+                    isStylus = isStylus,
+                    tiltX = tiltX,
+                    tiltY = tiltY,
+                    timeMs = timeMs,
+                    stabilization = toolSet.stabilization,
+                    pressureSensitivity = toolSet.pressureSensitivity
+                )
+                val isHL = state.activeTool == CanvasTool.HIGHLIGHTER || state.penStyle == VlmPenStyle.HIGHLIGHTER
+                liveInk.draftStyle = if (isHL) VlmPenStyle.HIGHLIGHTER else state.penStyle
+                liveInk.draftColorHex = state.penColorHex
+                liveInk.draftWidth = state.strokeWidth
+                liveInk.draftOpacity = state.strokeOpacity
+                liveInk.draftNibAngleDeg = state.nibAngleDeg
+                liveInk.draftIsHighlighter = isHL
+                liveInk.isLineHoldMode = false
+                liveInk.predictedTip = null
+                liveInk.draftPoints.clear()
+                liveInk.draftPoints.add(pt)
+                // ZERO ViewModel setState during pointerdown!
+                liveInk.notifyDraw()
             }
             CanvasTool.SHAPE -> {
                 if (!isActiveLayerWritable()) return
                 shapeDragOrigin = cx to cy
-                _uiState.update {
-                    it.copy(
-                        activeDraftPoints = listOf(VlmStrokePoint(cx, cy), VlmStrokePoint(cx, cy)),
-                        isLineHoldMode = false
-                    )
-                }
+                liveInk.draftStyle = VlmPenStyle.BALLPOINT
+                liveInk.draftColorHex = state.penColorHex
+                liveInk.draftWidth = state.strokeWidth
+                liveInk.draftOpacity = state.strokeOpacity
+                liveInk.draftIsHighlighter = false
+                liveInk.isLineHoldMode = false
+                liveInk.predictedTip = null
+                liveInk.draftPoints.clear()
+                liveInk.draftPoints.add(VlmStrokePoint(cx, cy))
+                liveInk.draftPoints.add(VlmStrokePoint(cx, cy))
+                liveInk.notifyDraw()
             }
             CanvasTool.TAPE -> {
                 tapeDragOrigin = cx to cy
-                _uiState.update {
-                    it.copy(tapeDraftRect = VlmTapeMask(UUID.randomUUID().toString(), cx, cy, 18f, 18f))
-                }
+                liveInk.tapeDraftRect = VlmTapeMask(UUID.randomUUID().toString(), cx, cy, 18f, 18f)
+                liveInk.notifyDraw()
             }
             CanvasTool.LASSO -> {
-                _uiState.update {
-                    it.copy(
-                        lassoPolygon = listOf(VlmStrokePoint(cx, cy)),
-                        selectedStrokeIds = emptySet(),
-                        selectedEmbedIds = emptySet(),
-                        selectedTextBoxIds = emptySet(),
-                        selectedTapeIds = emptySet()
-                    )
+                liveInk.lassoPoints.clear()
+                liveInk.lassoPoints.add(VlmStrokePoint(cx, cy))
+                liveInk.notifyDraw()
+                if (state.hasSelection) {
+                    _uiState.update {
+                        it.copy(
+                            selectedStrokeIds = emptySet(),
+                            selectedEmbedIds = emptySet(),
+                            selectedTextBoxIds = emptySet(),
+                            selectedTapeIds = emptySet()
+                        )
+                    }
                 }
             }
             CanvasTool.ERASER -> eraseNear(cx, cy)
@@ -864,32 +979,52 @@ class NoteEditorViewModel(
         tiltY: Float = 0f,
         timeMs: Long = System.currentTimeMillis()
     ) {
-        val pg = _uiState.value.page
+        val state = _uiState.value
+        val pg = state.page
         val cx = pageX.coerceIn(0f, pg.width)
         val cy = pageY.coerceIn(0f, pg.height)
-        when (_uiState.value.activeTool) {
+        val toolSet = state.toolSettings[state.penStyle] ?: PerToolSettings.defaultFor(state.penStyle)
+
+        when (state.activeTool) {
             CanvasTool.PEN, CanvasTool.HIGHLIGHTER -> {
                 if (!isActiveLayerWritable()) return
-                // Line draw + hold live endpoint resize mode!
-                if (_uiState.value.isLineHoldMode) {
-                    val anchor = lineHoldAnchor ?: _uiState.value.activeDraftPoints.firstOrNull() ?: return
+                if (liveInk.isLineHoldMode) {
+                    val anchor = lineHoldAnchor ?: liveInk.draftPoints.firstOrNull() ?: return
                     val rawEnd = VlmStrokePoint(cx, cy, mapPressure(pressure, pressureCurve), tiltX, tiltY, timeMs)
                     val snappedEnd = snapLineEndpointWithAngleHint(anchor, rawEnd)
-                    _uiState.update { it.copy(activeDraftPoints = listOf(anchor, snappedEnd)) }
+                    liveInk.draftPoints.clear()
+                    liveInk.draftPoints.add(anchor)
+                    liveInk.draftPoints.add(snappedEnd)
+                    liveInk.predictedTip = null
+                    liveInk.notifyDraw()
                     return
                 }
                 val mappedP = mapPressure(pressure, pressureCurve)
-                val smoothedPt = strokeFilter.filter(cx, cy, mappedP, isStylus, tiltX, tiltY, timeMs)
-                _uiState.update { state ->
-                    val last = state.activeDraftPoints.lastOrNull()
-                    if (last != null && hypot(smoothedPt.x - last.x, smoothedPt.y - last.y) < 1.6f) state
-                    else state.copy(activeDraftPoints = state.activeDraftPoints + smoothedPt)
+                val smoothedPt = strokeFilter.filter(
+                    x = cx,
+                    y = cy,
+                    rawPressure = mappedP,
+                    isStylus = isStylus,
+                    tiltX = tiltX,
+                    tiltY = tiltY,
+                    timeMs = timeMs,
+                    stabilization = toolSet.stabilization,
+                    pressureSensitivity = toolSet.pressureSensitivity
+                )
+                val last = liveInk.draftPoints.lastOrNull()
+                if (last == null || hypot(smoothedPt.x - last.x, smoothedPt.y - last.y) >= 1.4f) {
+                    liveInk.draftPoints.add(smoothedPt)
                 }
+                liveInk.predictedTip = strokeFilter.predictTip()
+                // ZERO ViewModel setState during pointermove!
+                liveInk.notifyDraw()
             }
             CanvasTool.SHAPE -> {
                 val origin = shapeDragOrigin ?: return
-                val pts = buildPresetShapePoints(_uiState.value.activeShapeKind, origin.first, origin.second, cx, cy)
-                _uiState.update { it.copy(activeDraftPoints = pts) }
+                val pts = buildPresetShapePoints(state.activeShapeKind, origin.first, origin.second, cx, cy)
+                liveInk.draftPoints.clear()
+                liveInk.draftPoints.addAll(pts)
+                liveInk.notifyDraw()
             }
             CanvasTool.TAPE -> {
                 val origin = tapeDragOrigin ?: return
@@ -897,15 +1032,22 @@ class NoteEditorViewModel(
                 val minY = min(origin.second, cy)
                 val w = max(28f, abs(cx - origin.first))
                 val h = max(22f, abs(cy - origin.second))
-                _uiState.update { state ->
-                    state.copy(tapeDraftRect = state.tapeDraftRect?.copy(x = minX, y = minY, width = w, height = h))
-                }
+                liveInk.tapeDraftRect = liveInk.tapeDraftRect?.copy(x = minX, y = minY, width = w, height = h)
+                liveInk.notifyDraw()
             }
             CanvasTool.LASSO -> {
-                _uiState.update { state ->
-                    val last = state.lassoPolygon.lastOrNull()
-                    if (last != null && hypot(cx - last.x, cy - last.y) < 7f) state
-                    else state.copy(lassoPolygon = state.lassoPolygon + VlmStrokePoint(cx, cy))
+                if (state.lassoMode == LassoMode.BOXED) {
+                    val start = liveInk.lassoPoints.firstOrNull() ?: VlmStrokePoint(cx, cy)
+                    liveInk.lassoPoints.clear()
+                    liveInk.lassoPoints.add(start)
+                    liveInk.lassoPoints.add(VlmStrokePoint(cx, cy))
+                    liveInk.notifyDraw()
+                } else {
+                    val last = liveInk.lassoPoints.lastOrNull()
+                    if (last == null || hypot(cx - last.x, cy - last.y) >= 6f) {
+                        liveInk.lassoPoints.add(VlmStrokePoint(cx, cy))
+                        liveInk.notifyDraw()
+                    }
                 }
             }
             CanvasTool.ERASER -> eraseNear(cx, cy)
@@ -913,29 +1055,22 @@ class NoteEditorViewModel(
         }
     }
 
-    /**
-     * Called when pointer holds steady briefly during drawing.
-     * - Straight lines enter interactive live-resize mode (move stylus to extend/rotate line).
-     * - Closed curves snap into clean geometric shapes (Circle, Ellipse, Rect, Triangle, Diamond, Polygon).
-     */
     fun tryAutoSnapActiveStroke(): Boolean {
         val state = _uiState.value
         if (state.activeTool != CanvasTool.PEN && state.activeTool != CanvasTool.HIGHLIGHTER) return false
-        if (state.isLineHoldMode) return true
-        val snapped = recognizeShapePoints(state.activeDraftPoints) ?: return false
-        val isLine = snapped.size == 2
-        if (isLine) {
+        if (liveInk.isLineHoldMode) return true
+        val snapped = recognizeShapePoints(liveInk.draftPoints.toList()) ?: return false
+        liveInk.draftPoints.clear()
+        liveInk.draftPoints.addAll(snapped)
+        liveInk.predictedTip = null
+        if (snapped.size == 2) {
             lineHoldAnchor = snapped.first()
-            _uiState.update {
-                it.copy(
-                    activeDraftPoints = snapped,
-                    isLineHoldMode = true,
-                    statusMessage = "Line snapped — drag to resize"
-                )
-            }
+            liveInk.isLineHoldMode = true
+            _uiState.update { it.copy(statusMessage = "Line snapped — drag to resize") }
         } else {
-            _uiState.update { it.copy(activeDraftPoints = snapped, statusMessage = "Shape snapped") }
+            _uiState.update { it.copy(statusMessage = "Shape snapped") }
         }
+        liveInk.notifyDraw()
         return true
     }
 
@@ -943,7 +1078,7 @@ class NoteEditorViewModel(
         val current = _uiState.value
         when (current.activeTool) {
             CanvasTool.PEN, CanvasTool.HIGHLIGHTER, CanvasTool.SHAPE -> {
-                val pts = current.activeDraftPoints
+                val pts = liveInk.draftPoints.toList()
                 if (pts.isNotEmpty()) {
                     val effectiveStyle = if (current.activeTool == CanvasTool.HIGHLIGHTER) {
                         VlmPenStyle.HIGHLIGHTER
@@ -962,52 +1097,99 @@ class NoteEditorViewModel(
                         penStyle = effectiveStyle,
                         layerId = current.activeLayerId,
                         nibAngleDeg = current.nibAngleDeg,
+                        opacity = current.strokeOpacity,
                         audioRefId = if (current.isRecording) current.recordingEmbedId else null,
                         audioOffsetMs = if (current.isRecording) current.recordingElapsedMs else null
                     )
                     if (effectiveStyle == VlmPenStyle.MAGIC) {
-                        val anim = MagicStrokeAnim(stroke = stroke, endedAtMs = System.currentTimeMillis())
-                        _uiState.update { it.copy(magicStrokes = it.magicStrokes + anim) }
+                        liveInk.magicStrokes.add(MagicStrokeAnim(stroke = stroke, endedAtMs = System.currentTimeMillis()))
+                        _uiState.update { it.copy(hasActiveMagic = true) }
                     } else {
+                        // Single commit on pointerup!
                         updateCurrentPage(recordUndo = true) { it.copy(strokes = it.strokes + stroke) }
                     }
                 }
                 shapeDragOrigin = null
                 lineHoldAnchor = null
                 strokeFilter.reset()
-                _uiState.update { it.copy(activeDraftPoints = emptyList(), isLineHoldMode = false) }
+                liveInk.clearDraft()
             }
             CanvasTool.TAPE -> {
-                val rect = current.tapeDraftRect
+                val rect = liveInk.tapeDraftRect
                 if (rect != null && rect.width >= 24f && rect.height >= 20f) {
                     updateCurrentPage(recordUndo = true) { it.copy(tapeMasks = it.tapeMasks + rect) }
                 }
                 tapeDragOrigin = null
-                _uiState.update { it.copy(tapeDraftRect = null) }
+                liveInk.clearDraft()
             }
             CanvasTool.LASSO -> {
-                val poly = current.lassoPolygon
-                if (poly.size >= 3) {
-                    val offsets = poly.map { Offset(it.x, it.y) }
-                    val pg = current.page
-                    var hitStrokes = pg.strokes.filter { strokeMatchesLasso(it, offsets) }.map { it.id }.toSet()
-                    var hitTexts = pg.textBoxes.filter { tb ->
-                        isPointInPolygon(tb.x + tb.width * 0.5f, tb.y + 24f, offsets)
-                    }.map { it.id }.toSet()
-                    var hitTapes = pg.tapeMasks.filter { m ->
-                        isPointInPolygon(m.x + m.width * 0.5f, m.y + m.height * 0.5f, offsets)
-                    }.map { it.id }.toSet()
-                    var hitEmbeds = pg.embeds.filter { e ->
-                        when (e) {
-                            is VlmEmbed.ImageEmbed -> isPointInPolygon(e.x + e.width * 0.5f, e.y + e.height * 0.5f, offsets)
-                            is VlmEmbed.AudioWaveform -> isPointInPolygon(e.x + e.width * 0.5f, e.y + 42f, offsets)
-                            is VlmEmbed.Model3dGlb -> isPointInPolygon(e.x + e.width * 0.5f, e.y + e.height * 0.5f, offsets)
-                            is VlmEmbed.WebClip -> isPointInPolygon(e.x + e.width * 0.5f, e.y + 34f, offsets)
-                            is VlmEmbed.Unknown -> false
-                        }
-                    }.map { it.id }.toSet()
+                val pts = liveInk.lassoPoints.toList()
+                val pg = current.page
+                val filters = current.lassoFilters
+                if (pts.size >= 2) {
+                    var hitStrokes = emptySet<String>()
+                    var hitTexts = emptySet<String>()
+                    var hitTapes = emptySet<String>()
+                    var hitEmbeds = emptySet<String>()
 
-                    // Expand selection to include all siblings sharing any matched groupId
+                    if (current.lassoMode == LassoMode.BOXED) {
+                        val p0 = pts.first(); val p1 = pts.last()
+                        val box = RectF(min(p0.x, p1.x), min(p0.y, p1.y), max(p0.x, p1.x), max(p0.y, p1.y))
+                        if (box.width() > 6f || box.height() > 6f) {
+                            hitStrokes = pg.strokes.filter { s ->
+                                val isHL = s.isHighlighter || s.penStyle == VlmPenStyle.HIGHLIGHTER
+                                val allowed = if (isHL) filters.highlighter else filters.handwrite
+                                allowed && strokeMatchesBox(s, box)
+                            }.map { it.id }.toSet()
+                            if (filters.text) {
+                                hitTexts = pg.textBoxes.filter { tb ->
+                                    RectF.intersects(box, RectF(tb.x, tb.y, tb.x + tb.width, tb.y + 60f))
+                                }.map { it.id }.toSet()
+                            }
+                            if (filters.tape) {
+                                hitTapes = pg.tapeMasks.filter { m ->
+                                    RectF.intersects(box, RectF(m.x, m.y, m.x + m.width, m.y + m.height))
+                                }.map { it.id }.toSet()
+                            }
+                            hitEmbeds = pg.embeds.filter { e ->
+                                when (e) {
+                                    is VlmEmbed.ImageEmbed -> filters.image && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + e.height))
+                                    is VlmEmbed.AudioWaveform -> filters.voiceNote && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + 92f))
+                                    is VlmEmbed.Model3dGlb -> filters.image && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + e.height))
+                                    is VlmEmbed.WebClip -> filters.text && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + 72f))
+                                    is VlmEmbed.Unknown -> false
+                                }
+                            }.map { it.id }.toSet()
+                        }
+                    } else if (pts.size >= 3) {
+                        val offsets = pts.map { Offset(it.x, it.y) }
+                        hitStrokes = pg.strokes.filter { s ->
+                            val isHL = s.isHighlighter || s.penStyle == VlmPenStyle.HIGHLIGHTER
+                            val allowed = if (isHL) filters.highlighter else filters.handwrite
+                            allowed && strokeMatchesLasso(s, offsets)
+                        }.map { it.id }.toSet()
+                        if (filters.text) {
+                            hitTexts = pg.textBoxes.filter { tb ->
+                                isPointInPolygon(tb.x + tb.width * 0.5f, tb.y + 24f, offsets)
+                            }.map { it.id }.toSet()
+                        }
+                        if (filters.tape) {
+                            hitTapes = pg.tapeMasks.filter { m ->
+                                isPointInPolygon(m.x + m.width * 0.5f, m.y + m.height * 0.5f, offsets)
+                            }.map { it.id }.toSet()
+                        }
+                        hitEmbeds = pg.embeds.filter { e ->
+                            when (e) {
+                                is VlmEmbed.ImageEmbed -> filters.image && isPointInPolygon(e.x + e.width * 0.5f, e.y + e.height * 0.5f, offsets)
+                                is VlmEmbed.AudioWaveform -> filters.voiceNote && isPointInPolygon(e.x + e.width * 0.5f, e.y + 42f, offsets)
+                                is VlmEmbed.Model3dGlb -> filters.image && isPointInPolygon(e.x + e.width * 0.5f, e.y + e.height * 0.5f, offsets)
+                                is VlmEmbed.WebClip -> filters.text && isPointInPolygon(e.x + e.width * 0.5f, e.y + 34f, offsets)
+                                is VlmEmbed.Unknown -> false
+                            }
+                        }.map { it.id }.toSet()
+                    }
+
+                    // Expand selection to include siblings sharing any matched groupId
                     val matchedGroups = buildSet {
                         pg.strokes.filter { it.id in hitStrokes }.mapNotNullTo(this) { it.groupId }
                         pg.textBoxes.filter { it.id in hitTexts }.mapNotNullTo(this) { it.groupId }
@@ -1026,13 +1208,11 @@ class NoteEditorViewModel(
                             selectedStrokeIds = hitStrokes,
                             selectedTextBoxIds = hitTexts,
                             selectedTapeIds = hitTapes,
-                            selectedEmbedIds = hitEmbeds,
-                            lassoPolygon = emptyList()
+                            selectedEmbedIds = hitEmbeds
                         )
                     }
-                } else {
-                    _uiState.update { it.copy(lassoPolygon = emptyList()) }
                 }
+                liveInk.clearDraft()
             }
             CanvasTool.ERASER, CanvasTool.TEXT -> Unit
         }
@@ -1340,6 +1520,60 @@ class NoteEditorViewModel(
                 strokes = pg.strokes.filter { it.id in state.selectedStrokeIds } + pg.strokes.filterNot { it.id in state.selectedStrokeIds },
                 textBoxes = pg.textBoxes.filter { it.id in state.selectedTextBoxIds } + pg.textBoxes.filterNot { it.id in state.selectedTextBoxIds },
                 embeds = pg.embeds.filter { it.id in state.selectedEmbedIds } + pg.embeds.filterNot { it.id in state.selectedEmbedIds }
+            )
+        }
+    }
+
+    fun cutSelection() {
+        val state = _uiState.value
+        if (!state.hasSelection) return
+        val pg = state.page
+        clipboard = ClipboardPayload(
+            strokes = pg.strokes.filter { it.id in state.selectedStrokeIds },
+            textBoxes = pg.textBoxes.filter { it.id in state.selectedTextBoxIds },
+            tapeMasks = pg.tapeMasks.filter { it.id in state.selectedTapeIds },
+            embeds = pg.embeds.filter { it.id in state.selectedEmbedIds }
+        )
+        deleteSelection()
+        _uiState.update { it.copy(hasClipboard = true, statusMessage = "Cut to clipboard") }
+    }
+
+    fun pasteClipboard() {
+        val payload = clipboard ?: return
+        if (!payload.isNotEmpty) return
+        val copyStrokes = payload.strokes.map { s ->
+            s.copy(id = UUID.randomUUID().toString(), groupId = null, points = s.points.map { it.copy(x = it.x + 36f, y = it.y + 36f) })
+        }
+        val copyTexts = payload.textBoxes.map { tb ->
+            tb.copy(id = UUID.randomUUID().toString(), groupId = null, x = tb.x + 36f, y = tb.y + 36f)
+        }
+        val copyTapes = payload.tapeMasks.map { m ->
+            m.copy(id = UUID.randomUUID().toString(), groupId = null, x = m.x + 36f, y = m.y + 36f)
+        }
+        val copyEmbeds = payload.embeds.map { e ->
+            when (e) {
+                is VlmEmbed.ImageEmbed -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
+                is VlmEmbed.AudioWaveform -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
+                is VlmEmbed.Model3dGlb -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
+                is VlmEmbed.WebClip -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
+                is VlmEmbed.Unknown -> e
+            }
+        }
+        updateCurrentPage(recordUndo = true) {
+            it.copy(
+                strokes = it.strokes + copyStrokes,
+                textBoxes = it.textBoxes + copyTexts,
+                tapeMasks = it.tapeMasks + copyTapes,
+                embeds = it.embeds + copyEmbeds
+            )
+        }
+        _uiState.update {
+            it.copy(
+                selectedStrokeIds = copyStrokes.map { s -> s.id }.toSet(),
+                selectedTextBoxIds = copyTexts.map { t -> t.id }.toSet(),
+                selectedTapeIds = copyTapes.map { t -> t.id }.toSet(),
+                selectedEmbedIds = copyEmbeds.map { e -> e.id }.toSet(),
+                statusMessage = "Pasted"
             )
         }
     }

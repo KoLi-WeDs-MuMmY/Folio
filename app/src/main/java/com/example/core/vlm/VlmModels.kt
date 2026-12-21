@@ -112,6 +112,7 @@ data class VlmStroke(
     val penStyle: VlmPenStyle = VlmPenStyle.FOUNTAIN,
     val layerId: String = VlmLayer.DEFAULT_LAYER_ID,
     val nibAngleDeg: Float = 40f,
+    val opacity: Float = 1f,
     val groupId: String? = null,
     val audioRefId: String? = null,
     val audioOffsetMs: Long? = null

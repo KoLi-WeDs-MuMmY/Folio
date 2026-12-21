@@ -176,7 +176,8 @@ object VlmPackageManager {
             title = manifest.title,
             accentColorHex = manifest.accentColorHex,
             page = pageOneSnapshot,
-            outputFile = thumbFile
+            outputFile = thumbFile,
+            assetsDir = assetsDir
         )
 
         destVlmFile.parentFile?.mkdirs()
@@ -316,6 +317,7 @@ object VlmPackageManager {
                     put("penStyle", stroke.penStyle.name)
                     put("layerId", stroke.layerId)
                     put("nibAngleDeg", stroke.nibAngleDeg.toDouble())
+                    if (stroke.opacity < 0.999f) put("opacity", stroke.opacity.toDouble())
                     if (stroke.groupId != null) put("groupId", stroke.groupId)
                     if (stroke.audioRefId != null) put("audioRefId", stroke.audioRefId)
                     if (stroke.audioOffsetMs != null) put("audioOffsetMs", stroke.audioOffsetMs)
@@ -527,6 +529,7 @@ object VlmPackageManager {
                     ?: if (sObj.optBoolean("isHighlighter", false)) VlmPenStyle.HIGHLIGHTER else VlmPenStyle.FOUNTAIN,
                 layerId = sObj.optString("layerId").takeIf { it.isNotBlank() && it != "null" } ?: VlmLayer.DEFAULT_LAYER_ID,
                 nibAngleDeg = sObj.optDouble("nibAngleDeg", 40.0).toFloat().coerceIn(0f, 90f),
+                opacity = sObj.optDouble("opacity", 1.0).toFloat().coerceIn(0.08f, 1f),
                 groupId = sObj.optString("groupId").takeIf { it.isNotBlank() && it != "null" },
                 audioRefId = sObj.optString("audioRefId").takeIf { it.isNotBlank() && it != "null" },
                 audioOffsetMs = if (sObj.has("audioOffsetMs") && !sObj.isNull("audioOffsetMs")) {

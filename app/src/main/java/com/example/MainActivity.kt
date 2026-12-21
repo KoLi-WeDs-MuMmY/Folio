@@ -553,6 +553,8 @@ private fun VellumRootHost(
                             settings = settings,
                             viewModel = editorViewModel,
                             onSetPalmRejection = libraryViewModel::setPalmRejection,
+                            onSaveToolSettings = libraryViewModel::saveToolSettings,
+                            onSaveRecentColors = libraryViewModel::saveRecentColors,
                             onShareVlmFile = { file ->
                                 onShareFile(file, "Share ${editorState.title}.vlm")
                             },

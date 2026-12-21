@@ -1,18 +1,19 @@
 package com.example.feature.editor.ui
 
 import android.graphics.Bitmap
+import android.graphics.RectF
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,19 +21,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Crop
-import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,7 +44,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -60,20 +57,19 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.vlm.GlbMeshData
+import com.example.core.settings.LassoMode
 import com.example.core.vlm.VlmBgFitMode
 import com.example.core.vlm.VlmEmbed
 import com.example.core.vlm.VlmPageJson
-import com.example.core.vlm.VlmPenStyle
 import com.example.core.vlm.VlmStroke
 import com.example.core.vlm.VlmTextBox
+import com.example.feature.editor.engine.LiveInkController
 import com.example.feature.editor.engine.MagicStrokeAnim
-import com.example.feature.editor.engine.RulerState
+import com.example.feature.editor.engine.PageZoneCache
 import com.example.feature.editor.engine.computeStrokesBounds
 import com.example.feature.editor.engine.drawPageTemplateStyled
 import com.example.feature.editor.engine.drawRealisticStroke
 import com.example.feature.editor.engine.parseHexColorSafe
-import com.example.feature.editor.viewmodel.CanvasTool
 import com.example.feature.editor.viewmodel.NoteEditorUiState
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
@@ -119,11 +115,15 @@ fun computeSelectionBounds(page: VlmPageJson, uiState: NoteEditorUiState): Rect?
 }
 
 /**
- * Renders one complete Vellum note page sheet including template ruling, custom image background,
- * layered textured ink, ephemeral Magic Pen fading strokes, smart tape, lasso selection marquee,
- * draggable cropped images, text boxes, persistent inline audio cards, web clip cards, 3D models,
- * and interactive ruler.
+ * Production multi-layer Vellum note page sheet:
+ * - Layer 0: Template ruling or custom background image
+ * - Layer 1 (BASE / DRY): 2x3 (6-zone) offscreen bitmap tile cache with viewport culling
+ * - Layer 2 (CONTENT): Clean Image embeds (drag-isolated, no direct buttons), Text boxes,
+ *   clean Voice Note cards (tap plays, long-press selects), Web clips, 3D GLB models
+ * - Layer 3 (LIVE / WET): Zero-recomposition overlay reading [LiveInkController] directly for
+ *   active wet stroke, velocity-predicted tip, Magic Pen fades, lasso loop/box, & marching ants!
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotePageSheetContent(
     page: VlmPageJson,
@@ -132,20 +132,22 @@ fun NotePageSheetContent(
     fitWPx: Float,
     fitHPx: Float,
     uiState: NoteEditorUiState,
+    zoneCache: PageZoneCache,
+    liveInk: LiveInkController,
+    visiblePageRect: RectF?,
+    marchingAntsPhase: Float,
     magicNowMs: Long,
+    onObjectGestureActiveChanged: (Boolean) -> Unit,
+    onSelectSingleEmbed: (String) -> Unit,
+    onSelectSingleTextBox: (String) -> Unit,
     onMoveSelectionStart: () -> Unit,
     onMoveSelection: (dxPage: Float, dyPage: Float) -> Unit,
     onMoveImage: (id: String, dxPage: Float, dyPage: Float) -> Unit,
-    onCropImage: (id: String) -> Unit,
-    onRemoveImage: (id: String) -> Unit,
     onMoveTextBox: (id: String, dxPage: Float, dyPage: Float) -> Unit,
     onEditTextBox: (VlmTextBox) -> Unit,
     onToggleAudio: (VlmEmbed.AudioWaveform) -> Unit,
-    onMoveAudio: (id: String, dxPage: Float, dyPage: Float) -> Unit,
-    onRemoveAudio: (id: String) -> Unit,
     onOpenWebClip: (url: String) -> Unit,
     onMoveWebClip: (id: String, dxPage: Float, dyPage: Float) -> Unit,
-    onRemoveWebClip: (id: String) -> Unit,
     onMoveGlb: (id: String, dxPage: Float, dyPage: Float) -> Unit,
     onInspectGlb: (VlmEmbed.Model3dGlb) -> Unit,
     onMoveRuler: (dxPage: Float, dyPage: Float) -> Unit,
@@ -188,90 +190,25 @@ fun NotePageSheetContent(
             }
         }
 
-        // Layer 1: Template ruling + multi-layer ink + magic pen + draft + tape + lasso
+        // Layer 1 (BASE / DRY): Template ruling + 6-Zone Cached Dry Ink Bitmaps + Tape Masks
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (page.bgImageAsset == null || uiState.loadedBitmaps[page.bgImageAsset] == null) {
                 drawPageTemplateStyled(page, sx, sy)
             }
 
-            val layerMap = page.layers.associateBy { it.id }
-            page.layers.filter { it.visible }.forEach { layer ->
-                page.strokes.filter { it.layerId == layer.id }.forEach { stroke ->
-                    drawRealisticStroke(
-                        stroke = stroke,
-                        sx = sx,
-                        sy = sy,
-                        layerOpacity = layer.opacity,
-                        isSelected = isActivePage && stroke.id in uiState.selectedStrokeIds,
-                        isDarkPaper = isDarkPaper,
-                        isActivePlaybackMatch = uiState.playingAudioId != null &&
-                            stroke.audioRefId == uiState.playingAudioId &&
-                            (stroke.audioOffsetMs ?: 0L) <= uiState.playbackPositionMs + 400L
-                    )
-                }
-            }
-            page.strokes.filter { it.layerId !in layerMap }.forEach { stroke ->
-                drawRealisticStroke(
-                    stroke = stroke,
-                    sx = sx,
-                    sy = sy,
-                    isSelected = isActivePage && stroke.id in uiState.selectedStrokeIds,
+            // Blit ONLY visible cached dry zone bitmaps!
+            drawIntoCanvas { canvas ->
+                zoneCache.drawVisibleZones(
+                    targetCanvas = canvas.nativeCanvas,
+                    page = page,
+                    destWidthPx = size.width,
+                    destHeightPx = size.height,
+                    visiblePageRect = visiblePageRect,
+                    selectedIds = if (isActivePage) uiState.selectedStrokeIds else emptySet(),
+                    playingAudioId = uiState.playingAudioId,
+                    playbackPosMs = uiState.playbackPositionMs,
                     isDarkPaper = isDarkPaper
                 )
-            }
-
-            // Ephemeral Magic Pen fading strokes
-            if (isActivePage && uiState.magicStrokes.isNotEmpty()) {
-                uiState.magicStrokes.forEach { anim ->
-                    val alpha = if (anim.endedAtMs == null) {
-                        1f
-                    } else {
-                        val age = (magicNowMs - anim.endedAtMs).coerceAtLeast(0L)
-                        if (age <= MagicStrokeAnim.HOLD_MS) 1f
-                        else (1f - (age - MagicStrokeAnim.HOLD_MS).toFloat() / MagicStrokeAnim.FADE_MS).coerceIn(0f, 1f)
-                    }
-                    if (alpha > 0.01f) {
-                        drawRealisticStroke(
-                            stroke = anim.stroke,
-                            sx = sx,
-                            sy = sy,
-                            layerOpacity = alpha,
-                            isDarkPaper = isDarkPaper
-                        )
-                    }
-                }
-            }
-
-            // Active in-progress draft stroke / live-resize line / preset shape
-            if (isActivePage && uiState.activeDraftPoints.isNotEmpty()) {
-                val isHL = uiState.activeTool == CanvasTool.HIGHLIGHTER
-                val draftStyle = when {
-                    isHL -> VlmPenStyle.HIGHLIGHTER
-                    uiState.activeTool == CanvasTool.SHAPE -> VlmPenStyle.BALLPOINT
-                    else -> uiState.penStyle
-                }
-                val draft = VlmStroke(
-                    id = "draft",
-                    points = uiState.activeDraftPoints,
-                    colorHex = uiState.penColorHex,
-                    strokeWidth = if (isHL) uiState.strokeWidth * 3.4f else uiState.strokeWidth,
-                    isHighlighter = isHL,
-                    penStyle = draftStyle,
-                    nibAngleDeg = uiState.nibAngleDeg
-                )
-                drawRealisticStroke(draft, sx, sy, isDarkPaper = isDarkPaper)
-
-                // Subtle endpoint rings during Line Draw + Hold Live Resize
-                if (uiState.isLineHoldMode && uiState.activeDraftPoints.size == 2) {
-                    uiState.activeDraftPoints.forEach { ep ->
-                        drawCircle(
-                            color = Color(0xFF60A5FA),
-                            radius = 6.dp.toPx(),
-                            center = Offset(ep.x * sx, ep.y * sy),
-                            style = Stroke(2.dp.toPx())
-                        )
-                    }
-                }
             }
 
             // Smart Active-Recall Tape masks
@@ -308,66 +245,16 @@ fun NotePageSheetContent(
                         topLeft = Offset(left, top),
                         size = Size(w, h),
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                        style = Stroke(if (selected) 2.dp.toPx() else 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                    )
-                }
-            }
-
-            if (isActivePage) {
-                uiState.tapeDraftRect?.let { draft ->
-                    drawRoundRect(
-                        color = Color(0xFF4C6478).copy(alpha = 0.45f),
-                        topLeft = Offset(draft.x * sx, draft.y * sy),
-                        size = Size(draft.width * sx, draft.height * sy),
-                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                    )
-                }
-
-                // Lasso marquee loop
-                if (uiState.lassoPolygon.size >= 2) {
-                    val p = Path().apply {
-                        moveTo(uiState.lassoPolygon.first().x * sx, uiState.lassoPolygon.first().y * sy)
-                        for (i in 1 until uiState.lassoPolygon.size) {
-                            lineTo(uiState.lassoPolygon[i].x * sx, uiState.lassoPolygon[i].y * sy)
-                        }
-                    }
-                    drawPath(
-                        path = p,
-                        color = palette.sageActive,
                         style = Stroke(
-                            width = 2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f))
+                            if (selected) 2.dp.toPx() else 1.3.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), if (selected) marchingAntsPhase else 0f)
                         )
                     )
-                }
-
-                // Unified lasso selection outline
-                if (uiState.hasSelection) {
-                    computeSelectionBounds(page, uiState)?.let { b ->
-                        val l = (b.left - 12f) * sx
-                        val t = (b.top - 12f) * sy
-                        val w = (b.width + 24f) * sx
-                        val h = (b.height + 24f) * sy
-                        drawRoundRect(
-                            color = palette.sageActive.copy(alpha = 0.08f),
-                            topLeft = Offset(l, t),
-                            size = Size(w, h),
-                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = palette.sageActive,
-                            topLeft = Offset(l, t),
-                            size = Size(w, h),
-                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                            style = Stroke(1.8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
-                        )
-                    }
                 }
             }
         }
 
-        // Layer 2: Embedded Images (with non-destructive crop + rotation + quick crop/delete pills)
+        // Layer 2: Embedded Images (Clean: NO always-visible buttons! Drag-isolated! Long-press/Lasso selects)
         page.embeds.filterIsInstance<VlmEmbed.ImageEmbed>().forEach { img ->
             val bmp = uiState.loadedBitmaps[img.assetFile] ?: return@forEach
             val selected = isActivePage && img.id in uiState.selectedEmbedIds
@@ -377,13 +264,13 @@ fun NotePageSheetContent(
                 sx = sx,
                 sy = sy,
                 isSelected = selected,
-                onMove = { dx, dy -> onMoveImage(img.id, dx, dy) },
-                onCrop = { onCropImage(img.id) },
-                onRemove = { onRemoveImage(img.id) }
+                onGestureActiveChanged = onObjectGestureActiveChanged,
+                onLongPressSelect = { onSelectSingleEmbed(img.id) },
+                onMove = { dx, dy -> onMoveImage(img.id, dx, dy) }
             )
         }
 
-        // Layer 3: Text Boxes
+        // Layer 3: Text Boxes (Drag-isolated + Long-press selects + Tap edits)
         page.textBoxes.forEach { tb ->
             val bg = tb.bgTintHex?.let { parseHexColorSafe(it, Color.Transparent) } ?: Color.Transparent
             val selected = isActivePage && tb.id in uiState.selectedTextBoxIds
@@ -395,16 +282,24 @@ fun NotePageSheetContent(
                     .clip(RoundedCornerShape(6.dp))
                     .background(bg)
                     .then(
-                        if (selected) Modifier.border(1.5.dp, palette.sageActive, RoundedCornerShape(6.dp))
+                        if (selected) Modifier.border(1.8.dp, palette.sageActive, RoundedCornerShape(6.dp))
                         else Modifier
                     )
                     .pointerInput(tb.id, sx, sy) {
-                        detectDragGestures { change, drag ->
-                            change.consume()
-                            onMoveTextBox(tb.id, drag.x / sx, drag.y / sy)
-                        }
+                        detectDragGestures(
+                            onDragStart = { onObjectGestureActiveChanged(true) },
+                            onDragEnd = { onObjectGestureActiveChanged(false) },
+                            onDragCancel = { onObjectGestureActiveChanged(false) },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                onMoveTextBox(tb.id, drag.x / sx, drag.y / sy)
+                            }
+                        )
                     }
-                    .clickable { onEditTextBox(tb) }
+                    .combinedClickable(
+                        onClick = { onEditTextBox(tb) },
+                        onLongClick = { onSelectSingleTextBox(tb.id) }
+                    )
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -416,7 +311,7 @@ fun NotePageSheetContent(
             }
         }
 
-        // Layer 4: Persistent Inline Voice Note Cards directly on canvas
+        // Layer 4: Clean Persistent Inline Voice Note Cards (Tap plays directly; Long-press/Lasso selects!)
         page.embeds.filterIsInstance<VlmEmbed.AudioWaveform>().forEach { audio ->
             val cardW = with(density) { (audio.width * sx).toDp() }.coerceIn(210.dp, 360.dp)
             val clampedX = audio.x.coerceIn(12f, (page.width - audio.width - 12f).coerceAtLeast(12f))
@@ -427,17 +322,15 @@ fun NotePageSheetContent(
                 isPlaying = isPlaying,
                 isSelected = isActivePage && audio.id in uiState.selectedEmbedIds,
                 playbackPosMs = if (isPlaying) uiState.playbackPositionMs else 0L,
-                scaleFactor = sx,
                 onTogglePlay = { onToggleAudio(audio) },
-                onMovePageDelta = { dx, dy -> onMoveAudio(audio.id, dx, dy) },
-                onDelete = { onRemoveAudio(audio.id) },
+                onLongPressSelect = { onSelectSingleEmbed(audio.id) },
                 modifier = Modifier
                     .offset { IntOffset((clampedX * sx).roundToInt(), (clampedY * sy).roundToInt()) }
                     .width(cardW)
             )
         }
 
-        // Layer 5: Web Clip Cards inserted from In-App Browser
+        // Layer 5: Web Clip Cards (clean: tap opens browser, long-press selects)
         page.embeds.filterIsInstance<VlmEmbed.WebClip>().forEach { clip ->
             val cardW = with(density) { (clip.width * sx).toDp() }.coerceIn(170.dp, 300.dp)
             val selected = isActivePage && clip.id in uiState.selectedEmbedIds
@@ -450,15 +343,23 @@ fun NotePageSheetContent(
                     .offset { IntOffset((clip.x * sx).roundToInt(), (clip.y * sy).roundToInt()) }
                     .width(cardW)
                     .pointerInput(clip.id, sx, sy) {
-                        detectDragGestures { change, drag ->
-                            change.consume()
-                            onMoveWebClip(clip.id, drag.x / sx, drag.y / sy)
-                        }
+                        detectDragGestures(
+                            onDragStart = { onObjectGestureActiveChanged(true) },
+                            onDragEnd = { onObjectGestureActiveChanged(false) },
+                            onDragCancel = { onObjectGestureActiveChanged(false) },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                onMoveWebClip(clip.id, drag.x / sx, drag.y / sy)
+                            }
+                        )
                     }
-                    .clickable { onOpenWebClip(clip.url) }
+                    .combinedClickable(
+                        onClick = { onOpenWebClip(clip.url) },
+                        onLongClick = { onSelectSingleEmbed(clip.id) }
+                    )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -466,12 +367,6 @@ fun NotePageSheetContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(clip.title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = palette.primaryInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(clip.url.removePrefix("https://").removePrefix("http://"), style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily, fontSize = 9.sp), color = Color(0xFF60A5FA), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = { onOpenWebClip(clip.url) }, modifier = Modifier.minimumInteractiveComponentSize().size(28.dp)) {
-                        Icon(Icons.Outlined.OpenInBrowser, "Open link", tint = palette.sageActive, modifier = Modifier.size(16.dp))
-                    }
-                    IconButton(onClick = { onRemoveWebClip(clip.id) }, modifier = Modifier.minimumInteractiveComponentSize().size(28.dp)) {
-                        Icon(Icons.Outlined.Close, "Remove link", tint = palette.secondaryInk, modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -495,12 +390,20 @@ fun NotePageSheetContent(
                     .width(cardW)
                     .height(cardH)
                     .pointerInput(glb.id, sx, sy) {
-                        detectDragGestures { change, drag ->
-                            change.consume()
-                            onMoveGlb(glb.id, drag.x / sx, drag.y / sy)
-                        }
+                        detectDragGestures(
+                            onDragStart = { onObjectGestureActiveChanged(true) },
+                            onDragEnd = { onObjectGestureActiveChanged(false) },
+                            onDragCancel = { onObjectGestureActiveChanged(false) },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                onMoveGlb(glb.id, drag.x / sx, drag.y / sy)
+                            }
+                        )
                     }
-                    .clickable { onInspectGlb(glb) }
+                    .combinedClickable(
+                        onClick = { onInspectGlb(glb) },
+                        onLongClick = { onSelectSingleEmbed(glb.id) }
+                    )
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (mesh != null) {
@@ -526,7 +429,139 @@ fun NotePageSheetContent(
             }
         }
 
-        // Layer 7: Interactive draggable handle directly on top of lasso selection box!
+        // Layer 7 (LIVE / WET OVERLAY): Reads LiveInkController.drawVersion directly so drawing
+        // NEVER recomposes the page, toolbar, or cards! (Requirement #1)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val tick = liveInk.drawVersion.intValue
+            val isLivePage = liveInk.activePageIndex == pageIndex
+
+            // Active Magic Pen fading strokes
+            if (isLivePage && liveInk.magicStrokes.isNotEmpty()) {
+                for (anim in liveInk.magicStrokes) {
+                    val alpha = if (anim.endedAtMs == null) 1f else {
+                        val age = (magicNowMs - anim.endedAtMs).coerceAtLeast(0L)
+                        if (age <= MagicStrokeAnim.HOLD_MS) 1f
+                        else (1f - (age - MagicStrokeAnim.HOLD_MS).toFloat() / MagicStrokeAnim.FADE_MS).coerceIn(0f, 1f)
+                    }
+                    if (alpha > 0.01f) {
+                        drawRealisticStroke(anim.stroke, sx, sy, layerOpacity = alpha, isDarkPaper = isDarkPaper)
+                    }
+                }
+            }
+
+            // Active wet draft stroke + lightweight one-frame velocity-predicted tip segment
+            if (isLivePage && liveInk.draftPoints.isNotEmpty() && tick >= 0) {
+                val predicted = liveInk.predictedTip
+                val pts = if (predicted != null && !liveInk.isLineHoldMode) {
+                    liveInk.draftPoints + predicted
+                } else {
+                    liveInk.draftPoints
+                }
+                val draft = VlmStroke(
+                    id = "draft",
+                    points = pts,
+                    colorHex = liveInk.draftColorHex,
+                    strokeWidth = if (liveInk.draftIsHighlighter) liveInk.draftWidth * 3.4f else liveInk.draftWidth,
+                    isHighlighter = liveInk.draftIsHighlighter,
+                    penStyle = liveInk.draftStyle,
+                    nibAngleDeg = liveInk.draftNibAngleDeg,
+                    opacity = liveInk.draftOpacity
+                )
+                drawRealisticStroke(draft, sx, sy, isDarkPaper = isDarkPaper)
+
+                if (liveInk.isLineHoldMode && liveInk.draftPoints.size == 2) {
+                    liveInk.draftPoints.forEach { ep ->
+                        drawCircle(
+                            color = Color(0xFF60A5FA),
+                            radius = 6.dp.toPx(),
+                            center = Offset(ep.x * sx, ep.y * sy),
+                            style = Stroke(2.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            // Active tape draft rectangle
+            if (isLivePage) {
+                liveInk.tapeDraftRect?.let { draft ->
+                    drawRoundRect(
+                        color = Color(0xFF4C6478).copy(alpha = 0.45f),
+                        topLeft = Offset(draft.x * sx, draft.y * sy),
+                        size = Size(draft.width * sx, draft.height * sy),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    )
+                }
+
+                // Active Lasso Loop (Freedom Polygon or Boxed Rectangle!)
+                if (liveInk.lassoPoints.size >= 2) {
+                    if (liveInk.lassoMode == LassoMode.BOXED) {
+                        val p0 = liveInk.lassoPoints.first()
+                        val p1 = liveInk.lassoPoints.last()
+                        val l = min(p0.x, p1.x) * sx
+                        val t = min(p0.y, p1.y) * sy
+                        val w = kotlin.math.abs(p1.x - p0.x) * sx
+                        val h = kotlin.math.abs(p1.y - p0.y) * sy
+                        drawRoundRect(
+                            color = palette.sageActive.copy(alpha = 0.12f),
+                            topLeft = Offset(l, t),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = palette.sageActive,
+                            topLeft = Offset(l, t),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                            style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)))
+                        )
+                    } else {
+                        val p = Path().apply {
+                            moveTo(liveInk.lassoPoints.first().x * sx, liveInk.lassoPoints.first().y * sy)
+                            for (i in 1 until liveInk.lassoPoints.size) {
+                                lineTo(liveInk.lassoPoints[i].x * sx, liveInk.lassoPoints[i].y * sy)
+                            }
+                        }
+                        drawPath(
+                            path = p,
+                            color = palette.sageActive,
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f))
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Animated Lasso Marching Ants around active selection
+            if (isActivePage && uiState.hasSelection) {
+                computeSelectionBounds(page, uiState)?.let { b ->
+                    val l = (b.left - 12f) * sx
+                    val t = (b.top - 12f) * sy
+                    val w = (b.width + 24f) * sx
+                    val h = (b.height + 24f) * sy
+                    drawRoundRect(
+                        color = palette.sageActive.copy(alpha = 0.08f),
+                        topLeft = Offset(l, t),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = palette.sageActive,
+                        topLeft = Offset(l, t),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                        style = Stroke(
+                            1.8.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), marchingAntsPhase)
+                        )
+                    )
+                }
+            }
+        }
+
+        // Layer 8: Multi-object free dragging handle directly over selection box
         if (isActivePage && uiState.hasSelection) {
             val bounds = remember(page, uiState.selectedStrokeIds, uiState.selectedEmbedIds, uiState.selectedTextBoxIds, uiState.selectedTapeIds) {
                 computeSelectionBounds(page, uiState)
@@ -541,7 +576,12 @@ fun NotePageSheetContent(
                         .height(with(density) { ((bounds.height + 24f) * sy).toDp() }.coerceAtLeast(48.dp))
                         .pointerInput(sx, sy) {
                             detectDragGestures(
-                                onDragStart = { onMoveSelectionStart() },
+                                onDragStart = {
+                                    onObjectGestureActiveChanged(true)
+                                    onMoveSelectionStart()
+                                },
+                                onDragEnd = { onObjectGestureActiveChanged(false) },
+                                onDragCancel = { onObjectGestureActiveChanged(false) },
                                 onDrag = { change, drag ->
                                     change.consume()
                                     onMoveSelection(drag.x / sx, drag.y / sy)
@@ -552,7 +592,7 @@ fun NotePageSheetContent(
             }
         }
 
-        // Layer 8: Interactive On-Canvas Ruler (only on active page)
+        // Layer 9: Interactive On-Canvas Ruler (only on active page)
         if (isActivePage) {
             InteractiveRulerOverlay(
                 ruler = uiState.ruler,
@@ -566,6 +606,11 @@ fun NotePageSheetContent(
     }
 }
 
+/**
+ * Clean image embed card with ZERO always-visible Crop/Delete buttons (Requirement #11)
+ * and full drag isolation locking parent page panning/scrolling (Requirement #12).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CroppedImageCard(
     img: VlmEmbed.ImageEmbed,
@@ -573,9 +618,9 @@ private fun CroppedImageCard(
     sx: Float,
     sy: Float,
     isSelected: Boolean,
-    onMove: (Float, Float) -> Unit,
-    onCrop: () -> Unit,
-    onRemove: () -> Unit
+    onGestureActiveChanged: (Boolean) -> Unit,
+    onLongPressSelect: () -> Unit,
+    onMove: (Float, Float) -> Unit
 ) {
     val palette = VellumTheme.palette
     val density = LocalDensity.current
@@ -589,16 +634,26 @@ private fun CroppedImageCard(
             .graphicsLayer { rotationZ = img.rotationDeg }
             .clip(RoundedCornerShape(8.dp))
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) palette.sageActive else palette.cardBorder.copy(alpha = 0.6f),
+                width = if (isSelected) 2.2.dp else 1.dp,
+                color = if (isSelected) palette.sageActive else palette.cardBorder.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(8.dp)
             )
             .pointerInput(img.id, sx, sy) {
-                detectDragGestures { change, drag ->
-                    change.consume()
-                    onMove(drag.x / sx, drag.y / sy)
-                }
+                detectDragGestures(
+                    onDragStart = { onGestureActiveChanged(true) },
+                    onDragEnd = { onGestureActiveChanged(false) },
+                    onDragCancel = { onGestureActiveChanged(false) },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        onMove(drag.x / sx, drag.y / sy)
+                    }
+                )
             }
+            .combinedClickable(
+                onClick = {},
+                onLongClick = onLongPressSelect
+            )
+            .testTag("canvas_image_card_${img.id}")
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cl = img.cropLeft.coerceIn(0f, 0.9f)
@@ -616,33 +671,6 @@ private fun CroppedImageCard(
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
             )
-        }
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .clickable(onClick = onCrop),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.Crop, "Crop image", tint = Color.White, modifier = Modifier.size(14.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.Close, "Remove image", tint = Color.White, modifier = Modifier.size(14.dp))
-            }
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.database.PageTemplate
 import com.example.feature.library.model.LibraryViewMode
 import com.example.feature.library.model.SortOrder
+import com.example.core.vlm.VlmPenStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -117,7 +118,11 @@ data class VellumSettingsState(
     val cloudProviderStatus: String = "Vellum Cloud · Connected",
     val autoSyncCadence: AutoSyncCadence = AutoSyncCadence.WIFI_ONLY,
     val lastBackupLabel: String = "Not backed up yet",
-    val launchSoundEnabled: Boolean = true
+    val launchSoundEnabled: Boolean = true,
+    val toolSettings: Map<VlmPenStyle, PerToolSettings> = PerToolSettings.defaultMap(),
+    val recentColors: List<String> = listOf(
+        "#1E2325", "#2C4D3E", "#4A6B8A", "#B06756", "#D99B52", "#6366F1", "#EC4899", "#FDE047"
+    )
 )
 
 data class StorageBreakdown(
@@ -147,6 +152,8 @@ class SettingsRepository(private val appContext: Context) {
         val AUTO_SYNC_CADENCE = stringPreferencesKey("auto_sync_cadence")
         val LAST_BACKUP_LABEL = stringPreferencesKey("last_backup_label")
         val LAUNCH_SOUND_ENABLED = booleanPreferencesKey("launch_sound_enabled")
+        val TOOL_SETTINGS_JSON = stringPreferencesKey("tool_settings_json")
+        val RECENT_COLORS_JSON = stringPreferencesKey("recent_colors_json")
     }
 
     val settingsFlow: Flow<VellumSettingsState> = appContext.vellumSettingsDataStore.data.map { prefs ->
@@ -176,7 +183,9 @@ class SettingsRepository(private val appContext: Context) {
                 AutoSyncCadence.entries.firstOrNull { it.name == name }
             } ?: AutoSyncCadence.WIFI_ONLY,
             lastBackupLabel = prefs[Keys.LAST_BACKUP_LABEL] ?: "Not backed up yet",
-            launchSoundEnabled = prefs[Keys.LAUNCH_SOUND_ENABLED] ?: true
+            launchSoundEnabled = prefs[Keys.LAUNCH_SOUND_ENABLED] ?: true,
+            toolSettings = ToolSettingsCodec.decodeMap(prefs[Keys.TOOL_SETTINGS_JSON]),
+            recentColors = ToolSettingsCodec.decodeRecentColors(prefs[Keys.RECENT_COLORS_JSON])
         )
     }
 
@@ -249,5 +258,17 @@ class SettingsRepository(private val appContext: Context) {
 
     suspend fun setLaunchSoundEnabled(enabled: Boolean) {
         appContext.vellumSettingsDataStore.edit { it[Keys.LAUNCH_SOUND_ENABLED] = enabled }
+    }
+
+    suspend fun saveToolSettings(map: Map<VlmPenStyle, PerToolSettings>) {
+        appContext.vellumSettingsDataStore.edit {
+            it[Keys.TOOL_SETTINGS_JSON] = ToolSettingsCodec.encodeMap(map)
+        }
+    }
+
+    suspend fun saveRecentColors(colors: List<String>) {
+        appContext.vellumSettingsDataStore.edit {
+            it[Keys.RECENT_COLORS_JSON] = ToolSettingsCodec.encodeRecentColors(colors)
+        }
     }
 }

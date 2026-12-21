@@ -98,6 +98,7 @@ fun VellumBrowserPane(
     onToggleMode: () -> Unit,
     onInsertWebClip: (title: String, url: String) -> Unit,
     onClose: () -> Unit,
+    isDraggingOrResizing: Boolean = false,
     dragHeaderModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -310,7 +311,7 @@ fun VellumBrowserPane(
             }
         }
 
-        // Live real-internet Android WebView
+        // Live real-internet Android WebView (+ transparent drag/resize shield!)
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
                 factory = {
@@ -362,12 +363,29 @@ fun VellumBrowserPane(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            // Transparent drag shield stops WebView from stealing pointer events during drag/resize
+            if (isDraggingOrResizing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Transparent)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    ev.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                )
+            }
         }
     }
 }
 
 /**
- * Floating draggable + corner-resizable wrapper around [VellumBrowserPane].
+ * Floating draggable + ALL 4 corners AND ALL 4 edges (8-handle) resizable browser window
+ * with transparent WebView touch shield while dragging or resizing (Requirement #13).
  */
 @Composable
 fun FloatingBrowserWindow(
@@ -378,11 +396,42 @@ fun FloatingBrowserWindow(
     onInsertWebClip: (title: String, url: String) -> Unit,
     onClose: () -> Unit
 ) {
+    val minW = 280f
+    val minH = 260f
     var offsetX by remember { mutableFloatStateOf(24f) }
     var offsetY by remember { mutableFloatStateOf(24f) }
-    var winW by remember { mutableFloatStateOf((maxWidthPx * 0.48f).coerceIn(320f, 620f)) }
+    var winW by remember { mutableFloatStateOf((maxWidthPx * 0.48f).coerceIn(320f, 640f)) }
     var winH by remember { mutableFloatStateOf((maxHeightPx * 0.72f).coerceIn(340f, 760f)) }
+    var isDraggingOrResizing by remember { mutableStateOf(false) }
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val edgeThickDp = 14.dp
+    val cornerDp = 24.dp
+
+    fun resize(dxLeft: Float = 0f, dxRight: Float = 0f, dyTop: Float = 0f, dyBottom: Float = 0f) {
+        var newX = offsetX
+        var newY = offsetY
+        var newW = winW
+        var newH = winH
+        if (dxLeft != 0f) {
+            val nextW = (winW - dxLeft).coerceIn(minW, (offsetX + winW).coerceAtLeast(minW))
+            val applied = winW - nextW
+            newX = (offsetX + applied).coerceIn(0f, (maxWidthPx - minW).coerceAtLeast(0f))
+            newW = nextW
+        }
+        if (dxRight != 0f) {
+            newW = (winW + dxRight).coerceIn(minW, (maxWidthPx - offsetX).coerceAtLeast(minW))
+        }
+        if (dyTop != 0f) {
+            val nextH = (winH - dyTop).coerceIn(minH, (offsetY + winH).coerceAtLeast(minH))
+            val applied = winH - nextH
+            newY = (offsetY + applied).coerceIn(0f, (maxHeightPx - minH).coerceAtLeast(0f))
+            newH = nextH
+        }
+        if (dyBottom != 0f) {
+            newH = (winH + dyBottom).coerceIn(minH, (maxHeightPx - offsetY).coerceAtLeast(minH))
+        }
+        offsetX = newX; offsetY = newY; winW = newW; winH = newH
+    }
 
     Box(
         modifier = Modifier
@@ -396,35 +445,132 @@ fun FloatingBrowserWindow(
             onToggleMode = onSwitchToSplit,
             onInsertWebClip = onInsertWebClip,
             onClose = onClose,
+            isDraggingOrResizing = isDraggingOrResizing,
             dragHeaderModifier = Modifier.pointerInput(maxWidthPx, maxHeightPx) {
-                detectDragGestures { change, drag ->
-                    change.consume()
-                    offsetX = (offsetX + drag.x).coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
-                    offsetY = (offsetY + drag.y).coerceIn(0f, (maxHeightPx - winH).coerceAtLeast(0f))
-                }
+                detectDragGestures(
+                    onDragStart = { isDraggingOrResizing = true },
+                    onDragEnd = { isDraggingOrResizing = false },
+                    onDragCancel = { isDraggingOrResizing = false },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        offsetX = (offsetX + drag.x).coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
+                        offsetY = (offsetY + drag.y).coerceIn(0f, (maxHeightPx - winH).coerceAtLeast(0f))
+                    }
+                )
             },
             modifier = Modifier.fillMaxSize()
         )
-        // Bottom-right corner resize grip
+
+        // Edge handles: Left, Right, Top, Bottom
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(edgeThickDp)
+                .height(with(density) { (winH - 48f).coerceAtLeast(60f).toDp() })
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dxLeft = d.x) }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(edgeThickDp)
+                .height(with(density) { (winH - 48f).coerceAtLeast(60f).toDp() })
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dxRight = d.x) }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .height(edgeThickDp)
+                .width(with(density) { (winW - 48f).coerceAtLeast(60f).toDp() })
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dyTop = d.y) }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .height(edgeThickDp)
+                .width(with(density) { (winW - 48f).coerceAtLeast(60f).toDp() })
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dyBottom = d.y) }
+                }
+        )
+
+        // Corner handles: Top-Left, Top-Right, Bottom-Left, Bottom-Right
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .size(cornerDp)
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dxLeft = d.x, dyTop = d.y) }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(cornerDp)
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dxRight = d.x, dyTop = d.y) }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .size(cornerDp)
+                .pointerInput(maxWidthPx, maxHeightPx) {
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dxLeft = d.x, dyBottom = d.y) }
+                }
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .size(34.dp)
+                .size(cornerDp)
                 .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        winW = (winW + drag.x).coerceIn(280f, (maxWidthPx - offsetX).coerceAtLeast(280f))
-                        winH = (winH + drag.y).coerceIn(280f, (maxHeightPx - offsetY).coerceAtLeast(280f))
-                    }
+                    detectDragGestures(
+                        onDragStart = { isDraggingOrResizing = true },
+                        onDragEnd = { isDraggingOrResizing = false },
+                        onDragCancel = { isDraggingOrResizing = false }
+                    ) { c, d -> c.consume(); resize(dxRight = d.x, dyBottom = d.y) }
                 },
             contentAlignment = Alignment.BottomEnd
         ) {
             Spacer(
                 modifier = Modifier
                     .padding(6.dp)
-                    .size(12.dp)
+                    .size(10.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFF60A5FA).copy(alpha = 0.75f))
+                    .background(Color(0xFF60A5FA).copy(alpha = 0.85f))
             )
         }
     }

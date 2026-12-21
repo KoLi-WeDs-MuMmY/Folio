@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,6 +110,7 @@ fun StudioSheetShell(
 fun PageThumbnailsBottomSheet(
     pages: List<VlmPageJson>,
     currentIndex: Int,
+    loadedBitmaps: Map<String, android.graphics.Bitmap> = emptyMap(),
     onSelectPage: (Int) -> Unit,
     onAddPage: () -> Unit,
     onDuplicatePage: (Int) -> Unit,
@@ -172,10 +174,27 @@ fun PageThumbnailsBottomSheet(
                                 }
                                 .testTag("page_thumb_$idx")
                         ) {
+                            val bgBmp = page.bgImageAsset?.let { loadedBitmaps[it] }
+                            if (bgBmp != null) {
+                                val cs = when (page.templateConfig?.bgFitMode ?: VlmBgFitMode.COVER) {
+                                    VlmBgFitMode.COVER -> androidx.compose.ui.layout.ContentScale.Crop
+                                    VlmBgFitMode.CONTAIN -> androidx.compose.ui.layout.ContentScale.Fit
+                                    VlmBgFitMode.STRETCH -> androidx.compose.ui.layout.ContentScale.FillBounds
+                                }
+                                androidx.compose.foundation.Image(
+                                    bitmap = bgBmp.asImageBitmap(),
+                                    contentDescription = "Page background preview",
+                                    contentScale = cs,
+                                    alpha = (page.templateConfig?.bgOpacity ?: 1f).coerceIn(0.15f, 1f),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val sx = size.width / page.width
                                 val sy = size.height / page.height
-                                drawPageTemplateStyled(page, sx, sy)
+                                if (bgBmp == null) {
+                                    drawPageTemplateStyled(page, sx, sy)
+                                }
                                 page.strokes.forEach { s ->
                                     drawRealisticStroke(s, sx, sy)
                                 }

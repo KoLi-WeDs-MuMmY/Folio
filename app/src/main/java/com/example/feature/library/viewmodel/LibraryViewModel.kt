@@ -465,6 +465,14 @@ class LibraryViewModel(
         viewModelScope.launch { settingsRepository.setPalmRejection(enabled) }
     }
 
+    fun saveToolSettings(map: Map<com.example.core.vlm.VlmPenStyle, com.example.core.settings.PerToolSettings>) {
+        viewModelScope.launch { settingsRepository.saveToolSettings(map) }
+    }
+
+    fun saveRecentColors(colors: List<String>) {
+        viewModelScope.launch { settingsRepository.saveRecentColors(colors) }
+    }
+
     fun setPressureCurve(curve: PressureCurve) {
         viewModelScope.launch { settingsRepository.setPressureCurve(curve) }
     }
