@@ -9,7 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,9 +18,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,11 +37,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -59,30 +60,33 @@ import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.GroupWork
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.SwipeLeft
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -97,29 +101,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -128,22 +130,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.example.core.settings.VellumSettingsState
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
 import com.example.core.vlm.VlmEmbed
 import com.example.core.vlm.VlmPenStyle
-import com.example.core.vlm.VlmStroke
-import com.example.feature.editor.engine.computeStrokesBounds
-import com.example.feature.editor.engine.drawPageTemplateStyled
-import com.example.feature.editor.engine.drawRealisticStroke
 import com.example.feature.editor.engine.parseHexColorSafe
 import com.example.feature.editor.engine.snapPointToRuler
 import com.example.feature.editor.viewmodel.CanvasTool
 import com.example.feature.editor.viewmodel.NoteEditorUiState
 import com.example.feature.editor.viewmodel.NoteEditorViewModel
+import com.example.feature.editor.viewmodel.PageNavMode
 import com.example.ui.components.FluidVoiceWaveform
+import com.example.ui.components.FrostedAnchoredPopover
 import com.example.ui.theme.AccentTerracottaPrimary
 import com.example.ui.theme.EditorialSerifFamily
 import com.example.ui.theme.VellumMonoFamily
@@ -159,6 +160,7 @@ private val INK_SWATCHES = listOf(
     "#D99B52", "#6366F1", "#EC4899", "#FDE047", "#FFFFFF"
 )
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun NoteCanvasScreen(
     uiState: NoteEditorUiState,
@@ -178,20 +180,37 @@ fun NoteCanvasScreen(
     var showLayersSheet by remember { mutableStateOf(false) }
     var showInsert3dSheet by remember { mutableStateOf(false) }
     var showPenSettingsSheet by remember { mutableStateOf(false) }
-    var showShapeMenu by remember { mutableStateOf(false) }
+    var showShapePopover by remember { mutableStateOf(false) }
+    var showNibPopover by remember { mutableStateOf(false) }
+    var showNavModePopover by remember { mutableStateOf(false) }
     var permissionHintBanner by remember { mutableStateOf<String?>(null) }
 
-    // Rock-solid GPU zoom/pan state (never drives layout width/height -> zero feedback glitch!)
+    // Rock-solid GPU zoom/pan state (never feeds back into layout measurement)
     var zoomScale by remember(uiState.documentId) { mutableFloatStateOf(1f) }
     var panOffset by remember(uiState.documentId) { mutableStateOf(Offset.Zero) }
     var zoomLocked by remember(uiState.documentId) { mutableStateOf(false) }
 
+    // 60 FPS Magic Pen fading clock
+    var magicNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(uiState.magicStrokes.isNotEmpty()) {
+        while (uiState.magicStrokes.isNotEmpty()) {
+            withFrameMillis {
+                val now = System.currentTimeMillis()
+                magicNowMs = now
+                viewModel.pruneExpiredMagicStrokes(now)
+            }
+        }
+    }
+
     val currentPageState by rememberUpdatedState(uiState.page)
+    val currentPagesState by rememberUpdatedState(uiState.pages)
     val currentToolState by rememberUpdatedState(uiState.activeTool)
     val currentRulerState by rememberUpdatedState(uiState.ruler)
     val currentPalmReject by rememberUpdatedState(settings.palmRejection)
     val currentPressureCurve by rememberUpdatedState(settings.pressureCurve)
     val currentZoomLocked by rememberUpdatedState(zoomLocked)
+    val currentNavMode by rememberUpdatedState(uiState.pageNavMode)
+    val currentPageIdx by rememberUpdatedState(uiState.currentPageIndex)
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -204,14 +223,12 @@ fun NoteCanvasScreen(
         }
     }
 
-    // Zero-permission Photo Picker for Canvas Image Insertion
     val canvasImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) viewModel.insertImageEmbed(context, uri)
     }
 
-    // Zero-permission Photo Picker for Custom Template Background Image
     val templateBgPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -227,7 +244,6 @@ fun NoteCanvasScreen(
         }
     }
 
-    // Auto-clear transient status snackbar pills
     LaunchedEffect(uiState.statusMessage) {
         if (uiState.statusMessage != null) {
             delay(2200L)
@@ -254,294 +270,369 @@ fun NoteCanvasScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("note_canvas_screen_root")
     ) {
-        // ==================== ROW A: Open Note Tab Bar (Freenotes-style) ====================
-        if (uiState.openTabs.isNotEmpty()) {
+        // ==================== ELEVATED TOP CHROME (zIndex guarantees zoom NEVER bleeds over!) ====================
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(10f)
+                .shadow(if (palette.isDark) 6.dp else 4.dp)
+                .background(barBg)
+        ) {
+            // ROW A: Open Note Tab Bar
+            if (uiState.openTabs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .background(tabBarBg)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    uiState.openTabs.forEach { tab ->
+                        val active = tab.documentId == uiState.documentId
+                        Row(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .background(if (active) barBg else Color.Transparent)
+                                .clickable {
+                                    if (active) showTemplateSheet = true else viewModel.switchTab(tab.documentId)
+                                }
+                                .padding(start = 14.dp, end = 6.dp)
+                                .testTag("editor_tab_${tab.documentId}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = tab.title,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = EditorialSerifFamily,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontSize = 13.sp
+                                ),
+                                color = if (active) palette.primaryInk else palette.mutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.closeTab(tab.documentId, onAllClosed = exitAndSave) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Close, "Close tab", tint = palette.mutedInk, modifier = Modifier.size(12.dp))
+                            }
+                        }
+                        Box(modifier = Modifier.width(1.dp).height(18.dp).background(dividerColor))
+                    }
+                }
+            }
+
+            // ROW B: Primary Actions Bar (with In-App Browser button!)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
-                    .background(tabBarBg)
-                    .horizontalScroll(rememberScrollState()),
+                    .height(48.dp)
+                    .background(barBg)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                uiState.openTabs.forEach { tab ->
-                    val active = tab.documentId == uiState.documentId
-                    Row(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .background(if (active) barBg else Color.Transparent)
-                            .clickable {
-                                if (active) showTemplateSheet = true else viewModel.switchTab(tab.documentId)
-                            }
-                            .padding(start = 14.dp, end = 6.dp)
-                            .testTag("editor_tab_${tab.documentId}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = tab.title,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = EditorialSerifFamily,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                fontSize = 13.sp
-                            ),
-                            color = if (active) palette.primaryInk else palette.mutedInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                ExpressiveActionIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", false, exitAndSave, "editor_back_button")
+                ExpressiveActionIcon(Icons.Outlined.GridView, "Page thumbnails", false, { showThumbnailsSheet = true }, "editor_thumbnails_button")
+                ExpressiveActionIcon(
+                    Icons.AutoMirrored.Rounded.Undo, "Undo", false,
+                    onClick = { if (uiState.canUndo) viewModel.undo() },
+                    testTag = "editor_undo_button",
+                    enabled = uiState.canUndo
+                )
+                ExpressiveActionIcon(
+                    Icons.AutoMirrored.Rounded.Redo, "Redo", false,
+                    onClick = { if (uiState.canRedo) viewModel.redo() },
+                    testTag = "editor_redo_button",
+                    enabled = uiState.canRedo
+                )
+                ExpressiveActionIcon(Icons.Outlined.NoteAdd, "Add page", false, viewModel::addPage, "editor_add_page_button")
+                ExpressiveActionIcon(Icons.Outlined.Layers, "Layers", uiState.page.layers.size > 1, { showLayersSheet = true }, "editor_layers_button")
+
+                Spacer(Modifier.width(6.dp))
+                Box(modifier = Modifier.width(1.dp).height(22.dp).background(dividerColor))
+                Spacer(Modifier.width(6.dp))
+
+                ExpressiveActionIcon(
+                    icon = Icons.Outlined.Mic,
+                    label = if (uiState.isRecording) "Stop recording" else "Record voice note",
+                    selected = uiState.isRecording,
+                    tintOverride = if (uiState.isRecording) AccentTerracottaPrimary else null,
+                    onClick = {
+                        if (uiState.isRecording) {
+                            viewModel.stopRecording()
+                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            viewModel.startRecording(context)
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    testTag = "editor_voice_button"
+                )
+                ExpressiveActionIcon(
+                    Icons.Outlined.AddPhotoAlternate, "Insert image", false,
+                    { canvasImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    "editor_insert_image_button"
+                )
+                ExpressiveActionIcon(Icons.Outlined.ViewInAr, "Insert 3D model", false, { showInsert3dSheet = true }, "editor_insert_3d_button")
+                ExpressiveActionIcon(
+                    icon = Icons.Outlined.Public,
+                    label = "In-app browser",
+                    selected = uiState.browserMode != BrowserPresentationMode.HIDDEN,
+                    tintOverride = if (uiState.browserMode != BrowserPresentationMode.HIDDEN) Color(0xFF60A5FA) else null,
+                    onClick = {
+                        viewModel.setBrowserMode(
+                            if (uiState.browserMode == BrowserPresentationMode.HIDDEN) BrowserPresentationMode.FLOATING
+                            else BrowserPresentationMode.HIDDEN
                         )
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .clickable { viewModel.closeTab(tab.documentId, onAllClosed = exitAndSave) },
-                            contentAlignment = Alignment.Center
+                    },
+                    testTag = "editor_browser_button"
+                )
+                ExpressiveActionIcon(Icons.Outlined.AutoAwesomeMosaic, "Templates and page setup", false, { showTemplateSheet = true }, "editor_templates_button")
+                ExpressiveActionIcon(
+                    Icons.Outlined.Share, "Share note", false,
+                    { scope.launch { viewModel.saveAndGetVlmFile()?.let(onShareVlmFile) } },
+                    "editor_share_button"
+                )
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
+
+            // ROW C: Expressive 3D Shadowed Pen & Tool Rack (with Calligraphy + Magic Pen!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            if (palette.isDark) listOf(Color(0xFF141922), Color(0xFF0C1016))
+                            else listOf(Color(0xFFFFFFFF), Color(0xFFF3F6FB))
+                        )
+                    )
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CompactToolIcon(Icons.Outlined.Gesture, "Lasso", uiState.activeTool == CanvasTool.LASSO, { viewModel.selectTool(CanvasTool.LASSO) }, "tool_lasso")
+                CompactToolIcon(Icons.Outlined.VisibilityOff, "Tape", uiState.activeTool == CanvasTool.TAPE, { viewModel.selectTool(CanvasTool.TAPE) }, "tool_tape")
+
+                Box {
+                    CompactToolIcon(Icons.Outlined.Category, "Shapes", uiState.activeTool == CanvasTool.SHAPE, { showShapePopover = true }, "tool_shape")
+                    if (showShapePopover) {
+                        FrostedAnchoredPopover(
+                            onDismiss = { showShapePopover = false },
+                            accentColor = palette.sageActive,
+                            offset = IntOffset(0, 52),
+                            widthDp = 240.dp
                         ) {
-                            Icon(
-                                Icons.Outlined.Close,
-                                contentDescription = "Close tab",
-                                tint = palette.mutedInk,
-                                modifier = Modifier.size(12.dp)
-                            )
+                            Text("Insert Preset Shape", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk)
+                            Spacer(Modifier.height(8.dp))
+                            listOf(
+                                "LINE" to "Straight Line",
+                                "ARROW" to "Arrow",
+                                "RECT" to "Rectangle",
+                                "CIRCLE" to "Circle / Ellipse",
+                                "TRIANGLE" to "Triangle",
+                                "DIAMOND" to "Diamond"
+                            ).forEach { (key, label) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (uiState.activeShapeKind == key && uiState.activeTool == CanvasTool.SHAPE) palette.sageChipBg else Color.Transparent)
+                                        .clickable {
+                                            viewModel.setShapeKind(key)
+                                            showShapePopover = false
+                                        }
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium, color = palette.primaryInk)
+                                }
+                            }
                         }
                     }
-                    Box(modifier = Modifier.width(1.dp).height(18.dp).background(dividerColor))
                 }
-            }
-        }
 
-        // ==================== ROW B: Primary Actions Bar ====================
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(barBg)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = exitAndSave, modifier = Modifier.testTag("editor_back_button")) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = palette.primaryInk, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = { showThumbnailsSheet = true }, modifier = Modifier.testTag("editor_thumbnails_button")) {
-                Icon(Icons.Outlined.GridView, "Page thumbnails", tint = palette.secondaryInk, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = viewModel::undo, enabled = uiState.canUndo, modifier = Modifier.testTag("editor_undo_button")) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = if (uiState.canUndo) palette.primaryInk else palette.mutedInk.copy(alpha = 0.4f), modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = viewModel::redo, enabled = uiState.canRedo, modifier = Modifier.testTag("editor_redo_button")) {
-                Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = if (uiState.canRedo) palette.primaryInk else palette.mutedInk.copy(alpha = 0.4f), modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = viewModel::addPage, modifier = Modifier.testTag("editor_add_page_button")) {
-                Icon(Icons.Outlined.NoteAdd, "Add page", tint = palette.secondaryInk, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = { showLayersSheet = true }, modifier = Modifier.testTag("editor_layers_button")) {
-                Icon(Icons.Outlined.Layers, "Layers", tint = if (uiState.page.layers.size > 1) palette.sageActive else palette.secondaryInk, modifier = Modifier.size(20.dp))
-            }
+                CompactToolIcon(Icons.Outlined.TextFields, "Text", uiState.activeTool == CanvasTool.TEXT, { viewModel.openNewTextBoxSheet() }, "tool_text")
+                CompactToolIcon(Icons.Outlined.Straighten, "Ruler", uiState.ruler.visible, viewModel::toggleRuler, "tool_ruler")
 
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(modifier = Modifier.width(1.dp).height(22.dp).background(dividerColor))
-            Spacer(modifier = Modifier.width(8.dp))
+                Spacer(Modifier.width(2.dp))
+                Box(modifier = Modifier.width(1.dp).height(28.dp).background(dividerColor))
+                Spacer(Modifier.width(2.dp))
 
-            IconButton(
-                onClick = {
-                    if (uiState.isRecording) {
-                        viewModel.stopRecording()
-                    } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        viewModel.startRecording(context)
-                    } else {
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
-                modifier = Modifier.testTag("editor_voice_button")
-            ) {
-                Icon(
-                    Icons.Outlined.Mic,
-                    contentDescription = if (uiState.isRecording) "Stop recording" else "Record voice note",
-                    tint = if (uiState.isRecording) AccentTerracottaPrimary else palette.secondaryInk,
-                    modifier = Modifier.size(20.dp)
+                // Full Expressive 3D-Shadowed Pen Rack including Calligraphy & Magic Pen!
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.FOUNTAIN,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.FOUNTAIN,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.FOUNTAIN) },
+                    testTag = "pen_fountain"
                 )
-            }
-            IconButton(
-                onClick = { canvasImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier.testTag("editor_insert_image_button")
-            ) {
-                Icon(Icons.Outlined.AddPhotoAlternate, "Insert image", tint = palette.secondaryInk, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = { showInsert3dSheet = true }, modifier = Modifier.testTag("editor_insert_3d_button")) {
-                Icon(Icons.Outlined.ViewInAr, "Insert 3D model", tint = palette.secondaryInk, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = { showTemplateSheet = true }, modifier = Modifier.testTag("editor_templates_button")) {
-                Icon(Icons.Outlined.AutoAwesomeMosaic, "Templates and page setup", tint = palette.secondaryInk, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = { scope.launch { viewModel.saveAndGetVlmFile()?.let(onShareVlmFile) } },
-                modifier = Modifier.testTag("editor_share_button")
-            ) {
-                Icon(Icons.Outlined.Share, "Share note", tint = palette.secondaryInk, modifier = Modifier.size(19.dp))
-            }
-        }
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
-
-        // ==================== ROW C: Freenotes Illustrated Pen & Tool Rack ====================
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .background(barBg)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            CompactToolIcon(
-                icon = Icons.Outlined.Gesture,
-                label = "Lasso",
-                selected = uiState.activeTool == CanvasTool.LASSO,
-                onClick = { viewModel.selectTool(CanvasTool.LASSO) },
-                testTag = "tool_lasso"
-            )
-            CompactToolIcon(
-                icon = Icons.Outlined.VisibilityOff,
-                label = "Tape",
-                selected = uiState.activeTool == CanvasTool.TAPE,
-                onClick = { viewModel.selectTool(CanvasTool.TAPE) },
-                testTag = "tool_tape"
-            )
-            Box {
-                CompactToolIcon(
-                    icon = Icons.Outlined.Category,
-                    label = "Shapes",
-                    selected = uiState.activeTool == CanvasTool.SHAPE,
-                    onClick = { showShapeMenu = true },
-                    testTag = "tool_shape"
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.BALLPOINT,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.BALLPOINT,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.BALLPOINT) },
+                    testTag = "pen_ballpoint"
                 )
-                DropdownMenu(expanded = showShapeMenu, onDismissRequest = { showShapeMenu = false }) {
-                    listOf("LINE" to "Line", "ARROW" to "Arrow", "RECT" to "Rectangle", "CIRCLE" to "Circle / Ellipse", "TRIANGLE" to "Triangle").forEach { (key, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                viewModel.setShapeKind(key)
-                                showShapeMenu = false
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.PENCIL,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.PENCIL,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.PENCIL) },
+                    testTag = "pen_pencil"
+                )
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.CALLIGRAPHY,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.CALLIGRAPHY,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.CALLIGRAPHY) },
+                    testTag = "pen_calligraphy"
+                )
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.BRUSH,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.BRUSH,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.BRUSH) },
+                    testTag = "pen_brush"
+                )
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.HIGHLIGHTER,
+                    selected = uiState.activeTool == CanvasTool.HIGHLIGHTER,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.HIGHLIGHTER) },
+                    testTag = "pen_highlighter"
+                )
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.MARKER,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.MARKER,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.MARKER) },
+                    testTag = "pen_marker"
+                )
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.MAGIC,
+                    selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.MAGIC,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.MAGIC) },
+                    testTag = "pen_magic"
+                )
+                IllustratedPenToolButton(
+                    kind = IllustratedToolKind.ERASER,
+                    selected = uiState.activeTool == CanvasTool.ERASER,
+                    inkColor = activeInkColor,
+                    onClick = { viewModel.selectTool(CanvasTool.ERASER) },
+                    testTag = "pen_eraser"
+                )
+
+                // Contextual Calligraphy Nib Angle Popover trigger
+                if (uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.CALLIGRAPHY) {
+                    Box {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFD99B52).copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, Color(0xFFD99B52).copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { showNibPopover = true }
+                                .testTag("calligraphy_nib_angle_button")
+                        ) {
+                            Text(
+                                text = "Nib ${uiState.nibAngleDeg.roundToInt()}°",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                                color = if (palette.isDark) Color(0xFFFDE68A) else Color(0xFF78350F),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                        if (showNibPopover) {
+                            FrostedAnchoredPopover(
+                                onDismiss = { showNibPopover = false },
+                                accentColor = Color(0xFFD99B52),
+                                offset = IntOffset(0, 52),
+                                widthDp = 248.dp
+                            ) {
+                                Text("Calligraphy Nib Angle", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk)
+                                Spacer(Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.recessedWell),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val cx = size.width / 2f; val cy = size.height / 2f
+                                        rotate(degrees = -uiState.nibAngleDeg, pivot = Offset(cx, cy)) {
+                                            drawOval(
+                                                color = activeInkColor,
+                                                topLeft = Offset(cx - 28f, cy - 6f),
+                                                size = androidx.compose.ui.geometry.Size(56f, 12f)
+                                            )
+                                        }
+                                    }
+                                }
+                                Slider(
+                                    value = uiState.nibAngleDeg,
+                                    onValueChange = viewModel::setNibAngleDeg,
+                                    valueRange = 0f..90f,
+                                    colors = SliderDefaults.colors(thumbColor = Color(0xFFD99B52), activeTrackColor = Color(0xFFD99B52))
+                                )
+                                Text("${uiState.nibAngleDeg.roundToInt()}° chisel angle", style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily), color = palette.secondaryInk)
                             }
-                        )
+                        }
                     }
                 }
+
+                Spacer(Modifier.width(2.dp))
+                Box(modifier = Modifier.width(1.dp).height(28.dp).background(dividerColor))
+                Spacer(Modifier.width(2.dp))
+
+                listOf(3f to 5f, 6f to 8.5f, 12f to 12.5f).forEachIndexed { idx, (widthVal, dotDp) ->
+                    StrokeSizeDotButton(
+                        dotDiameterDp = dotDp,
+                        selected = kotlin.math.abs(uiState.strokeWidth - widthVal) < 2f,
+                        onClick = { viewModel.setStrokeWidth(widthVal) },
+                        testTag = "stroke_size_$idx"
+                    )
+                }
+
+                IconButton(onClick = { showPenSettingsSheet = true }, modifier = Modifier.testTag("pen_settings_button")) {
+                    Icon(Icons.Outlined.Palette, "Pen & touch settings", tint = palette.secondaryInk, modifier = Modifier.size(19.dp))
+                }
+
+                INK_SWATCHES.forEach { hex ->
+                    val color = parseHexColorSafe(hex, Color.Black)
+                    val selected = uiState.penColorHex.equals(hex, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(26.dp)
+                            .shadow(if (selected) 4.dp else 1.dp, CircleShape)
+                            .clip(CircleShape)
+                            .border(if (selected) 2.2.dp else 1.dp, if (selected) palette.sageActive else palette.cardBorder, CircleShape)
+                            .padding(if (selected) 3.dp else 1.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                            .clickable { viewModel.selectPenColor(hex) }
+                            .testTag("swatch_${hex.removePrefix("#")}")
+                    )
+                }
             }
-            CompactToolIcon(
-                icon = Icons.Outlined.TextFields,
-                label = "Text",
-                selected = uiState.activeTool == CanvasTool.TEXT,
-                onClick = { viewModel.openNewTextBoxSheet() },
-                testTag = "tool_text"
-            )
-            CompactToolIcon(
-                icon = Icons.Outlined.Straighten,
-                label = "Ruler",
-                selected = uiState.ruler.visible,
-                onClick = viewModel::toggleRuler,
-                testTag = "tool_ruler"
-            )
-
-            Spacer(Modifier.width(4.dp))
-            Box(modifier = Modifier.width(1.dp).height(26.dp).background(dividerColor))
-            Spacer(Modifier.width(4.dp))
-
-            // Vertical illustrated Freenotes pen rack
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.FOUNTAIN,
-                selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.FOUNTAIN,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.FOUNTAIN) },
-                testTag = "pen_fountain"
-            )
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.BALLPOINT,
-                selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.BALLPOINT,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.BALLPOINT) },
-                testTag = "pen_ballpoint"
-            )
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.BRUSH,
-                selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.BRUSH,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.BRUSH) },
-                testTag = "pen_brush"
-            )
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.HIGHLIGHTER,
-                selected = uiState.activeTool == CanvasTool.HIGHLIGHTER,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.HIGHLIGHTER) },
-                testTag = "pen_highlighter"
-            )
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.ERASER,
-                selected = uiState.activeTool == CanvasTool.ERASER,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectTool(CanvasTool.ERASER) },
-                testTag = "pen_eraser"
-            )
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.PENCIL,
-                selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.PENCIL,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.PENCIL) },
-                testTag = "pen_pencil"
-            )
-            IllustratedPenToolButton(
-                kind = IllustratedToolKind.MARKER,
-                selected = uiState.activeTool == CanvasTool.PEN && uiState.penStyle == VlmPenStyle.MARKER,
-                inkColor = activeInkColor,
-                onClick = { viewModel.selectPenStyleAndActivate(VlmPenStyle.MARKER) },
-                testTag = "pen_marker"
-            )
-
-            Spacer(Modifier.width(4.dp))
-            Box(modifier = Modifier.width(1.dp).height(26.dp).background(dividerColor))
-            Spacer(Modifier.width(4.dp))
-
-            // 3 quick stroke size presets
-            listOf(3f to 5f, 6f to 8.5f, 12f to 12.5f).forEachIndexed { idx, (widthVal, dotDp) ->
-                StrokeSizeDotButton(
-                    dotDiameterDp = dotDp,
-                    selected = kotlin.math.abs(uiState.strokeWidth - widthVal) < 2f,
-                    onClick = { viewModel.setStrokeWidth(widthVal) },
-                    testTag = "stroke_size_$idx"
-                )
-            }
-
-            IconButton(onClick = { showPenSettingsSheet = true }, modifier = Modifier.testTag("pen_settings_button")) {
-                Icon(Icons.Outlined.Palette, "Pen & touch settings", tint = palette.secondaryInk, modifier = Modifier.size(19.dp))
-            }
-
-            // Ink color swatches
-            INK_SWATCHES.forEach { hex ->
-                val color = parseHexColorSafe(hex, Color.Black)
-                val selected = uiState.penColorHex.equals(hex, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = if (selected) 2.2.dp else 1.dp,
-                            color = if (selected) palette.sageActive else palette.cardBorder,
-                            shape = CircleShape
-                        )
-                        .padding(if (selected) 3.dp else 1.dp)
-                        .clip(CircleShape)
-                        .background(color)
-                        .clickable { viewModel.selectPenColor(hex) }
-                        .testTag("swatch_${hex.removePrefix("#")}")
-                )
-            }
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
         }
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
 
-        // Transient permission hint banner
-        AnimatedVisibility(visible = permissionHintBanner != null) {
+        // Permission hint banner
+        androidx.compose.animation.AnimatedVisibility(visible = permissionHintBanner != null) {
             permissionHintBanner?.let { msg ->
                 Text(
                     text = msg,
@@ -552,632 +643,651 @@ fun NoteCanvasScreen(
             }
         }
 
-        // ==================== STATIC VIEWPORT CANVAS (Zero-Glitch Zoom & Exact Touch Mapping) ====================
+        // ==================== MAIN WORKSPACE: Optional Split View with Variable Draggable Divider ====================
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .clipToBounds() // CRITICAL FIX #1: Zoomed paper NEVER bleeds onto toolbar!
                 .background(canvasBackdrop)
-                .testTag("editor_canvas_viewport")
         ) {
-            val viewportWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            val viewportHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-            val page = uiState.page
-            val pageAspect = (page.width / page.height.coerceAtLeast(1f)).coerceIn(0.35f, 3f)
+            val totalW = maxWidth
+            val totalWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val totalHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val isSplit = uiState.browserMode == BrowserPresentationMode.SPLIT
 
-            // Generously fill viewport while keeping subtle breathing margins
-            val horizPadPx = with(density) { 16.dp.toPx() }
-            val vertPadPx = with(density) { 16.dp.toPx() }
-            val availW = (viewportWPx - horizPadPx * 2f).coerceAtLeast(100f)
-            val availH = (viewportHPx - vertPadPx * 2f).coerceAtLeast(100f)
-            val fitWPx: Float
-            val fitHPx: Float
-            if (availW / availH > pageAspect) {
-                fitHPx = availH
-                fitWPx = fitHPx * pageAspect
-            } else {
-                fitWPx = availW
-                fitHPx = fitWPx / pageAspect
-            }
-            val fitWDp = with(density) { fitWPx.toDp() }
-            val fitHDp = with(density) { fitHPx.toDp() }
-
-            val curZoom by rememberUpdatedState(zoomScale)
-            val curPan by rememberUpdatedState(panOffset)
-            val curFitW by rememberUpdatedState(fitWPx)
-            val curFitH by rememberUpdatedState(fitHPx)
-            val curVpW by rememberUpdatedState(viewportWPx)
-            val curVpH by rememberUpdatedState(viewportHPx)
-
-            // Single source of truth: convert STATIC viewport screen coords -> exact live page coords
-            fun screenToPage(screenPos: Offset): Offset {
-                val centerX = curVpW / 2f
-                val centerY = curVpH / 2f
-                val z = curZoom.coerceAtLeast(0.1f)
-                val sheetLocalX = (screenPos.x - centerX - curPan.x) / z + curFitW / 2f
-                val sheetLocalY = (screenPos.y - centerY - curPan.y) / z + curFitH / 2f
-                val pg = currentPageState
-                return Offset(
-                    x = sheetLocalX * (pg.width / curFitW.coerceAtLeast(1f)),
-                    y = sheetLocalY * (pg.height / curFitH.coerceAtLeast(1f))
-                )
-            }
-
-            // OUTER STATIC GESTURE RECEIVER: immune to zoom/pan feedback loops and template changes!
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(uiState.documentId) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val canDraw = !currentPalmReject ||
-                                down.type == PointerType.Stylus ||
-                                down.type == PointerType.Mouse
-                            val startPageRaw = screenToPage(down.position)
-                            val pg0 = currentPageState
-                            val insideSheet = startPageRaw.x in -16f..(pg0.width + 16f) &&
-                                startPageRaw.y in -16f..(pg0.height + 16f)
-                            val startSnapped = snapPointToRuler(startPageRaw, currentRulerState)
-
-                            var maxMovePx = 0f
-                            var isTransforming = false
-                            var didHoldSnap = false
-                            var lastPos = down.position
-                            var lastMovedAt = System.currentTimeMillis()
-                            var prevCentroid = down.position
-                            var prevPinchDist = 0f
-
-                            if (canDraw && insideSheet && currentToolState != CanvasTool.TEXT) {
-                                viewModel.beginStrokeOrAction(
-                                    pageX = startSnapped.x,
-                                    pageY = startSnapped.y,
-                                    pressure = down.pressure,
-                                    pressureCurve = currentPressureCurve
-                                )
-                            } else if (canDraw && insideSheet && currentToolState == CanvasTool.TEXT) {
-                                viewModel.openNewTextBoxSheet()
-                            }
-
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressed = event.changes.filter { it.pressed }
-                                if (pressed.isEmpty()) {
-                                    event.changes.forEach { it.consume() }
-                                    break
-                                }
-
-                                // Two-finger anchored pinch zoom & pan (computed in STATIC viewport space!)
-                                if (!currentZoomLocked && pressed.size >= 2) {
-                                    var cx = 0f
-                                    var cy = 0f
-                                    pressed.forEach { cx += it.position.x; cy += it.position.y }
-                                    val centroid = Offset(cx / pressed.size, cy / pressed.size)
-                                    val dist = hypot(
-                                        pressed[0].position.x - pressed[1].position.x,
-                                        pressed[0].position.y - pressed[1].position.y
-                                    )
-                                    if (!isTransforming) {
-                                        isTransforming = true
-                                        viewModel.cancelActiveStroke()
-                                        prevCentroid = centroid
-                                        prevPinchDist = dist
-                                    } else {
-                                        val oldZoom = zoomScale
-                                        if (prevPinchDist > 8f && dist > 8f) {
-                                            zoomScale = (zoomScale * (dist / prevPinchDist)).coerceIn(0.45f, 4.5f)
-                                        }
-                                        val ratio = if (oldZoom > 0f) zoomScale / oldZoom else 1f
-                                        val vpCenter = Offset(curVpW / 2f, curVpH / 2f)
-                                        // Pure affine invariant: keep page point under finger centroid locked!
-                                        val newPanX = (centroid.x - vpCenter.x) - ((prevCentroid.x - vpCenter.x) - panOffset.x) * ratio
-                                        val newPanY = (centroid.y - vpCenter.y) - ((prevCentroid.y - vpCenter.y) - panOffset.y) * ratio
-                                        val maxPanX = (curFitW * zoomScale) * 0.65f + curVpW * 0.25f
-                                        val maxPanY = (curFitH * zoomScale) * 0.65f + curVpH * 0.25f
-                                        panOffset = Offset(
-                                            x = newPanX.coerceIn(-maxPanX, maxPanX),
-                                            y = newPanY.coerceIn(-maxPanY, maxPanY)
-                                        )
-                                        prevCentroid = centroid
-                                        prevPinchDist = dist
-                                    }
-                                    pressed.forEach { it.consume() }
-                                    continue
-                                }
-
-                                if (isTransforming) {
-                                    pressed.forEach { it.consume() }
-                                    continue
-                                }
-
-                                if (!canDraw || !insideSheet || currentToolState == CanvasTool.TEXT) {
-                                    // Allow single-finger pan when stylus-only mode is active
-                                    val c = pressed.first()
-                                    if (!currentZoomLocked && !canDraw) {
-                                        val delta = c.position - c.previousPosition
-                                        val maxPanX = (curFitW * zoomScale) * 0.65f + curVpW * 0.25f
-                                        val maxPanY = (curFitH * zoomScale) * 0.65f + curVpH * 0.25f
-                                        panOffset = Offset(
-                                            (panOffset.x + delta.x).coerceIn(-maxPanX, maxPanX),
-                                            (panOffset.y + delta.y).coerceIn(-maxPanY, maxPanY)
-                                        )
-                                    }
-                                    pressed.forEach { it.consume() }
-                                    continue
-                                }
-
-                                val change = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
-                                val stepMove = hypot(change.position.x - lastPos.x, change.position.y - lastPos.y)
-                                val moveFromStart = hypot(change.position.x - down.position.x, change.position.y - down.position.y)
-                                if (moveFromStart > maxMovePx) maxMovePx = moveFromStart
-                                if (stepMove > 3f) {
-                                    lastPos = change.position
-                                    lastMovedAt = System.currentTimeMillis()
-                                    didHoldSnap = false
-                                } else if (!didHoldSnap && maxMovePx > 28f && System.currentTimeMillis() - lastMovedAt > 440L) {
-                                    didHoldSnap = true
-                                    viewModel.tryAutoSnapActiveStroke()
-                                }
-
-                                val pagePos = snapPointToRuler(screenToPage(change.position), currentRulerState)
-                                viewModel.moveStrokeOrAction(
-                                    pageX = pagePos.x,
-                                    pageY = pagePos.y,
-                                    pressure = change.pressure,
-                                    pressureCurve = currentPressureCurve
-                                )
-                                pressed.forEach { it.consume() }
-                            }
-
-                            if (canDraw && insideSheet && !isTransforming && currentToolState != CanvasTool.TEXT) {
-                                if (maxMovePx < with(density) { 8.dp.toPx() } && currentToolState != CanvasTool.ERASER) {
-                                    viewModel.cancelActiveStroke()
-                                    viewModel.onCanvasTap(startPageRaw.x, startPageRaw.y)
-                                } else {
-                                    viewModel.endStrokeOrAction()
-                                }
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                // ==================== GPU-TRANSFORMED PAPER SHEET ====================
-                Box(
+            Row(modifier = Modifier.fillMaxSize()) {
+                // LEFT / FULL: Note Canvas Viewport (strictly clipped!)
+                BoxWithConstraints(
                     modifier = Modifier
-                        .width(fitWDp)
-                        .height(fitHDp)
-                        .graphicsLayer {
-                            scaleX = zoomScale
-                            scaleY = zoomScale
-                            translationX = panOffset.x
-                            translationY = panOffset.y
-                        }
-                        .shadow(16.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black.copy(alpha = 0.45f))
-                        .clip(RoundedCornerShape(10.dp))
-                        .testTag("note_paper_canvas")
+                        .weight(if (isSplit) uiState.browserSplitRatio else 1f)
+                        .fillMaxHeight()
+                        .clipToBounds()
+                        .background(canvasBackdrop)
+                        .testTag("editor_canvas_viewport")
                 ) {
-                    val sx = fitWPx / page.width.coerceAtLeast(1f)
-                    val sy = fitHPx / page.height.coerceAtLeast(1f)
-                    val isDarkPaper = parseHexColorSafe(page.paperColorHex, Color(0xFFFAF8F3)).let {
-                        (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.45f
+                    val vpW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                    val vpH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                    val page = uiState.page
+                    val pageAspect = (page.width / page.height.coerceAtLeast(1f)).coerceIn(0.35f, 3f)
+
+                    val horizPadPx = with(density) { 16.dp.toPx() }
+                    val vertPadPx = with(density) { 16.dp.toPx() }
+                    val availW = (vpW - horizPadPx * 2f).coerceAtLeast(100f)
+                    val availH = (vpH - vertPadPx * 2f).coerceAtLeast(100f)
+                    val fitWPx: Float
+                    val fitHPx: Float
+                    if (uiState.pageNavMode == PageNavMode.PDF_VERTICAL) {
+                        // PDF continuous vertical scroll fits comfortably across viewport width
+                        fitWPx = availW.coerceAtMost(with(density) { 860.dp.toPx() })
+                        fitHPx = fitWPx / pageAspect
+                    } else if (availW / availH > pageAspect) {
+                        fitHPx = availH
+                        fitWPx = fitHPx * pageAspect
+                    } else {
+                        fitWPx = availW
+                        fitHPx = fitWPx / pageAspect
                     }
 
-                    // Layer 0: Custom Background Image (if imported)
-                    page.bgImageAsset?.let { asset ->
-                        uiState.loadedBitmaps[asset]?.let { bmp ->
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Page background",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
+                    val pageGapPx = with(density) { 20.dp.toPx() }
+                    val curZoom by rememberUpdatedState(zoomScale)
+                    val curPan by rememberUpdatedState(panOffset)
+                    val curFitW by rememberUpdatedState(fitWPx)
+                    val curFitH by rememberUpdatedState(fitHPx)
+                    val curVpW by rememberUpdatedState(vpW)
+                    val curVpH by rememberUpdatedState(vpH)
 
-                    // Layer 1: Template Ruling + Multi-Layer Ink + Draft + Bounded Tape + Lasso Path
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        if (page.bgImageAsset == null || uiState.loadedBitmaps[page.bgImageAsset] == null) {
-                            drawPageTemplateStyled(page, sx, sy)
-                        }
-
-                        val layerMap = page.layers.associateBy { it.id }
-                        page.layers.filter { it.visible }.forEach { layer ->
-                            page.strokes.filter { it.layerId == layer.id }.forEach { stroke ->
-                                drawRealisticStroke(
-                                    stroke = stroke,
-                                    sx = sx,
-                                    sy = sy,
-                                    layerOpacity = layer.opacity,
-                                    isSelected = stroke.id in uiState.selectedStrokeIds,
-                                    isDarkPaper = isDarkPaper,
-                                    isActivePlaybackMatch = uiState.playingAudioId != null &&
-                                        stroke.audioRefId == uiState.playingAudioId &&
-                                        (stroke.audioOffsetMs ?: 0L) <= uiState.playbackPositionMs + 400L
-                                )
-                            }
-                        }
-                        // Fallback for any legacy stroke whose layerId isn't listed
-                        page.strokes.filter { it.layerId !in layerMap }.forEach { stroke ->
-                            drawRealisticStroke(
-                                stroke = stroke,
-                                sx = sx,
-                                sy = sy,
-                                isSelected = stroke.id in uiState.selectedStrokeIds,
-                                isDarkPaper = isDarkPaper
-                            )
-                        }
-
-                        // Active in-progress stroke / shape preview
-                        if (uiState.activeDraftPoints.isNotEmpty()) {
-                            val isHL = uiState.activeTool == CanvasTool.HIGHLIGHTER
-                            val draft = VlmStroke(
-                                id = "draft",
-                                points = uiState.activeDraftPoints,
-                                colorHex = uiState.penColorHex,
-                                strokeWidth = if (isHL) uiState.strokeWidth * 3.4f else uiState.strokeWidth,
-                                isHighlighter = isHL,
-                                penStyle = if (isHL) VlmPenStyle.HIGHLIGHTER else if (uiState.activeTool == CanvasTool.SHAPE) VlmPenStyle.BALLPOINT else uiState.penStyle
-                            )
-                            drawRealisticStroke(draft, sx, sy, isDarkPaper = isDarkPaper)
-                        }
-
-                        // Smart Active-Recall Tape masks (cleanly clipped inside paper!)
-                        page.tapeMasks.forEach { mask ->
-                            val left = mask.x * sx
-                            val top = mask.y * sy
-                            val w = mask.width * sx
-                            val h = mask.height * sy
-                            if (!mask.isRevealed) {
-                                drawRoundRect(
-                                    color = Color(0xFF4C6478),
-                                    topLeft = Offset(left, top),
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                )
-                                var stripeX = left + 10.dp.toPx()
-                                while (stripeX < left + w - 4.dp.toPx()) {
-                                    val xEnd = (stripeX - h * 0.35f).coerceAtLeast(left + 4.dp.toPx())
-                                    drawLine(Color.White.copy(alpha = 0.16f), Offset(stripeX, top + 3.dp.toPx()), Offset(xEnd, top + h - 3.dp.toPx()), 1.4.dp.toPx())
-                                    stripeX += 14.dp.toPx()
-                                }
-                            } else {
-                                drawRoundRect(
-                                    color = Color(0xFF4C6478).copy(alpha = 0.12f),
-                                    topLeft = Offset(left, top),
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                )
-                                drawRoundRect(
-                                    color = Color(0xFF4C6478).copy(alpha = 0.65f),
-                                    topLeft = Offset(left, top),
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                                    style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                                )
-                            }
-                        }
-
-                        uiState.tapeDraftRect?.let { draft ->
-                            drawRoundRect(
-                                color = Color(0xFF4C6478).copy(alpha = 0.45f),
-                                topLeft = Offset(draft.x * sx, draft.y * sy),
-                                size = Size(draft.width * sx, draft.height * sy),
-                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                            )
-                        }
-
-                        // Lasso marquee loop
-                        if (uiState.lassoPolygon.size >= 2) {
-                            val p = Path().apply {
-                                moveTo(uiState.lassoPolygon.first().x * sx, uiState.lassoPolygon.first().y * sy)
-                                for (i in 1 until uiState.lassoPolygon.size) {
-                                    lineTo(uiState.lassoPolygon[i].x * sx, uiState.lassoPolygon[i].y * sy)
-                                }
-                            }
-                            drawPath(
-                                path = p,
-                                color = palette.sageActive,
-                                style = Stroke(
-                                    width = 1.8.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-                                )
-                            )
-                        }
-
-                        // Selected lasso bounding box
-                        if (uiState.selectedStrokeIds.isNotEmpty()) {
-                            computeStrokesBounds(page.strokes.filter { it.id in uiState.selectedStrokeIds })?.let { b ->
-                                drawRoundRect(
-                                    color = palette.sageActive,
-                                    topLeft = Offset((b.left - 12f) * sx, (b.top - 12f) * sy),
-                                    size = Size((b.width + 24f) * sx, (b.height + 24f) * sy),
-                                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                                    style = Stroke(1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
-                                )
-                            }
-                        }
-                    }
-
-                    // Layer 2: Embedded Images
-                    page.embeds.filterIsInstance<VlmEmbed.ImageEmbed>().forEach { img ->
-                        val bmp = uiState.loadedBitmaps[img.assetFile] ?: return@forEach
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset((img.x * sx).roundToInt(), (img.y * sy).roundToInt()) }
-                                .width(with(density) { (img.width * sx).toDp() })
-                                .height(with(density) { (img.height * sy).toDp() })
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, palette.cardBorder.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                .pointerInput(img.id, sx, sy) {
-                                    detectDragGestures { change, drag ->
-                                        change.consume()
-                                        viewModel.moveImageEmbed(img.id, drag.x / sx, drag.y / sy)
-                                    }
-                                }
-                        ) {
-                            Image(bmp.asImageBitmap(), "Inserted image", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            IconButton(
-                                onClick = { viewModel.removeImageEmbed(img.id) },
-                                modifier = Modifier.align(Alignment.TopEnd)
-                            ) {
-                                Icon(Icons.Outlined.Close, "Remove image", tint = Color.White, modifier = Modifier.size(16.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(2.dp))
-                            }
-                        }
-                    }
-
-                    // Layer 3: Text Boxes
-                    page.textBoxes.forEach { tb ->
-                        val bg = tb.bgTintHex?.let { parseHexColorSafe(it, Color.Transparent) } ?: Color.Transparent
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset((tb.x * sx).roundToInt(), (tb.y * sy).roundToInt()) }
-                                .width(with(density) { (tb.width * sx).toDp() }.coerceAtLeast(100.dp))
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(bg)
-                                .pointerInput(tb.id, sx, sy) {
-                                    detectDragGestures { change, drag ->
-                                        change.consume()
-                                        viewModel.moveTextBox(tb.id, drag.x / sx, drag.y / sy)
-                                    }
-                                }
-                                .clickable { viewModel.openEditTextBox(tb) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = tb.text,
-                                color = parseHexColorSafe(tb.colorHex, Color(0xFF1E2325)),
-                                fontSize = (tb.fontSizeSp * sx).coerceIn(10f, 36f).sp,
-                                fontWeight = if (tb.isBold) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    }
-
-                    // Layer 4: Bounded Interactive 3D (.glb) Cards (never bleed outside page!)
-                    page.embeds.filterIsInstance<VlmEmbed.Model3dGlb>().forEach { glb ->
-                        val mesh = uiState.loadedGlbMeshes[glb.id]
-                        val cardW = with(density) { (glb.width.coerceAtMost(page.width * 0.45f) * sx).toDp() }.coerceAtLeast(104.dp)
-                        val cardH = with(density) { (glb.height.coerceAtMost(page.height * 0.35f) * sy).toDp() }.coerceAtLeast(88.dp)
-                        val clampedX = glb.x.coerceIn(12f, (page.width - glb.width - 12f).coerceAtLeast(12f))
-                        val clampedY = glb.y.coerceIn(12f, (page.height - glb.height - 12f).coerceAtLeast(12f))
-
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF141820).copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, palette.sageBorder),
-                            modifier = Modifier
-                                .offset { IntOffset((clampedX * sx).roundToInt(), (clampedY * sy).roundToInt()) }
-                                .width(cardW)
-                                .height(cardH)
-                                .pointerInput(glb.id, sx, sy) {
-                                    detectDragGestures { change, drag ->
-                                        change.consume()
-                                        viewModel.moveGlbEmbed(glb.id, drag.x / sx, drag.y / sy)
-                                    }
-                                }
-                                .clickable { viewModel.openGlbInspect(glb) }
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                if (mesh != null) {
-                                    GlbCanvasRenderer(
-                                        mesh = mesh,
-                                        yawDegrees = glb.yaw,
-                                        pitchDegrees = glb.pitch,
-                                        zoom = glb.zoom,
-                                        accentColor = palette.sageActive,
-                                        isDarkPaper = true,
-                                        modifier = Modifier.fillMaxSize().padding(6.dp)
-                                    )
-                                }
-                                Text(
-                                    text = glb.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily, fontSize = 9.sp),
-                                    color = Color(0xFFF2F0EB),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Layer 5: Interactive On-Canvas Ruler
-                    InteractiveRulerOverlay(
-                        ruler = uiState.ruler,
-                        sx = sx,
-                        sy = sy,
-                        onMove = viewModel::moveRuler,
-                        onRotate = viewModel::rotateRuler,
-                        onClose = viewModel::toggleRuler
-                    )
-                }
-            }
-
-            // ==================== CORNER HUD PILLS (Outside Writing Center!) ====================
-            // Top-Left: Zoom % + Lock pill (tap % to fit page)
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color(0xFF0B0E14).copy(alpha = 0.84f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .testTag("zoom_pill")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 12.dp, end = 2.dp)
-                ) {
-                    Text(
-                        text = "${(zoomScale * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily, fontSize = 12.sp),
-                        color = Color(0xFFF5F5F7),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable {
-                                zoomScale = 1f
-                                panOffset = Offset.Zero
-                            }
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
-                            .testTag("zoom_reset_button")
-                    )
-                    IconButton(onClick = { zoomLocked = !zoomLocked }, modifier = Modifier.testTag("zoom_lock_toggle")) {
-                        Icon(
-                            if (zoomLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                            contentDescription = if (zoomLocked) "Unlock zoom" else "Lock zoom",
-                            tint = if (zoomLocked) palette.sageActive else Color(0xFFD3D9E2),
-                            modifier = Modifier.size(16.dp)
+                    fun screenToPagePdf(screenPos: Offset): Pair<Int, Offset> {
+                        val centerX = curVpW / 2f
+                        val z = curZoom.coerceAtLeast(0.2f)
+                        val contentLocalX = (screenPos.x - centerX - curPan.x) / z + curFitW / 2f
+                        val topOriginY = vertPadPx
+                        val contentLocalY = (screenPos.y - topOriginY - curPan.y) / z
+                        val stride = curFitH + pageGapPx
+                        val idx = (contentLocalY / stride).toInt().coerceIn(0, (currentPagesState.size - 1).coerceAtLeast(0))
+                        val pg = currentPagesState[idx]
+                        val inPageY = contentLocalY - idx * stride
+                        return idx to Offset(
+                            x = contentLocalX * (pg.width / curFitW.coerceAtLeast(1f)),
+                            y = inPageY * (pg.height / curFitH.coerceAtLeast(1f))
                         )
                     }
-                }
-            }
 
-            // Top-Right: < 1/N > Multi-Page Switcher pill
-            val pageCount = uiState.pages.size
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color(0xFF0B0E14).copy(alpha = 0.84f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .testTag("page_counter_pill")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { viewModel.switchPage(uiState.currentPageIndex - 1) },
-                        enabled = uiState.currentPageIndex > 0,
-                        modifier = Modifier.testTag("page_prev_button")
-                    ) {
-                        Text("<", color = if (uiState.currentPageIndex > 0) Color.White else Color(0xFF5A6270), fontFamily = VellumMonoFamily)
+                    fun screenToPageSingle(screenPos: Offset): Offset {
+                        val centerX = curVpW / 2f
+                        val centerY = curVpH / 2f
+                        val z = curZoom.coerceAtLeast(0.2f)
+                        val sheetLocalX = (screenPos.x - centerX - curPan.x) / z + curFitW / 2f
+                        val sheetLocalY = (screenPos.y - centerY - curPan.y) / z + curFitH / 2f
+                        val pg = currentPageState
+                        return Offset(
+                            x = sheetLocalX * (pg.width / curFitW.coerceAtLeast(1f)),
+                            y = sheetLocalY * (pg.height / curFitH.coerceAtLeast(1f))
+                        )
                     }
-                    Text(
-                        text = "${uiState.currentPageIndex + 1}/$pageCount",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily, fontSize = 12.sp),
-                        color = Color(0xFFF5F5F7),
+
+                    // OUTER STATIC GESTURE RECEIVER (coalesced samples + line draw+hold resize + dual page nav!)
+                    Box(
                         modifier = Modifier
-                            .clickable { showThumbnailsSheet = true }
-                            .padding(horizontal = 4.dp)
-                    )
-                    IconButton(
-                        onClick = { viewModel.switchPage(uiState.currentPageIndex + 1) },
-                        enabled = uiState.currentPageIndex < pageCount - 1,
-                        modifier = Modifier.testTag("page_next_button")
-                    ) {
-                        Text(">", color = if (uiState.currentPageIndex < pageCount - 1) Color.White else Color(0xFF5A6270), fontFamily = VellumMonoFamily)
-                    }
-                }
-            }
+                            .fillMaxSize()
+                            .pointerInput(uiState.documentId) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val isStylus = down.type == PointerType.Stylus
+                                    val canDraw = !currentPalmReject || isStylus || down.type == PointerType.Mouse
+                                    val isPdfMode = currentNavMode == PageNavMode.PDF_VERTICAL
 
-            // Floating Lasso Selection Action Bar (when strokes are selected)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = uiState.selectedStrokeIds.isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF141820).copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, palette.sageBorder),
-                    shadowElevation = 12.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    val (hitPageIdx, startPageRaw) = if (isPdfMode) {
+                                        screenToPagePdf(down.position)
+                                    } else {
+                                        currentPageIdx to screenToPageSingle(down.position)
+                                    }
+                                    if (isPdfMode && canDraw) viewModel.setActivePageForGesture(hitPageIdx)
+
+                                    val pg0 = currentPagesState.getOrNull(hitPageIdx) ?: currentPageState
+                                    val insideSheet = startPageRaw.x in -16f..(pg0.width + 16f) &&
+                                        startPageRaw.y in -16f..(pg0.height + 16f)
+                                    val startSnapped = snapPointToRuler(startPageRaw, currentRulerState)
+
+                                    var maxMovePx = 0f
+                                    var isTransforming = false
+                                    var didHoldSnap = false
+                                    var lastPos = down.position
+                                    var lastMovedAt = System.currentTimeMillis()
+                                    var prevCentroid = down.position
+                                    var prevPinchDist = 0f
+                                    var swipeAccumX = 0f
+
+                                    if (canDraw && insideSheet && currentToolState != CanvasTool.TEXT) {
+                                        viewModel.beginStrokeOrAction(
+                                            pageX = startSnapped.x,
+                                            pageY = startSnapped.y,
+                                            pressure = down.pressure,
+                                            pressureCurve = currentPressureCurve,
+                                            isStylus = isStylus,
+                                            timeMs = down.uptimeMillis
+                                        )
+                                    } else if (canDraw && insideSheet && currentToolState == CanvasTool.TEXT) {
+                                        viewModel.openNewTextBoxSheet()
+                                    }
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) {
+                                            event.changes.forEach { it.consume() }
+                                            break
+                                        }
+
+                                        // Two-finger pinch zoom / PDF scroll / Horizontal page slide
+                                        if (pressed.size >= 2) {
+                                            var cx = 0f; var cy = 0f
+                                            pressed.forEach { cx += it.position.x; cy += it.position.y }
+                                            val centroid = Offset(cx / pressed.size, cy / pressed.size)
+                                            val dist = hypot(
+                                                pressed[0].position.x - pressed[1].position.x,
+                                                pressed[0].position.y - pressed[1].position.y
+                                            )
+                                            if (!isTransforming) {
+                                                isTransforming = true
+                                                viewModel.cancelActiveStroke()
+                                                prevCentroid = centroid
+                                                prevPinchDist = dist
+                                                swipeAccumX = 0f
+                                            } else if (currentNavMode == PageNavMode.HORIZONTAL_SWIPE && zoomScale <= 1.08f && kotlin.math.abs(dist - prevPinchDist) < 18f) {
+                                                // Two-finger horizontal swipe flips pages cleanly without fighting writing!
+                                                swipeAccumX += (centroid.x - prevCentroid.x)
+                                                prevCentroid = centroid
+                                                prevPinchDist = dist
+                                            } else if (!currentZoomLocked) {
+                                                val oldZoom = zoomScale
+                                                if (prevPinchDist > 8f && dist > 8f) {
+                                                    zoomScale = (zoomScale * (dist / prevPinchDist)).coerceIn(0.45f, 4.5f)
+                                                }
+                                                val ratio = if (oldZoom > 0f) zoomScale / oldZoom else 1f
+                                                val vpCenter = Offset(curVpW / 2f, if (isPdfMode) vertPadPx else curVpH / 2f)
+                                                val newPanX = (centroid.x - vpCenter.x) - ((prevCentroid.x - vpCenter.x) - panOffset.x) * ratio
+                                                val newPanY = (centroid.y - vpCenter.y) - ((prevCentroid.y - vpCenter.y) - panOffset.y) * ratio
+                                                val maxPanX = (curFitW * zoomScale) * 0.65f + curVpW * 0.25f
+                                                val totalDocH = (curFitH + pageGapPx) * currentPagesState.size.coerceAtLeast(1) * zoomScale
+                                                val maxPanYUp = if (isPdfMode) -(totalDocH - curVpH * 0.35f).coerceAtLeast(0f) else -((curFitH * zoomScale) * 0.65f + curVpH * 0.25f)
+                                                val maxPanYDown = if (isPdfMode) 120f else (curFitH * zoomScale) * 0.65f + curVpH * 0.25f
+                                                panOffset = Offset(
+                                                    x = newPanX.coerceIn(-maxPanX, maxPanX),
+                                                    y = newPanY.coerceIn(maxPanYUp, maxPanYDown)
+                                                )
+                                                prevCentroid = centroid
+                                                prevPinchDist = dist
+                                            }
+                                            pressed.forEach { it.consume() }
+                                            continue
+                                        }
+
+                                        if (isTransforming) {
+                                            pressed.forEach { it.consume() }
+                                            continue
+                                        }
+
+                                        // Single-finger pan when stylus-only mode is active
+                                        if (!canDraw || !insideSheet || currentToolState == CanvasTool.TEXT) {
+                                            val c = pressed.first()
+                                            if (!currentZoomLocked && !canDraw) {
+                                                val delta = c.position - c.previousPosition
+                                                if (currentNavMode == PageNavMode.HORIZONTAL_SWIPE && zoomScale <= 1.05f) {
+                                                    swipeAccumX += delta.x
+                                                } else {
+                                                    val maxPanX = (curFitW * zoomScale) * 0.65f + curVpW * 0.25f
+                                                    val totalDocH = (curFitH + pageGapPx) * currentPagesState.size.coerceAtLeast(1) * zoomScale
+                                                    val minY = if (isPdfMode) -(totalDocH - curVpH * 0.35f).coerceAtLeast(0f) else -((curFitH * zoomScale) * 0.65f + curVpH * 0.25f)
+                                                    val maxY = if (isPdfMode) 120f else (curFitH * zoomScale) * 0.65f + curVpH * 0.25f
+                                                    panOffset = Offset(
+                                                        (panOffset.x + delta.x).coerceIn(-maxPanX, maxPanX),
+                                                        (panOffset.y + delta.y).coerceIn(minY, maxY)
+                                                    )
+                                                }
+                                            }
+                                            pressed.forEach { it.consume() }
+                                            continue
+                                        }
+
+                                        val change = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
+                                        // Ultra-smooth coalesced historical samples!
+                                        change.historical.forEach { h ->
+                                            val hPageRaw = if (isPdfMode) screenToPagePdf(h.position).second else screenToPageSingle(h.position)
+                                            val hSnapped = snapPointToRuler(hPageRaw, currentRulerState)
+                                            viewModel.moveStrokeOrAction(
+                                                pageX = hSnapped.x,
+                                                pageY = hSnapped.y,
+                                                pressure = change.pressure,
+                                                pressureCurve = currentPressureCurve,
+                                                isStylus = change.type == PointerType.Stylus,
+                                                timeMs = h.uptimeMillis
+                                            )
+                                        }
+
+                                        val stepMove = hypot(change.position.x - lastPos.x, change.position.y - lastPos.y)
+                                        val moveFromStart = hypot(change.position.x - down.position.x, change.position.y - down.position.y)
+                                        if (moveFromStart > maxMovePx) maxMovePx = moveFromStart
+                                        if (stepMove > 3f) {
+                                            lastPos = change.position
+                                            lastMovedAt = System.currentTimeMillis()
+                                            if (!didHoldSnap) didHoldSnap = false
+                                        } else if (!didHoldSnap && maxMovePx > 24f && System.currentTimeMillis() - lastMovedAt > 360L) {
+                                            didHoldSnap = viewModel.tryAutoSnapActiveStroke()
+                                        }
+
+                                        val curRaw = if (isPdfMode) screenToPagePdf(change.position).second else screenToPageSingle(change.position)
+                                        val pagePos = snapPointToRuler(curRaw, currentRulerState)
+                                        viewModel.moveStrokeOrAction(
+                                            pageX = pagePos.x,
+                                            pageY = pagePos.y,
+                                            pressure = change.pressure,
+                                            pressureCurve = currentPressureCurve,
+                                            isStylus = change.type == PointerType.Stylus,
+                                            timeMs = change.uptimeMillis
+                                        )
+                                        pressed.forEach { it.consume() }
+                                    }
+
+                                    // Check horizontal swipe flip on release
+                                    if (currentNavMode == PageNavMode.HORIZONTAL_SWIPE && kotlin.math.abs(swipeAccumX) > 90f) {
+                                        if (swipeAccumX < 0f && currentPageIdx < currentPagesState.lastIndex) {
+                                            viewModel.switchPage(currentPageIdx + 1)
+                                        } else if (swipeAccumX > 0f && currentPageIdx > 0) {
+                                            viewModel.switchPage(currentPageIdx - 1)
+                                        }
+                                    }
+
+                                    if (canDraw && insideSheet && !isTransforming && currentToolState != CanvasTool.TEXT) {
+                                        if (maxMovePx < with(density) { 8.dp.toPx() } && currentToolState != CanvasTool.ERASER) {
+                                            viewModel.cancelActiveStroke()
+                                            viewModel.onCanvasTap(startPageRaw.x, startPageRaw.y)
+                                        } else {
+                                            viewModel.endStrokeOrAction()
+                                        }
+                                    }
+                                }
+                            }
                     ) {
-                        Text("${uiState.selectedStrokeIds.size} selected", color = palette.sageActive, style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily), modifier = Modifier.padding(horizontal = 6.dp))
-                        IconButton(onClick = { viewModel.scaleSelection(0.85f) }) { Icon(Icons.Outlined.Remove, "Shrink", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                        IconButton(onClick = { viewModel.scaleSelection(1.15f) }) { Icon(Icons.Outlined.Add, "Enlarge", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                        IconButton(onClick = viewModel::duplicateSelection) { Icon(Icons.Outlined.ContentCopy, "Duplicate", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                        listOf("#1E2325", "#2C4D3E", "#4A6B8A", "#B06756", "#D99B52").forEach { hex ->
+                        if (uiState.pageNavMode == PageNavMode.PDF_VERTICAL) {
+                            // Continuous Vertical PDF Stack
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 16.dp)
+                                    .graphicsLayer {
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                                        scaleX = zoomScale
+                                        scaleY = zoomScale
+                                        translationX = panOffset.x
+                                        translationY = panOffset.y
+                                    },
+                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                uiState.pages.forEachIndexed { idx, pg ->
+                                    NotePageSheetContent(
+                                        page = pg,
+                                        isActivePage = idx == uiState.currentPageIndex,
+                                        pageIndex = idx,
+                                        fitWPx = fitWPx,
+                                        fitHPx = fitHPx,
+                                        uiState = uiState,
+                                        magicNowMs = magicNowMs,
+                                        onMoveSelectionStart = viewModel::snapshotForSelectionDrag,
+                                        onMoveSelection = viewModel::moveSelection,
+                                        onMoveImage = viewModel::moveImageEmbed,
+                                        onCropImage = viewModel::openCropImage,
+                                        onRemoveImage = viewModel::removeImageEmbed,
+                                        onMoveTextBox = viewModel::moveTextBox,
+                                        onEditTextBox = viewModel::openEditTextBox,
+                                        onToggleAudio = { viewModel.playOrPauseAudio(it) },
+                                        onMoveAudio = viewModel::moveAudioEmbed,
+                                        onRemoveAudio = viewModel::removeAudioEmbed,
+                                        onOpenWebClip = { url -> viewModel.openBrowserUrl(url, BrowserPresentationMode.FLOATING) },
+                                        onMoveWebClip = viewModel::moveWebClip,
+                                        onRemoveWebClip = viewModel::removeWebClip,
+                                        onMoveGlb = viewModel::moveGlbEmbed,
+                                        onInspectGlb = viewModel::openGlbInspect,
+                                        onMoveRuler = viewModel::moveRuler,
+                                        onRotateRuler = viewModel::rotateRuler,
+                                        onCloseRuler = viewModel::toggleRuler
+                                    )
+                                }
+                            }
+                        } else {
+                            // Horizontal Swipe / Single Page Centered Sheet
                             Box(
                                 modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoomScale
+                                        scaleY = zoomScale
+                                        translationX = panOffset.x
+                                        translationY = panOffset.y
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AnimatedContent(
+                                    targetState = uiState.currentPageIndex,
+                                    transitionSpec = {
+                                        if (targetState > initialState) {
+                                            (slideInHorizontally { it / 2 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 2 } + fadeOut())
+                                        } else {
+                                            (slideInHorizontally { -it / 2 } + fadeIn()) togetherWith (slideOutHorizontally { it / 2 } + fadeOut())
+                                        }
+                                    },
+                                    label = "horizontal_page_slide"
+                                ) { idx ->
+                                    val pg = uiState.pages.getOrNull(idx) ?: page
+                                    NotePageSheetContent(
+                                        page = pg,
+                                        isActivePage = true,
+                                        pageIndex = idx,
+                                        fitWPx = fitWPx,
+                                        fitHPx = fitHPx,
+                                        uiState = uiState,
+                                        magicNowMs = magicNowMs,
+                                        onMoveSelectionStart = viewModel::snapshotForSelectionDrag,
+                                        onMoveSelection = viewModel::moveSelection,
+                                        onMoveImage = viewModel::moveImageEmbed,
+                                        onCropImage = viewModel::openCropImage,
+                                        onRemoveImage = viewModel::removeImageEmbed,
+                                        onMoveTextBox = viewModel::moveTextBox,
+                                        onEditTextBox = viewModel::openEditTextBox,
+                                        onToggleAudio = { viewModel.playOrPauseAudio(it) },
+                                        onMoveAudio = viewModel::moveAudioEmbed,
+                                        onRemoveAudio = viewModel::removeAudioEmbed,
+                                        onOpenWebClip = { url -> viewModel.openBrowserUrl(url, BrowserPresentationMode.FLOATING) },
+                                        onMoveWebClip = viewModel::moveWebClip,
+                                        onRemoveWebClip = viewModel::removeWebClip,
+                                        onMoveGlb = viewModel::moveGlbEmbed,
+                                        onInspectGlb = viewModel::openGlbInspect,
+                                        onMoveRuler = viewModel::moveRuler,
+                                        onRotateRuler = viewModel::rotateRuler,
+                                        onCloseRuler = viewModel::toggleRuler
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // ==================== CORNER HUD PILLS (strictly inside viewport!) ====================
+                    // Top-Left: Zoom % + Lock pill
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF0B0E14).copy(alpha = 0.86f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp).testTag("zoom_pill")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = 2.dp)
+                        ) {
+                            Text(
+                                text = "${(zoomScale * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily, fontSize = 12.sp),
+                                color = Color(0xFFF5F5F7),
+                                modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(parseHexColorSafe(hex, Color.Black))
-                                    .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                                    .clickable { viewModel.recolorSelection(hex) }
+                                    .clickable { zoomScale = 1f; panOffset = Offset.Zero }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                                    .testTag("zoom_reset_button")
+                            )
+                            IconButton(onClick = { zoomLocked = !zoomLocked }, modifier = Modifier.testTag("zoom_lock_toggle")) {
+                                Icon(
+                                    if (zoomLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                    contentDescription = if (zoomLocked) "Unlock zoom" else "Lock zoom",
+                                    tint = if (zoomLocked) palette.sageActive else Color(0xFFD3D9E2),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Top-Right: Page Switcher + Mode Switcher Popover
+                    Box(modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                        val pageCount = uiState.pages.size
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF0B0E14).copy(alpha = 0.86f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            modifier = Modifier.testTag("page_counter_pill")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { viewModel.switchPage(uiState.currentPageIndex - 1) },
+                                    enabled = uiState.currentPageIndex > 0,
+                                    modifier = Modifier.testTag("page_prev_button")
+                                ) {
+                                    Text("<", color = if (uiState.currentPageIndex > 0) Color.White else Color(0xFF5A6270), fontFamily = VellumMonoFamily)
+                                }
+                                Text(
+                                    text = "${uiState.currentPageIndex + 1}/$pageCount",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily, fontSize = 12.sp),
+                                    color = Color(0xFFF5F5F7),
+                                    modifier = Modifier.clickable { showThumbnailsSheet = true }.padding(horizontal = 4.dp)
+                                )
+                                IconButton(
+                                    onClick = { viewModel.switchPage(uiState.currentPageIndex + 1) },
+                                    enabled = uiState.currentPageIndex < pageCount - 1,
+                                    modifier = Modifier.testTag("page_next_button")
+                                ) {
+                                    Text(">", color = if (uiState.currentPageIndex < pageCount - 1) Color.White else Color(0xFF5A6270), fontFamily = VellumMonoFamily)
+                                }
+                                IconButton(
+                                    onClick = { showNavModePopover = true },
+                                    modifier = Modifier.testTag("page_nav_mode_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.pageNavMode == PageNavMode.PDF_VERTICAL) Icons.Outlined.ViewAgenda else Icons.Outlined.SwipeLeft,
+                                        contentDescription = "Page scroll mode",
+                                        tint = Color(0xFF60A5FA),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showNavModePopover) {
+                            FrostedAnchoredPopover(
+                                onDismiss = { showNavModePopover = false },
+                                accentColor = Color(0xFF60A5FA),
+                                alignment = Alignment.TopEnd,
+                                offset = IntOffset(0, 52),
+                                widthDp = 230.dp
+                            ) {
+                                Text("Page Navigation Mode", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk)
+                                Spacer(Modifier.height(6.dp))
+                                PageNavMode.entries.forEach { mode ->
+                                    val active = uiState.pageNavMode == mode
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(42.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) palette.sageChipBg else Color.Transparent)
+                                            .clickable {
+                                                viewModel.setPageNavMode(mode)
+                                                zoomScale = 1f
+                                                panOffset = Offset.Zero
+                                                showNavModePopover = false
+                                            }
+                                            .padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(mode.label, style = MaterialTheme.typography.labelMedium, color = palette.primaryInk)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Full Working Frosted Lasso & Object Action Bar
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.hasSelection,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp, start = 12.dp, end = 12.dp)
+                    ) {
+                        val selectedImageId = uiState.page.embeds
+                            .filterIsInstance<VlmEmbed.ImageEmbed>()
+                            .firstOrNull { it.id in uiState.selectedEmbedIds }?.id
+
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF141923).copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, palette.sageActive.copy(alpha = 0.55f)),
+                            shadowElevation = 16.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "${uiState.selectionCount} sel",
+                                    color = palette.sageActive,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                                IconButton(onClick = { viewModel.scaleSelection(0.86f) }) {
+                                    Icon(Icons.Outlined.Remove, "Shrink", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { viewModel.scaleSelection(1.16f) }) {
+                                    Icon(Icons.Outlined.Add, "Enlarge", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                if (selectedImageId != null) {
+                                    IconButton(onClick = { viewModel.openCropImage(selectedImageId) }) {
+                                        Icon(Icons.Outlined.Crop, "Crop image", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                IconButton(onClick = viewModel::duplicateSelection) {
+                                    Icon(Icons.Outlined.ContentCopy, "Duplicate", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                if (uiState.selectionCount >= 2 || uiState.isSelectionGrouped) {
+                                    IconButton(onClick = {
+                                        if (uiState.isSelectionGrouped) viewModel.ungroupSelection() else viewModel.groupSelection()
+                                    }) {
+                                        Icon(
+                                            Icons.Outlined.GroupWork,
+                                            if (uiState.isSelectionGrouped) "Ungroup" else "Group",
+                                            tint = if (uiState.isSelectionGrouped) Color(0xFFFDE047) else Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = viewModel::bringSelectionForward) {
+                                    Icon(Icons.Outlined.FlipToFront, "Bring forward", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = viewModel::sendSelectionBackward) {
+                                    Icon(Icons.Outlined.FlipToBack, "Send back", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                listOf("#1E2325", "#2C4D3E", "#4A6B8A", "#B06756", "#D99B52", "#6366F1").forEach { hex ->
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(parseHexColorSafe(hex, Color.Black))
+                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                            .clickable { viewModel.recolorSelection(hex) }
+                                    )
+                                }
+                                IconButton(onClick = viewModel::deleteSelection) {
+                                    Icon(Icons.Outlined.DeleteOutline, "Delete", tint = AccentTerracottaPrimary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = viewModel::clearSelection) {
+                                    Icon(Icons.Outlined.Close, "Done", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Live recording pill ONLY while actively recording (saved clips stay permanently directly on canvas!)
+                    if (uiState.isRecording) {
+                        Box(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                            LiveFluidRecorderPill(
+                                elapsedMs = uiState.recordingElapsedMs,
+                                peaks = uiState.liveWaveformPeaks,
+                                liveAmp = uiState.liveAmplitude,
+                                onStop = viewModel::stopRecording
                             )
                         }
-                        IconButton(onClick = viewModel::deleteSelection) { Icon(Icons.Outlined.DeleteOutline, "Delete selected", tint = AccentTerracottaPrimary, modifier = Modifier.size(18.dp)) }
-                        IconButton(onClick = viewModel::clearSelection) { Icon(Icons.Outlined.Close, "Done", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+
+                    // Transient status pill
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.statusMessage != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.sageChipBg,
+                            border = BorderStroke(1.dp, palette.sageBorder)
+                        ) {
+                            Text(
+                                text = uiState.statusMessage ?: "",
+                                color = palette.primaryInk,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
-            }
 
-            // Floating Audio Pill (Bottom-Start with silky 60 FPS FluidVoiceWaveform!)
-            val audioEmbeds = page.embeds.filterIsInstance<VlmEmbed.AudioWaveform>()
-            if (uiState.isRecording || (audioEmbeds.isNotEmpty() && uiState.selectedStrokeIds.isEmpty())) {
-                Column(
-                    modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (uiState.isRecording) {
-                        LiveFluidRecorderPill(
-                            elapsedMs = uiState.recordingElapsedMs,
-                            peaks = uiState.liveWaveformPeaks,
-                            liveAmp = uiState.liveAmplitude,
-                            onStop = viewModel::stopRecording
-                        )
+                // Variable Draggable Split Divider + Right Browser Pane in SPLIT mode
+                if (isSplit) {
+                    Box(
+                        modifier = Modifier
+                            .width(14.dp)
+                            .fillMaxHeight()
+                            .background(if (palette.isDark) Color(0xFF131822) else Color(0xFFDDE4EE))
+                            .pointerInput(totalWPx) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    val deltaRatio = drag.x / totalWPx.coerceAtLeast(1f)
+                                    viewModel.setBrowserSplitRatio(uiState.browserSplitRatio + deltaRatio)
+                                }
+                            }
+                            .testTag("browser_split_divider"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            repeat(3) {
+                                Box(modifier = Modifier.size(4.dp).clip(CircleShape).background(palette.secondaryInk.copy(alpha = 0.6f)))
+                            }
+                        }
                     }
-                    audioEmbeds.forEach { audio ->
-                        val isPlaying = uiState.playingAudioId == audio.id
-                        SavedFluidAudioPill(
-                            embed = audio,
-                            isPlaying = isPlaying,
-                            playbackPosMs = if (isPlaying) uiState.playbackPositionMs else 0L,
-                            onTogglePlay = { viewModel.playOrPauseAudio(audio) }
-                        )
-                    }
-                }
-            }
 
-            // Transient subtle status pill (e.g., "Shape snapped")
-            androidx.compose.animation.AnimatedVisibility(
-                visible = uiState.statusMessage != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = palette.sageChipBg,
-                    border = BorderStroke(1.dp, palette.sageBorder)
-                ) {
-                    Text(
-                        text = uiState.statusMessage ?: "",
-                        color = palette.primaryInk,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    VellumBrowserPane(
+                        initialUrl = uiState.browserUrl,
+                        isFloating = false,
+                        onToggleMode = { viewModel.setBrowserMode(BrowserPresentationMode.FLOATING) },
+                        onInsertWebClip = { t, u -> viewModel.insertWebClip(t, u) },
+                        onClose = { viewModel.setBrowserMode(BrowserPresentationMode.HIDDEN) },
+                        modifier = Modifier.weight(1f - uiState.browserSplitRatio).fillMaxHeight()
                     )
                 }
+            }
+
+            // Floating Draggable + Resizable Browser Window overlay
+            if (uiState.browserMode == BrowserPresentationMode.FLOATING) {
+                FloatingBrowserWindow(
+                    initialUrl = uiState.browserUrl,
+                    maxWidthPx = totalWPx,
+                    maxHeightPx = totalHPx,
+                    onSwitchToSplit = { viewModel.setBrowserMode(BrowserPresentationMode.SPLIT) },
+                    onInsertWebClip = { t, u -> viewModel.insertWebClip(t, u) },
+                    onClose = { viewModel.setBrowserMode(BrowserPresentationMode.HIDDEN) }
+                )
             }
         }
     }
 
-    // ==================== MODALS & SHEETS ====================
+    // ==================== FLOATING FROSTED DIALOGS ====================
     if (showThumbnailsSheet) {
         PageThumbnailsBottomSheet(
             pages = uiState.pages,
@@ -1210,9 +1320,9 @@ fun NoteCanvasScreen(
             currentTitle = uiState.title,
             currentPage = uiState.page,
             customTemplates = uiState.customTemplates,
-            onApplyBuiltIn = { title, tpl, spacing, pHex, lHex, lOp, margin ->
+            onApplyBuiltIn = { title, tpl, spacing, pHex, lHex, lOp, margin, cfg ->
                 viewModel.updateTitle(title)
-                viewModel.applyTemplateStyle(tpl, spacing, pHex, lHex, lOp, margin)
+                viewModel.applyTemplateStyle(tpl, spacing, pHex, lHex, lOp, margin, cfg)
             },
             onApplyCustom = { tpl ->
                 viewModel.applyCustomTemplate(tpl)
@@ -1238,21 +1348,38 @@ fun NoteCanvasScreen(
         )
     }
 
+    uiState.cropTargetImageId?.let { targetId ->
+        val imgEmbed = uiState.page.embeds.filterIsInstance<VlmEmbed.ImageEmbed>().firstOrNull { it.id == targetId }
+        if (imgEmbed != null) {
+            ImageCropFloatingDialog(
+                embed = imgEmbed,
+                bitmap = uiState.loadedBitmaps[imgEmbed.assetFile],
+                onApply = { l, t, r, b, rot -> viewModel.applyImageCrop(imgEmbed.id, l, t, r, b, rot) },
+                onDismiss = viewModel::closeCropImage
+            )
+        }
+    }
+
     if (showPenSettingsSheet) {
-        StudioSheetShell(onDismiss = { showPenSettingsSheet = false }) {
+        StudioSheetShell(onDismiss = { showPenSettingsSheet = false }, accentColor = palette.sageActive) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 26.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Pen & Touch Settings", style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily), color = palette.primaryInk)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Stroke Width (${uiState.strokeWidth.roundToInt()})", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk, modifier = Modifier.weight(1f))
-                }
+                Text("Stroke Width (${uiState.strokeWidth.roundToInt()})", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
                 Slider(
                     value = uiState.strokeWidth,
                     onValueChange = viewModel::setStrokeWidth,
                     valueRange = 1.5f..28f,
                     colors = SliderDefaults.colors(thumbColor = palette.sageActive, activeTrackColor = palette.sageAccent)
+                )
+                Text("Calligraphy Nib Angle (${uiState.nibAngleDeg.roundToInt()}°)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                Slider(
+                    value = uiState.nibAngleDeg,
+                    onValueChange = viewModel::setNibAngleDeg,
+                    valueRange = 0f..90f,
+                    colors = SliderDefaults.colors(thumbColor = Color(0xFFD99B52), activeTrackColor = Color(0xFFD99B52))
                 )
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -1266,9 +1393,9 @@ fun NoteCanvasScreen(
     }
 
     if (showInsert3dSheet) {
-        StudioSheetShell(onDismiss = { showInsert3dSheet = false }) {
+        StudioSheetShell(onDismiss = { showInsert3dSheet = false }, accentColor = Color(0xFF818CF8)) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 26.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Insert 3D Model (.glb)", style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily), color = palette.primaryInk)
@@ -1326,6 +1453,40 @@ fun NoteCanvasScreen(
 }
 
 @Composable
+private fun ExpressiveActionIcon(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    enabled: Boolean = true,
+    tintOverride: Color? = null
+) {
+    val palette = VellumTheme.palette
+    val bgColor = if (selected) (tintOverride ?: palette.sageActive).copy(alpha = 0.2f) else Color.Transparent
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = when {
+                !enabled -> palette.mutedInk.copy(alpha = 0.35f)
+                tintOverride != null -> tintOverride
+                selected -> palette.sageActive
+                else -> palette.secondaryInk
+            },
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
 private fun CompactToolIcon(
     icon: ImageVector,
     label: String,
@@ -1338,11 +1499,17 @@ private fun CompactToolIcon(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) palette.sageActive.copy(alpha = 0.22f) else Color.Transparent)
-            .then(
-                if (selected) Modifier.border(1.dp, palette.sageActive.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                else Modifier
+            .shadow(if (selected) 5.dp else 1.dp, RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(11.dp))
+            .background(
+                if (selected) palette.sageActive.copy(alpha = 0.26f)
+                else if (palette.isDark) Color(0xFF1A202B).copy(alpha = 0.72f)
+                else Color.White.copy(alpha = 0.9f)
+            )
+            .border(
+                width = if (selected) 1.2.dp else 0.75.dp,
+                color = if (selected) palette.sageActive.copy(alpha = 0.7f) else palette.cardBorder,
+                shape = RoundedCornerShape(11.dp)
             )
             .clickable(onClick = onClick)
             .testTag(testTag),
@@ -1362,15 +1529,15 @@ private fun LiveFluidRecorderPill(
     val pulse = rememberInfiniteTransition(label = "live_rec_glow")
     val dotScale by pulse.animateFloat(
         initialValue = 0.85f,
-        targetValue = 1.25f,
+        targetValue = 1.28f,
         animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "rec_dot_scale"
     )
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color(0xFF141013).copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, AccentTerracottaPrimary.copy(alpha = 0.7f)),
-        shadowElevation = 10.dp,
+        color = Color(0xFF141013).copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, AccentTerracottaPrimary.copy(alpha = 0.75f)),
+        shadowElevation = 12.dp,
         modifier = Modifier.clickable(onClick = onStop).testTag("live_voice_recorder_card")
     ) {
         Row(
@@ -1402,51 +1569,6 @@ private fun LiveFluidRecorderPill(
 }
 
 @Composable
-private fun SavedFluidAudioPill(
-    embed: VlmEmbed.AudioWaveform,
-    isPlaying: Boolean,
-    playbackPosMs: Long,
-    onTogglePlay: () -> Unit
-) {
-    val palette = VellumTheme.palette
-    val progress = if (embed.durationMs > 0L && isPlaying) (playbackPosMs.toFloat() / embed.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (isPlaying) palette.sageChipBg else Color(0xFF12161E).copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, if (isPlaying) palette.sageBorder else Color.White.copy(alpha = 0.14f)),
-        modifier = Modifier.clickable(onClick = onTogglePlay).testTag("audio_waveform_card_${embed.id}")
-    ) {
-        Row(
-            modifier = Modifier.height(44.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = palette.sageActive,
-                modifier = Modifier.size(18.dp)
-            )
-            FluidVoiceWaveform(
-                peaks = embed.waveformPeaks,
-                liveAmplitude = 0.3f,
-                isLive = isPlaying,
-                progressFraction = progress,
-                activeColor = palette.sageActive,
-                inactiveColor = Color.White.copy(alpha = 0.25f),
-                barCount = 24,
-                modifier = Modifier.width(96.dp).height(22.dp)
-            )
-            Text(
-                text = formatDurationMs(if (isPlaying) playbackPosMs else embed.durationMs),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
-                color = Color.White
-            )
-        }
-    }
-}
-
-@Composable
 private fun Inspect3dSheetCompact(
     embed: VlmEmbed.Model3dGlb,
     mesh: GlbMeshData?,
@@ -1455,7 +1577,7 @@ private fun Inspect3dSheetCompact(
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
-    StudioSheetShell(onDismiss = onDismiss) {
+    StudioSheetShell(onDismiss = onDismiss, accentColor = Color(0xFF818CF8)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pro Vector Brush & Lasso Studio Engine</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: rgba(255, 255, 255, 0.92);
+      --border: #e2e5ea;
+      --text: #1c1f24;
+      --muted: #667085;
+      --accent: #2563eb;
+      --accent-soft: #eff4ff;
+      --shadow: 0 8px 28px rgba(16, 24, 40, 0.10);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background:
+        radial-gradient(#d5d9e0 1px, transparent 1px) 0 0 / 24px 24px,
+        #fcfcfd;
+      cursor: crosshair;
+    }
+
+    #stage.tool-lasso { cursor: default; }
+    #stage.dragging-selection { cursor: grabbing; }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Floating Top Toolbar */
+    .toolbar {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      max-width: calc(100vw - 24px);
+    }
+
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .divider {
+      width: 1px;
+      height: 26px;
+      background: var(--border);
+      margin: 0 4px;
+    }
+
+    button.tool-btn, button.action-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      white-space: nowrap;
+    }
+
+    button.tool-btn:hover, button.action-btn:hover {
+      background: #f2f4f7;
+    }
+
+    button.tool-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(37, 99, 235, 0.35);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    button.action-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.active {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+
+    input[type="color"] {
+      width: 24px;
+      height: 24px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0;
+      background: none;
+      cursor: pointer;
+    }
+
+    .control {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+
+    .control input[type="range"] {
+      width: 78px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .control .val {
+      min-width: 28px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    #nib-control { display: none; }
+    #nib-control.visible { display: flex; }
+
+    /* Status Pill */
+    .status {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      box-shadow: 0 4px 16px rgba(16, 24, 40, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .status strong { color: var(--text); font-weight: 600; }
+
+    /* Selection Floating Actions */
+    #selection-bar {
+      position: fixed;
+      z-index: 25;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+    }
+
+    #selection-bar.visible { display: flex; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="baseCanvas"></canvas>
+    <canvas id="liveCanvas"></canvas>
+  </div>
+
+  <!-- Primary Toolbar -->
+  <div class="toolbar" role="toolbar" aria-label="Drawing Tools">
+    <div class="group" id="tools">
+      <button class="tool-btn active" data-tool="fountain" title="Fountain Pen (1)">Fountain</button>
+      <button class="tool-btn" data-tool="ballpoint" title="Ballpoint Pen (2)">Ballpoint</button>
+      <button class="tool-btn" data-tool="pencil" title="Pencil (3)">Pencil</button>
+      <button class="tool-btn" data-tool="calligraphy" title="Calligraphy Pen (4)">Calligraphy</button>
+      <button class="tool-btn" data-tool="magic" title="Magic Fading Pen (5)">Magic</button>
+      <button class="tool-btn" data-tool="lasso" title="Lasso Select (6)">Lasso</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="group" id="colors">
+      <div class="swatch active" data-color="#111827" style="background:#111827" title="Ink Black"></div>
+      <div class="swatch" data-color="#1d4ed8" style="background:#1d4ed8" title="Royal Blue"></div>
+      <div class="swatch" data-color="#b91c1c" style="background:#b91c1c" title="Crimson"></div>
+      <div class="swatch" data-color="#047857" style="background:#047857" title="Emerald"></div>
+      <div class="swatch" data-color="#d97706" style="background:#d97706" title="Amber"></div>
+      <div class="swatch" data-color="#7c3aed" style="background:#7c3aed" title="Violet"></div>
+      <input type="color" id="colorPicker" value="#111827" title="Custom Color" />
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="group">
+      <label class="control">
+        <span>Size</span>
+        <input type="range" id="sizeSlider" min="1" max="36" step="0.5" value="6" />
+        <span class="val" id="sizeVal">6</span>
+      </label>
+
+      <label class="control" id="nib-control">
+        <span>Nib</span>
+        <input type="range" id="nibSlider" min="0" max="90" step="1" value="40" />
+        <span class="val" id="nibVal">40°</span>
+      </label>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="group">
+      <button class="action-btn" id="undoBtn" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
+      <button class="action-btn" id="redoBtn" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+      <button class="action-btn" id="clearBtn" title="Clear Canvas">Clear</button>
+      <button class="action-btn" id="exportBtn" title="Export PNG">Export</button>
+    </div>
+  </div>
+
+  <!-- Contextual Selection Toolbar -->
+  <div id="selection-bar">
+    <button class="action-btn" id="dupSelectionBtn">Duplicate</button>
+    <button class="action-btn" id="delSelectionBtn" style="color:#b91c1c;">Delete</button>
+    <button class="action-btn" id="deselectBtn">Done</button>
+  </div>
+
+  <!-- Live Telemetry Status -->
+  <div class="status" id="statusBar">
+    <span>Tool: <strong id="statusTool">Fountain</strong></span>
+    <span>Input: <strong id="statusInput">Ready</strong></span>
+    <span>Pressure: <strong id="statusPressure">0.00</strong></span>
+    <span>Strokes: <strong id="statusCount">0</strong></span>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * PRO VECTOR BRUSH & LASSO ENGINE
+     * =========================================================================
+     * Architecture:
+     * 1. Two-layer High-DPI canvas:
+     *    - baseCanvas: cached raster of committed vector strokes
+     *    - liveCanvas: active stroke, animated magic pen strokes, lasso UI
+     * 2. Shared Stroke Pipeline:
+     *    - Coalesced PointerEvent capture (x, y, pressure, tiltX, tiltY, time)
+     *    - Adaptive exponential smoothing (low jitter, low latency)
+     *    - Velocity-based dynamic pressure fallback for mouse/touch
+     *    - Quadratic Bézier spline fitting + even-distance resampling
+     * 3. Brush Engines:
+     *    - fountain:    High-contrast pressure/velocity tapering + ink pooling
+     *    - ballpoint:   Consistent width + subtle pressure opacity (0.72–1.0)
+     *    - pencil:      Procedural paper-grain texture + soft noisy graphite dab
+     *    - calligraphy: Fixed-angle chisel nib rotated ellipse stamping
+     *    - magic:       Ephemeral glowing strokes with hold + fade lifecycle
+     *    - lasso:       Ray-casting polygon hit-test, move, duplicate, delete
+     * 4. Scene Model & History:
+     *    - Vector stroke objects enable lossless re-renders, lasso transforms,
+     *      and full Undo / Redo command history.
+     * =========================================================================
+     */
+
+    (() => {
+      // ---------- DOM Elements ----------
+      const stage = document.getElementById('stage');
+      const baseCanvas = document.getElementById('baseCanvas');
+      const liveCanvas = document.getElementById('liveCanvas');
+      const baseCtx = baseCanvas.getContext('2d', { desynchronized: true });
+      const liveCtx = liveCanvas.getContext('2d', { desynchronized: true });
+
+      const sizeSlider = document.getElementById('sizeSlider');
+      const sizeVal = document.getElementById('sizeVal');
+      const nibControl = document.getElementById('nib-control');
+      const nibSlider = document.getElementById('nibSlider');
+      const nibVal = document.getElementById('nibVal');
+      const colorPicker = document.getElementById('colorPicker');
+      const undoBtn = document.getElementById('undoBtn');
+      const redoBtn = document.getElementById('redoBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const exportBtn = document.getElementById('exportBtn');
+      const selectionBar = document.getElementById('selection-bar');
+      const dupSelectionBtn = document.getElementById('dupSelectionBtn');
+      const delSelectionBtn = document.getElementById('delSelectionBtn');
+      const deselectBtn = document.getElementById('deselectBtn');
+
+      const statusTool = document.getElementById('statusTool');
+      const statusInput = document.getElementById('statusInput');
+      const statusPressure = document.getElementById('statusPressure');
+      const statusCount = document.getElementById('statusCount');
+
+      // ---------- Engine State ----------
+      const state = {
+        tool: 'fountain',        // fountain | ballpoint | pencil | calligraphy | magic | lasso
+        color: '#111827',
+        baseWidth: 6,
+        nibAngleDeg: 40,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        width: window.innerWidth,
+        height: window.innerHeight,
+
+        // Vector Scene
+        strokes: [],             // Committed persistent strokes
+        magicStrokes: [],        // Ephemeral fading strokes
+        activeStroke: null,      // Currently drawn stroke
+
+        // Undo / Redo History (snapshots of command objects)
+        undoStack: [],
+        redoStack: [],
+
+        // Lasso Selection State
+        lassoPath: [],           // Raw polygon points while drawing lasso
+        selectedIds: new Set(),  // Set of selected stroke IDs
+        selectionBBox: null,     // Combined { minX, minY, maxX, maxY }
+        isDraggingSelection: false,
+        dragStart: null,
+        dragDelta: { x: 0, y: 0 },
+
+        // Pointer Smoothing State
+        isPointerDown: false,
+        smoothedPt: null,
+        lastRawPt: null,
+        lastVelocity: 0,
+        nextId: 1,
+
+        // Animation loop flag
+        rafId: null,
+        dashOffset: 0,
+      };
+
+      // ---------- Procedural Textures (Created Once) ----------
+      function createPaperGrainCanvas(size = 256) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const img = ctx.createImageData(size, size);
+        const data = img.data;
+
+        // Deterministic-feeling layered noise for realistic toothy paper grain
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const idx = (y * size + x) * 4;
+            const fine = Math.random();
+            const coarse = (Math.sin(x * 0.19) * Math.cos(y * 0.23) + 1) * 0.5;
+            const tooth = Math.pow(fine * 0.72 + coarse * 0.28, 1.35);
+            // Store alpha variations so masking pencil strokes reveals grain
+            data[idx] = 0;
+            data[idx + 1] = 0;
+            data[idx + 2] = 0;
+            data[idx + 3] = Math.floor(tooth * 255);
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return c;
+      }
+
+      const paperGrainCanvas = createPaperGrainCanvas(256);
+
+      // Soft grainy graphite brush dab (tinted dynamically per stroke color)
+      function createPencilDabCanvas(color, size = 48) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const r = size / 2;
+
+        // Radial falloff + speckled graphite particles
+        const img = ctx.createImageData(size, size);
+        const rgb = hexToRgb(color);
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const dx = (x - r) / r;
+            const dy = (y - r) / r;
+            const dist = Math.hypot(dx, dy);
+            if (dist >= 1) continue;
+
+            const falloff = Math.pow(1 - dist, 1.6);
+            const speckle = Math.random() > 0.18 ? (0.45 + 0.55 * Math.random()) : 0.05;
+            const alpha = falloff * speckle;
+            const idx = (y * size + x) * 4;
+            img.data[idx] = rgb.r;
+            img.data[idx + 1] = rgb.g;
+            img.data[idx + 2] = rgb.b;
+            img.data[idx + 3] = Math.floor(alpha * 255);
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return c;
+      }
+
+      const pencilDabCache = new Map();
+      function getPencilDab(color) {
+        if (!pencilDabCache.has(color)) {
+          pencilDabCache.set(color, createPencilDabCanvas(color, 48));
+        }
+        return pencilDabCache.get(color);
+      }
+
+      // ---------- Utility Helpers ----------
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      }
+
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const full = clean.length === 3
+          ? clean.split('').map(ch => ch + ch).join('')
+          : clean;
+        const n = parseInt(full, 16);
+        return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+      }
+
+      function computeBBox(points, pad = 6) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+        return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+      }
+
+      function expandBBox(bbox, x, y, pad = 0) {
+        if (!bbox) return { minX: x - pad, minY: y - pad, maxX: x + pad, maxY: y + pad };
+        return {
+          minX: Math.min(bbox.minX, x - pad),
+          minY: Math.min(bbox.minY, y - pad),
+          maxX: Math.max(bbox.maxX, x + pad),
+          maxY: Math.max(bbox.maxY, y + pad),
+        };
+      }
+
+      function isPointInBBox(x, y, b) {
+        return b && x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+      }
+
+      // Ray-casting point-in-polygon algorithm for Lasso hit testing
+      function isPointInPolygon(x, y, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i].x, yi = poly[i].y;
+          const xj = poly[j].x, yj = poly[j].y;
+          const intersect = ((yi > y) !== (yj > y)) &&
+            (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function deepCloneStroke(s) {
+        return {
+          ...s,
+          points: s.points.map(p => ({ ...p })),
+          bbox: s.bbox ? { ...s.bbox } : null,
+        };
+      }
+
+      // ---------- High-DPI Resize ----------
+      function resizeCanvases() {
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+
+        [baseCanvas, liveCanvas].forEach(c => {
+          c.width = Math.floor(state.width * state.dpr);
+          c.height = Math.floor(state.height * state.dpr);
+          c.style.width = `${state.width}px`;
+          c.style.height = `${state.height}px`;
+        });
+
+        baseCtx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        liveCtx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        rebuildBaseCanvas();
+        updateSelectionUI();
+      }
+      window.addEventListener('resize', resizeCanvases);
+
+      // ---------- Stroke Input & Smoothing Pipeline ----------
+      function extractPoint(ev) {
+        const rect = liveCanvas.getBoundingClientRect();
+        const x = ev.clientX - rect.left;
+        const y = ev.clientY - rect.top;
+        const time = ev.timeStamp || performance.now();
+
+        // Real stylus pressure vs fallback simulation
+        const hasRealPressure = ev.pointerType === 'pen' && ev.pressure > 0;
+        let velocity = 0;
+
+        if (state.lastRawPt) {
+          const dt = Math.max(1, time - state.lastRawPt.time);
+          const dist = Math.hypot(x - state.lastRawPt.x, y - state.lastRawPt.y);
+          velocity = dist / dt; // px / ms
+        }
+        state.lastVelocity = state.lastVelocity * 0.65 + velocity * 0.35;
+
+        let pressure;
+        if (hasRealPressure) {
+          pressure = clamp(ev.pressure, 0.05, 1.0);
+        } else {
+          // Simulate natural pressure from speed: slower -> heavier, faster -> lighter
+          const speedNorm = clamp(state.lastVelocity / 2.2, 0, 1);
+          pressure = clamp(0.88 - speedNorm * 0.68, 0.16, 0.92);
+        }
+
+        const rawPt = {
+          x,
+          y,
+          pressure,
+          velocity: state.lastVelocity,
+          tiltX: ev.tiltX || 0,
+          tiltY: ev.tiltY || 0,
+          time,
+        };
+        state.lastRawPt = rawPt;
+
+        // Adaptive exponential moving average (One-Euro inspired)
+        if (!state.smoothedPt) {
+          state.smoothedPt = { ...rawPt };
+        } else {
+          // Faster movement -> higher alpha (lower latency)
+          const alpha = clamp(0.32 + state.lastVelocity * 0.25, 0.32, 0.85);
+          state.smoothedPt = {
+            x: state.smoothedPt.x + (rawPt.x - state.smoothedPt.x) * alpha,
+            y: state.smoothedPt.y + (rawPt.y - state.smoothedPt.y) * alpha,
+            pressure: state.smoothedPt.pressure + (rawPt.pressure - state.smoothedPt.pressure) * 0.45,
+            velocity: state.lastVelocity,
+            tiltX: rawPt.tiltX,
+            tiltY: rawPt.tiltY,
+            time: rawPt.time,
+          };
+        }
+
+        return { ...state.smoothedPt };
+      }
+
+      // Quadratic Bézier resampling so stamps never gap on fast curves
+      function sampleQuadSegment(p0, p1, p2, spacing = 1.0) {
+        const approxLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const steps = Math.max(1, Math.ceil(approxLen / spacing));
+        const pts = [];
+
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const inv = 1 - t;
+          pts.push({
+            x: inv * inv * p0.x + 2 * inv * t * p1.x + t * t * p2.x,
+            y: inv * inv * p0.y + 2 * inv * t * p1.y + t * t * p2.y,
+            pressure: inv * p0.pressure + t * p2.pressure,
+            velocity: inv * p0.velocity + t * p2.velocity,
+            tiltX: inv * p0.tiltX + t * p2.tiltX,
+            tiltY: inv * p0.tiltY + t * p2.tiltY,
+            time: inv * p0.time + t * p2.time,
+          });
+        }
+        return pts;
+      }
+
+      // Convert raw smoothed points into evenly spaced dense points
+      function buildSmoothSamples(rawPoints, spacing = 1.0) {
+        if (rawPoints.length === 0) return [];
+        if (rawPoints.length === 1) return [rawPoints[0]];
+        if (rawPoints.length === 2) return sampleQuadSegment(rawPoints[0], rawPoints[0], rawPoints[1], spacing);
+
+        const out = [];
+        let prevMid = {
+          ...rawPoints[0],
+          x: (rawPoints[0].x + rawPoints[1].x) * 0.5,
+          y: (rawPoints[0].y + rawPoints[1].y) * 0.5,
+        };
+        out.push(rawPoints[0]);
+
+        for (let i = 1; i < rawPoints.length - 1; i++) {
+          const curr = rawPoints[i];
+          const next = rawPoints[i + 1];
+          const mid = {
+            ...curr,
+            x: (curr.x + next.x) * 0.5,
+            y: (curr.y + next.y) * 0.5,
+          };
+          const seg = sampleQuadSegment(prevMid, curr, mid, spacing);
+          // Skip first point to avoid duplicate overlap
+          for (let j = 1; j < seg.length; j++) out.push(seg[j]);
+          prevMid = mid;
+        }
+
+        out.push(rawPoints[rawPoints.length - 1]);
+        return out;
+      }
+
+      // ---------- Brush Renderers ----------
+      function renderStroke(ctx, stroke, alphaMultiplier = 1.0) {
+        const pts = stroke.points;
+        if (!pts || pts.length === 0) return;
+
+        ctx.save();
+        ctx.translate(stroke.offsetX || 0, stroke.offsetY || 0);
+
+        switch (stroke.tool) {
+          case 'fountain':
+            renderFountainPen(ctx, stroke, alphaMultiplier);
+            break;
+          case 'ballpoint':
+            renderBallpointPen(ctx, stroke, alphaMultiplier);
+            break;
+          case 'pencil':
+            renderPencil(ctx, stroke, alphaMultiplier);
+            break;
+          case 'calligraphy':
+            renderCalligraphyPen(ctx, stroke, alphaMultiplier);
+            break;
+          case 'magic':
+            renderMagicPen(ctx, stroke, alphaMultiplier);
+            break;
+        }
+        ctx.restore();
+      }
+
+      // 1. Fountain Pen: Expressive variable width + subtle pooling on slow strokes
+      function renderFountainPen(ctx, stroke, alphaMult) {
+        const spacing = Math.max(0.45, stroke.baseWidth * 0.08);
+        const samples = buildSmoothSamples(stroke.points, spacing);
+        const total = samples.length;
+
+        ctx.fillStyle = stroke.color;
+
+        for (let i = 0; i < total; i++) {
+          const p = samples[i];
+          // Natural entry & exit flick taper
+          const edgeTaper = total > 8
+            ? clamp(Math.min(i / 4, (total - 1 - i) / 5), 0.22, 1.0)
+            : 1.0;
+
+          // Combine stylus pressure + inverse velocity
+          const speedFactor = clamp(1 - p.velocity / 2.8, 0.35, 1.15);
+          const dynamicWidth = stroke.baseWidth * (0.32 + 1.12 * p.pressure) * speedFactor * edgeTaper;
+          const r = Math.max(0.45, dynamicWidth * 0.5);
+
+          // Slightly darker/richer alpha where ink pools on slower movements
+          const poolAlpha = clamp(0.88 + (1 - speedFactor) * 0.12, 0.85, 1.0);
+          ctx.globalAlpha = poolAlpha * alphaMult;
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 2. Ballpoint Pen: Crisp, nearly uniform line with subtle oil-ink opacity variation
+      function renderBallpointPen(ctx, stroke, alphaMult) {
+        const spacing = Math.max(0.6, stroke.baseWidth * 0.12);
+        const samples = buildSmoothSamples(stroke.points, spacing);
+
+        ctx.fillStyle = stroke.color;
+
+        for (let i = 0; i < samples.length; i++) {
+          const p = samples[i];
+          const w = stroke.baseWidth * (0.78 + 0.32 * p.pressure);
+          const r = Math.max(0.5, w * 0.5);
+          // Light pressure produces slightly translucent ballpoint ink
+          ctx.globalAlpha = clamp(0.68 + 0.32 * p.pressure, 0.65, 1.0) * alphaMult;
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. Pencil: Grainy graphite dab masked with seamless paper tooth texture
+      function renderPencil(ctx, stroke, alphaMult) {
+        const dab = getPencilDab(stroke.color);
+        const spacing = Math.max(0.8, stroke.baseWidth * 0.16);
+        const samples = buildSmoothSamples(stroke.points, spacing);
+
+        // Draw into an offscreen local path only if we want crisp grain, or stamp directly
+        // Direct stamp with tilt widening + paper-tooth modulation is fast and looks tactile
+        for (let i = 0; i < samples.length; i++) {
+          const p = samples[i];
+          const tiltMag = Math.hypot(p.tiltX, p.tiltY);
+          const isShading = tiltMag > 28;
+          const tiltBoost = isShading ? 1 + (tiltMag - 28) / 45 : 1;
+
+          // Modulate stamp opacity using sampled paper grain coordinates
+          const gx = Math.floor(((p.x % 256) + 256) % 256);
+          const gy = Math.floor(((p.y % 256) + 256) % 256);
+          const grainMod = 0.65 + 0.35 * Math.sin(gx * 0.37 + gy * 0.29);
+
+          const diameter = Math.max(2.2, stroke.baseWidth * (0.85 + 0.55 * p.pressure) * tiltBoost);
+          const alpha = clamp((0.10 + 0.28 * p.pressure) * grainMod, 0.06, 0.42) * alphaMult;
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(p.x, p.y);
+
+          if (isShading) {
+            const angle = Math.atan2(p.tiltY, p.tiltX);
+            ctx.rotate(angle);
+            ctx.drawImage(dab, -diameter * 0.72, -diameter * 0.42, diameter * 1.44, diameter * 0.84);
+          } else {
+            // Subtle random rotation breaks repetitive patterns
+            ctx.rotate((i * 1.618) % (Math.PI * 2));
+            ctx.drawImage(dab, -diameter * 0.5, -diameter * 0.5, diameter, diameter);
+          }
+          ctx.restore();
+        }
+      }
+
+      // 4. Calligraphy Pen: Fixed-angle flat chisel nib
+      function renderCalligraphyPen(ctx, stroke, alphaMult) {
+        const nibAngleRad = ((stroke.nibAngleDeg ?? state.nibAngleDeg) * Math.PI) / 180;
+        const spacing = Math.max(0.4, stroke.baseWidth * 0.07);
+        const samples = buildSmoothSamples(stroke.points, spacing);
+
+        ctx.fillStyle = stroke.color;
+        ctx.globalAlpha = 0.96 * alphaMult;
+
+        for (let i = 0; i < samples.length; i++) {
+          const p = samples[i];
+          const w = stroke.baseWidth * (1.2 + 0.9 * p.pressure);
+          const h = Math.max(0.9, stroke.baseWidth * 0.16);
+
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(-nibAngleRad);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, w * 0.5, h * 0.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // 5. Magic Pen: Glowing bright-core highlighter that holds then fades away
+      function renderMagicPen(ctx, stroke, alphaMult) {
+        const pts = stroke.points;
+        if (pts.length < 2) {
+          const p = pts[0];
+          ctx.save();
+          ctx.globalAlpha = alphaMult;
+          ctx.fillStyle = stroke.color;
+          ctx.shadowColor = stroke.color;
+          ctx.shadowBlur = stroke.baseWidth * 2.2;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, stroke.baseWidth * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          return;
+        }
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Outer neon halo
+        ctx.strokeStyle = stroke.color;
+        ctx.lineWidth = stroke.baseWidth * 1.15;
+        ctx.shadowColor = stroke.color;
+        ctx.shadowBlur = stroke.baseWidth * 2.5;
+        ctx.globalAlpha = 0.92 * alphaMult;
+        traceSmoothPolyline(ctx, pts);
+        ctx.stroke();
+
+        // Crisp luminous white-tinted inner core
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.2, stroke.baseWidth * 0.36);
+        ctx.globalAlpha = 0.85 * alphaMult;
+        traceSmoothPolyline(ctx, pts);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function traceSmoothPolyline(ctx, pts) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+          const my = (pts[i].y + pts[i + 1].y) * 0.5;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+      }
+
+      // ---------- Canvas Rendering & Overlay Loop ----------
+      function rebuildBaseCanvas() {
+        baseCtx.clearRect(0, 0, state.width, state.height);
+        for (let i = 0; i < state.strokes.length; i++) {
+          const s = state.strokes[i];
+          // If dragging selected strokes, draw them on liveCanvas for smooth 60fps preview
+          if (state.isDraggingSelection && state.selectedIds.has(s.id)) continue;
+          renderStroke(baseCtx, s, 1.0);
+        }
+        statusCount.textContent = String(state.strokes.length);
+      }
+
+      function renderLiveFrame(now) {
+        liveCtx.clearRect(0, 0, state.width, state.height);
+        let needsNextFrame = false;
+
+        // 1. Render active stroke being drawn right now
+        if (state.activeStroke) {
+          renderStroke(liveCtx, state.activeStroke, 1.0);
+        }
+
+        // 2. Render Magic Pen fading strokes
+        const MAGIC_HOLD_MS = 1800;
+        const MAGIC_FADE_MS = 800;
+        for (let i = state.magicStrokes.length - 1; i >= 0; i--) {
+          const ms = state.magicStrokes[i];
+          if (!ms.endedAt) {
+            renderStroke(liveCtx, ms, 1.0);
+            needsNextFrame = true;
+            continue;
+          }
+          const age = now - ms.endedAt;
+          if (age < MAGIC_HOLD_MS) {
+            renderStroke(liveCtx, ms, 1.0);
+            needsNextFrame = true;
+          } else if (age < MAGIC_HOLD_MS + MAGIC_FADE_MS) {
+            const fadeProgress = (age - MAGIC_HOLD_MS) / MAGIC_FADE_MS;
+            renderStroke(liveCtx, ms, 1 - fadeProgress);
+            needsNextFrame = true;
+          } else {
+            state.magicStrokes.splice(i, 1);
+          }
+        }
+
+        // 3. Render selected strokes while actively dragging
+        if (state.isDraggingSelection && state.selectedIds.size > 0) {
+          for (const s of state.strokes) {
+            if (state.selectedIds.has(s.id)) {
+              const preview = {
+                ...s,
+                offsetX: (s.offsetX || 0) + state.dragDelta.x,
+                offsetY: (s.offsetY || 0) + state.dragDelta.y,
+              };
+              renderStroke(liveCtx, preview, 0.92);
+            }
+          }
+        }
+
+        // 4. Render active Lasso polygon (marching ants)
+        if (state.lassoPath.length > 1) {
+          state.dashOffset = (state.dashOffset - 0.5) % 12;
+          liveCtx.save();
+          liveCtx.beginPath();
+          liveCtx.moveTo(state.lassoPath[0].x, state.lassoPath[0].y);
+          for (let i = 1; i < state.lassoPath.length; i++) {
+            liveCtx.lineTo(state.lassoPath[i].x, state.lassoPath[i].y);
+          }
+          liveCtx.closePath();
+
+          liveCtx.fillStyle = 'rgba(37, 99, 235, 0.08)';
+          liveCtx.fill();
+
+          liveCtx.lineWidth = 1.6;
+          liveCtx.strokeStyle = '#2563eb';
+          liveCtx.setLineDash([6, 4]);
+          liveCtx.lineDashOffset = state.dashOffset;
+          liveCtx.stroke();
+          liveCtx.restore();
+          needsNextFrame = true;
+        }
+
+        // 5. Render Selection Bounding Box
+        if (state.selectionBBox && state.selectedIds.size > 0) {
+          const dx = state.isDraggingSelection ? state.dragDelta.x : 0;
+          const dy = state.isDraggingSelection ? state.dragDelta.y : 0;
+          const b = state.selectionBBox;
+          const x = b.minX + dx;
+          const y = b.minY + dy;
+          const w = b.maxX - b.minX;
+          const h = b.maxY - b.minY;
+
+          liveCtx.save();
+          liveCtx.fillStyle = 'rgba(37, 99, 235, 0.05)';
+          liveCtx.fillRect(x, y, w, h);
+          liveCtx.strokeStyle = '#2563eb';
+          liveCtx.lineWidth = 1.5;
+          liveCtx.setLineDash([5, 4]);
+          liveCtx.strokeRect(x, y, w, h);
+
+          // Corner handles
+          const handles = [
+            [x, y], [x + w, y], [x, y + h], [x + w, y + h]
+          ];
+          liveCtx.setLineDash([]);
+          liveCtx.fillStyle = '#ffffff';
+          for (const [hx, hy] of handles) {
+            liveCtx.beginPath();
+            liveCtx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+            liveCtx.fill();
+            liveCtx.stroke();
+          }
+          liveCtx.restore();
+        }
+
+        if (needsNextFrame) {
+          state.rafId = requestAnimationFrame(renderLiveFrame);
+        } else {
+          state.rafId = null;
+        }
+      }
+
+      function scheduleRender() {
+        if (!state.rafId) {
+          state.rafId = requestAnimationFrame(renderLiveFrame);
+        }
+      }
+
+      // ---------- History (Undo / Redo) ----------
+      function pushHistory(action) {
+        state.undoStack.push(action);
+        state.redoStack.length = 0; // Clear redo branch on new action
+        updateHistoryButtons();
+      }
+
+      function undo() {
+        const action = state.undoStack.pop();
+        if (!action) return;
+
+        if (action.type === 'add') {
+          state.strokes = state.strokes.filter(s => s.id !== action.stroke.id);
+        } else if (action.type === 'move') {
+          for (const s of state.strokes) {
+            if (action.ids.includes(s.id)) {
+              s.offsetX = (s.offsetX || 0) - action.dx;
+              s.offsetY = (s.offsetY || 0) - action.dy;
+            }
+          }
+          recomputeSelectionBBox();
+        } else if (action.type === 'delete') {
+          state.strokes.push(...action.strokes.map(deepCloneStroke));
+          state.selectedIds.clear();
+          state.selectionBBox = null;
+        } else if (action.type === 'duplicate') {
+          const addedIds = new Set(action.strokes.map(s => s.id));
+          state.strokes = state.strokes.filter(s => !addedIds.has(s.id));
+          state.selectedIds.clear();
+          state.selectionBBox = null;
+        } else if (action.type === 'clear') {
+          state.strokes = action.previousStrokes.map(deepCloneStroke);
+        }
+
+        state.redoStack.push(action);
+        updateHistoryButtons();
+        updateSelectionUI();
+        rebuildBaseCanvas();
+        scheduleRender();
+      }
+
+      function redo() {
+        const action = state.redoStack.pop();
+        if (!action) return;
+
+        if (action.type === 'add') {
+          state.strokes.push(deepCloneStroke(action.stroke));
+        } else if (action.type === 'move') {
+          for (const s of state.strokes) {
+            if (action.ids.includes(s.id)) {
+              s.offsetX = (s.offsetX || 0) + action.dx;
+              s.offsetY = (s.offsetY || 0) + action.dy;
+            }
+          }
+          recomputeSelectionBBox();
+        } else if (action.type === 'delete') {
+          const delIds = new Set(action.strokes.map(s => s.id));
+          state.strokes = state.strokes.filter(s => !delIds.has(s.id));
+          state.selectedIds.clear();
+          state.selectionBBox = null;
+        } else if (action.type === 'duplicate') {
+          state.strokes.push(...action.strokes.map(deepCloneStroke));
+          state.selectedIds = new Set(action.strokes.map(s => s.id));
+          recomputeSelectionBBox();
+        } else if (action.type === 'clear') {
+          state.strokes = [];
+          state.selectedIds.clear();
+          state.selectionBBox = null;
+        }
+
+        state.undoStack.push(action);
+        updateHistoryButtons();
+        updateSelectionUI();
+        rebuildBaseCanvas();
+        scheduleRender();
+      }
+
+      function updateHistoryButtons() {
+        undoBtn.disabled = state.undoStack.length === 0;
+        redoBtn.disabled = state.redoStack.length === 0;
+      }
+
+      // ---------- Lasso Selection Helpers ----------
+      function recomputeSelectionBBox() {
+        if (state.selectedIds.size === 0) {
+          state.selectionBBox = null;
+          return;
+        }
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const s of state.strokes) {
+          if (!state.selectedIds.has(s.id) || !s.bbox) continue;
+          const ox = s.offsetX || 0;
+          const oy = s.offsetY || 0;
+          minX = Math.min(minX, s.bbox.minX + ox);
+          minY = Math.min(minY, s.bbox.minY + oy);
+          maxX = Math.max(maxX, s.bbox.maxX + ox);
+          maxY = Math.max(maxY, s.bbox.maxY + oy);
+        }
+        state.selectionBBox = minX < Infinity
+          ? { minX: minX - 6, minY: minY - 6, maxX: maxX + 6, maxY: maxY + 6 }
+          : null;
+      }
+
+      function updateSelectionUI() {
+        if (state.selectionBBox && state.selectedIds.size > 0 && !state.isDraggingSelection) {
+          const b = state.selectionBBox;
+          const top = Math.max(76, b.minY - 46);
+          const left = clamp((b.minX + b.maxX) * 0.5 - 105, 12, state.width - 220);
+          selectionBar.style.top = `${top}px`;
+          selectionBar.style.left = `${left}px`;
+          selectionBar.classList.add('visible');
+        } else {
+          selectionBar.classList.remove('visible');
+        }
+      }
+
+      function clearSelection() {
+        state.selectedIds.clear();
+        state.selectionBBox = null;
+        state.lassoPath = [];
+        updateSelectionUI();
+        scheduleRender();
+      }
+
+      function deleteSelection() {
+        if (state.selectedIds.size === 0) return;
+        const removed = state.strokes.filter(s => state.selectedIds.has(s.id)).map(deepCloneStroke);
+        state.strokes = state.strokes.filter(s => !state.selectedIds.has(s.id));
+        pushHistory({ type: 'delete', strokes: removed });
+        clearSelection();
+        rebuildBaseCanvas();
+      }
+
+      function duplicateSelection() {
+        if (state.selectedIds.size === 0) return;
+        const clones = [];
+        for (const s of state.strokes) {
+          if (state.selectedIds.has(s.id)) {
+            const copy = deepCloneStroke(s);
+            copy.id = state.nextId++;
+            copy.offsetX = (copy.offsetX || 0) + 22;
+            copy.offsetY = (copy.offsetY || 0) + 22;
+            clones.push(copy);
+          }
+        }
+        state.strokes.push(...clones);
+        state.selectedIds = new Set(clones.map(c => c.id));
+        pushHistory({ type: 'duplicate', strokes: clones.map(deepCloneStroke) });
+        recomputeSelectionBBox();
+        updateSelectionUI();
+        rebuildBaseCanvas();
+        scheduleRender();
+      }
+
+      // ---------- Pointer Event Handlers ----------
+      liveCanvas.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+        liveCanvas.setPointerCapture(ev.pointerId);
+        state.isPointerDown = true;
+        state.smoothedPt = null;
+        state.lastRawPt = null;
+        state.lastVelocity = 0;
+
+        const pt = extractPoint(ev);
+        statusInput.textContent = ev.pointerType || 'mouse';
+        statusPressure.textContent = pt.pressure.toFixed(2);
+
+        if (state.tool === 'lasso') {
+          // If clicking inside existing selection box, start dragging it
+          if (state.selectionBBox && isPointInBBox(pt.x, pt.y, state.selectionBBox)) {
+            state.isDraggingSelection = true;
+            state.dragStart = { x: pt.x, y: pt.y };
+            state.dragDelta = { x: 0, y: 0 };
+            stage.classList.add('dragging-selection');
+            selectionBar.classList.remove('visible');
+            rebuildBaseCanvas();
+            scheduleRender();
+            return;
+          }
+
+          // Otherwise start a fresh lasso polygon
+          clearSelection();
+          state.lassoPath = [{ x: pt.x, y: pt.y }];
+          scheduleRender();
+          return;
+        }
+
+        // Start a drawing stroke
+        clearSelection();
+        state.activeStroke = {
+          id: state.nextId++,
+          tool: state.tool,
+          color: state.color,
+          baseWidth: state.baseWidth,
+          nibAngleDeg: state.nibAngleDeg,
+          points: [pt],
+          bbox: expandBBox(null, pt.x, pt.y, state.baseWidth + 4),
+          offsetX: 0,
+          offsetY: 0,
+          endedAt: null,
+        };
+        scheduleRender();
+      });
+
+      liveCanvas.addEventListener('pointermove', (ev) => {
+        if (!state.isPointerDown) return;
+
+        // Use coalesced events so fast stylus/mouse arcs never turn polygonal
+        const events = typeof ev.getCoalescedEvents === 'function'
+          ? ev.getCoalescedEvents()
+          : [ev];
+
+        for (const cev of events) {
+          const pt = extractPoint(cev);
+          statusPressure.textContent = pt.pressure.toFixed(2);
+
+          if (state.tool === 'lasso') {
+            if (state.isDraggingSelection) {
+              state.dragDelta = {
+                x: pt.x - state.dragStart.x,
+                y: pt.y - state.dragStart.y,
+              };
+            } else {
+              const last = state.lassoPath[state.lassoPath.length - 1];
+              if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
+                state.lassoPath.push({ x: pt.x, y: pt.y });
+              }
+            }
+          } else if (state.activeStroke) {
+            state.activeStroke.points.push(pt);
+            state.activeStroke.bbox = expandBBox(
+              state.activeStroke.bbox,
+              pt.x,
+              pt.y,
+              state.baseWidth + 4
+            );
+          }
+        }
+        scheduleRender();
+      });
+
+      function finishPointer(ev) {
+        if (!state.isPointerDown) return;
+        state.isPointerDown = false;
+        try { liveCanvas.releasePointerCapture(ev.pointerId); } catch (_) {}
+
+        if (state.tool === 'lasso') {
+          if (state.isDraggingSelection) {
+            state.isDraggingSelection = false;
+            stage.classList.remove('dragging-selection');
+            const { x: dx, y: dy } = state.dragDelta;
+            if (Math.hypot(dx, dy) > 1) {
+              const ids = Array.from(state.selectedIds);
+              for (const s of state.strokes) {
+                if (state.selectedIds.has(s.id)) {
+                  s.offsetX = (s.offsetX || 0) + dx;
+                  s.offsetY = (s.offsetY || 0) + dy;
+                }
+              }
+              pushHistory({ type: 'move', ids, dx, dy });
+              recomputeSelectionBBox();
+            }
+            state.dragDelta = { x: 0, y: 0 };
+            rebuildBaseCanvas();
+            updateSelectionUI();
+            scheduleRender();
+            return;
+          }
+
+          // Finalize lasso polygon hit-test
+          if (state.lassoPath.length >= 3) {
+            const polyBBox = computeBBox(state.lassoPath, 0);
+            state.selectedIds.clear();
+
+            for (const s of state.strokes) {
+              const ox = s.offsetX || 0;
+              const oy = s.offsetY || 0;
+              const sb = s.bbox;
+              // Fast bounding box rejection
+              if (
+                sb.maxX + ox < polyBBox.minX ||
+                sb.minX + ox > polyBBox.maxX ||
+                sb.maxY + oy < polyBBox.minY ||
+                sb.minY + oy > polyBBox.maxY
+              ) {
+                continue;
+              }
+              // Check how many points fall inside the polygon (>= 40% selects the stroke)
+              let insideCount = 0;
+              const step = Math.max(1, Math.floor(s.points.length / 40));
+              let tested = 0;
+              for (let i = 0; i < s.points.length; i += step) {
+                tested++;
+                if (isPointInPolygon(s.points[i].x + ox, s.points[i].y + oy, state.lassoPath)) {
+                  insideCount++;
+                }
+              }
+              if (tested > 0 && insideCount / tested >= 0.4) {
+                state.selectedIds.add(s.id);
+              }
+            }
+            recomputeSelectionBBox();
+          }
+
+          state.lassoPath = [];
+          updateSelectionUI();
+          scheduleRender();
+          return;
+        }
+
+        // Finalize drawing stroke
+        if (state.activeStroke) {
+          const stroke = state.activeStroke;
+          state.activeStroke = null;
+
+          if (stroke.tool === 'magic') {
+            stroke.endedAt = performance.now();
+            state.magicStrokes.push(stroke);
+            scheduleRender();
+          } else {
+            state.strokes.push(stroke);
+            pushHistory({ type: 'add', stroke: deepCloneStroke(stroke) });
+            // Incrementally render onto baseCanvas for zero-cost commit
+            renderStroke(baseCtx, stroke, 1.0);
+            statusCount.textContent = String(state.strokes.length);
+            scheduleRender();
+          }
+        }
+      }
+
+      liveCanvas.addEventListener('pointerup', finishPointer);
+      liveCanvas.addEventListener('pointercancel', finishPointer);
+
+      // ---------- UI Bindings ----------
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+      });
+
+      function selectTool(toolName) {
+        state.tool = toolName;
+        document.querySelectorAll('.tool-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.tool === toolName);
+        });
+        stage.classList.toggle('tool-lasso', toolName === 'lasso');
+        nibControl.classList.toggle('visible', toolName === 'calligraphy');
+        statusTool.textContent = toolName.charAt(0).toUpperCase() + toolName.slice(1);
+        if (toolName !== 'lasso') clearSelection();
+      }
+
+      document.querySelectorAll('.swatch').forEach(sw => {
+        sw.addEventListener('click', () => {
+          document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+          sw.classList.add('active');
+          state.color = sw.dataset.color;
+          colorPicker.value = state.color;
+        });
+      });
+
+      colorPicker.addEventListener('input', (e) => {
+        document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+        state.color = e.target.value;
+      });
+
+      sizeSlider.addEventListener('input', (e) => {
+        state.baseWidth = parseFloat(e.target.value);
+        sizeVal.textContent = String(state.baseWidth);
+      });
+
+      nibSlider.addEventListener('input', (e) => {
+        state.nibAngleDeg = parseInt(e.target.value, 10);
+        nibVal.textContent = `${state.nibAngleDeg}°`;
+      });
+
+      undoBtn.addEventListener('click', undo);
+      redoBtn.addEventListener('click', redo);
+
+      clearBtn.addEventListener('click', () => {
+        if (state.strokes.length === 0) return;
+        pushHistory({ type: 'clear', previousStrokes: state.strokes.map(deepCloneStroke) });
+        state.strokes = [];
+        clearSelection();
+        rebuildBaseCanvas();
+        scheduleRender();
+      });
+
+      exportBtn.addEventListener('click', () => {
+        const out = document.createElement('canvas');
+        out.width = baseCanvas.width;
+        out.height = baseCanvas.height;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#fcfcfd';
+        octx.fillRect(0, 0, out.width, out.height);
+        octx.drawImage(baseCanvas, 0, 0);
+        const link = document.createElement('a');
+        link.download = `drawing-${Date.now()}.png`;
+        link.href = out.toDataURL('image/png');
+        link.click();
+      });
+
+      dupSelectionBtn.addEventListener('click', duplicateSelection);
+      delSelectionBtn.addEventListener('click', deleteSelection);
+      deselectBtn.addEventListener('click', clearSelection);
+
+      // Keyboard Shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        const key = e.key.toLowerCase();
+        const mod = e.metaKey || e.ctrlKey;
+
+        if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+        if (mod && ((key === 'z' && e.shiftKey) || key === 'y')) { e.preventDefault(); redo(); return; }
+        if ((key === 'backspace' || key === 'delete') && state.selectedIds.size > 0) {
+          e.preventDefault(); deleteSelection(); return;
+        }
+        if (key === 'escape') { clearSelection(); return; }
+
+        const map = { '1': 'fountain', '2': 'ballpoint', '3': 'pencil', '4': 'calligraphy', '5': 'magic', '6': 'lasso' };
+        if (map[key]) selectTool(map[key]);
+      });
+
+      // ---------- Initialize ----------
+      resizeCanvases();
+      updateHistoryButtons();
+    })();
+  </script>
+</body>
+</html>

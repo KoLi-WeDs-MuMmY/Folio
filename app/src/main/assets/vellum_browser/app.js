@@ -14,10 +14,52 @@
   let foldersCollapsed = false;
   let hasSignaledReady = false;
 
-  // Global active drag session tracked on window so last-file drags NEVER drop on scroll/cancel quirks
+  // Global active drag & armed session tracked on window so touch cancels/scrolls NEVER leave a card stuck lifted
   let activeDrag = null;
+  let activeArmed = null;
   let lastPointerX = 0;
   let lastPointerY = 0;
+
+  function forceClearAllArmed() {
+    if (activeArmed) {
+      const a = activeArmed;
+      activeArmed = null;
+      a.cleanup();
+    }
+    document.querySelectorAll('.is-armed').forEach((node) => {
+      node.classList.remove('is-armed');
+    });
+  }
+
+  function colorForSheet(sheet, fallbackVariant) {
+    const pill = String(sheet?.typePill || '').toUpperCase();
+    if (pill === 'PDF') return [229, 115, 115];
+    if (pill === 'DOCX' || pill === 'DOC' || pill === 'FLOW') return [123, 166, 212];
+    if (pill === 'VOICE') return [226, 174, 104];
+    if (pill === 'NOTE') return [126, 179, 150];
+    if (fallbackVariant === 'onboarding') return [126, 179, 150];
+    if (fallbackVariant === 'integrations') return [120, 168, 224];
+    if (fallbackVariant === 'documents') return [226, 174, 104];
+    if (fallbackVariant === 'terracotta') return [214, 136, 118];
+    return [148, 163, 184];
+  }
+
+  function sampleImageGlowRgb(imgEl, cb) {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 8;
+      c.height = 8;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(imgEl, 0, 0, 8, 8);
+      const data = ctx.getImageData(0, 0, 8, 8).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 40) continue;
+        r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+      }
+      if (n > 0) cb([Math.round(r / n), Math.round(g / n), Math.round(b / n)]);
+    } catch (_) {}
+  }
 
   function bridge() {
     return window.VellumBridge || null;
@@ -123,12 +165,32 @@
     }
   }
 
-  // Prevent scroll container from hijacking active drag touch stream on Android WebView
+  // Prevent scroll container from hijacking active drag or armed touch stream on Android WebView
   window.addEventListener('touchmove', (e) => {
-    if (activeDrag) {
+    if (activeDrag || (activeArmed && activeArmed.isArmed)) {
       e.preventDefault();
     }
   }, { passive: false });
+
+  window.addEventListener('touchend', () => {
+    if (!activeDrag) forceClearAllArmed();
+  }, { passive: true });
+
+  window.addEventListener('touchcancel', () => {
+    if (!activeDrag) forceClearAllArmed();
+  }, { passive: true });
+
+  window.addEventListener('blur', () => {
+    forceClearAllArmed();
+    if (activeDrag) endActiveDrag(false, lastPointerX, lastPointerY);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      forceClearAllArmed();
+      if (activeDrag) endActiveDrag(false, lastPointerX, lastPointerY);
+    }
+  });
 
   window.addEventListener('pointermove', (e) => {
     if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
@@ -158,17 +220,21 @@
   }, { passive: false });
 
   window.addEventListener('pointerup', (e) => {
-    if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
-    endActiveDrag(true, e.clientX, e.clientY);
+    if (activeDrag && activeDrag.pointerId === e.pointerId) {
+      endActiveDrag(true, e.clientX, e.clientY);
+      return;
+    }
+    forceClearAllArmed();
   });
 
   window.addEventListener('pointercancel', (e) => {
-    if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
-    // On Android WebView, crossing outside WebView onto sidebar can fire pointercancel;
-    // if last pointer was outside viewport (e.g., negative X over sidebar), commit drop cleanly!
-    const vw = window.innerWidth || 1;
-    const outsideBounds = lastPointerX < 0 || lastPointerX > vw || lastPointerY < 0;
-    endActiveDrag(outsideBounds, lastPointerX, lastPointerY);
+    if (activeDrag && activeDrag.pointerId === e.pointerId) {
+      const vw = window.innerWidth || 1;
+      const outsideBounds = lastPointerX < 0 || lastPointerX > vw || lastPointerY < 0;
+      endActiveDrag(outsideBounds, lastPointerX, lastPointerY);
+      return;
+    }
+    forceClearAllArmed();
   });
 
   function startDragSession(e, el, opts) {
@@ -233,12 +299,23 @@
     function stopAnimation() {
       isArmed = false;
       el.classList.remove('is-armed');
+      el.style.removeProperty('--tilt-x');
+      el.style.removeProperty('--tilt-y');
+      el.style.touchAction = '';
       if (opts.onDisarm) opts.onDisarm();
+    }
+
+    function fullReset() {
+      clearTimers();
+      pointerId = null;
+      stopAnimation();
+      if (activeArmed && activeArmed.el === el) activeArmed = null;
     }
 
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (activeDrag) return;
+      forceClearAllArmed();
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
@@ -247,9 +324,15 @@
       isArmed = false;
       optionsFired = false;
 
+      const session = { el, isArmed: false, cleanup: fullReset };
+      activeArmed = session;
+
       armTimer = setTimeout(() => {
         armTimer = null;
+        if (pointerId !== e.pointerId) return;
         isArmed = true;
+        session.isArmed = true;
+        el.style.touchAction = 'none';
         el.classList.add('is-armed');
         haptic('light');
         if (opts.onArm) opts.onArm();
@@ -257,10 +340,9 @@
 
       optionsTimer = setTimeout(() => {
         optionsTimer = null;
-        if (activeDrag) return;
+        if (activeDrag || pointerId !== e.pointerId) return;
         optionsFired = true;
-        clearTimers();
-        stopAnimation(); // Rule 4: after 0.7s -> stop animation!
+        fullReset(); // Rule 4: after 0.7s -> stop animation cleanly & open floating options!
         haptic('medium');
         emitOptionsRect(opts.itemType, opts.itemId, el);
       }, LONG_OPTIONS_MS);
@@ -275,42 +357,48 @@
 
       if (!isArmed) {
         if (dist > MOVE_SLOP_PX) {
-          clearTimers();
-          pointerId = null;
+          fullReset();
         }
         return;
       }
 
       if (isArmed && dist > MOVE_SLOP_PX && opts.canDrag && !optionsFired) {
+        e.preventDefault();
         clearTimers();
         pointerId = null;
+        if (activeArmed && activeArmed.el === el) activeArmed = null;
+        el.style.touchAction = '';
         startDragSession(e, el, opts);
       }
-    });
+    }, { passive: false });
 
     el.addEventListener('pointerup', (e) => {
       if (activeDrag && activeDrag.pointerId === e.pointerId) return;
-      if (pointerId !== e.pointerId) return;
-      pointerId = null;
-
+      if (pointerId !== e.pointerId) {
+        if (el.classList.contains('is-armed')) fullReset();
+        return;
+      }
       const wasArmed = isArmed;
       const wasOptions = optionsFired;
-      clearTimers();
-      stopAnimation();
+      fullReset();
 
       // Rule 1: Only open if released BEFORE 200ms hold!
-      // Rule 3: Leaving after 200ms => NO open + animation stopped.
+      // Rule 3: Leaving after 200ms => NO open + animation stopped & settled back flush.
       if (!wasArmed && !wasOptions && opts.onTap) {
         opts.onTap();
       }
     });
 
-    el.addEventListener('pointercancel', (e) => {
-      if (activeDrag && activeDrag.pointerId === e.pointerId) return;
-      if (pointerId !== e.pointerId) return;
-      pointerId = null;
-      clearTimers();
-      stopAnimation();
+    el.addEventListener('pointercancel', () => {
+      if (activeDrag) return;
+      fullReset();
+    });
+
+    el.addEventListener('pointerleave', (e) => {
+      // On Android touch, leaving bounds before drag starts shouldn't leave the card stuck up
+      if (!activeDrag && e.pointerType === 'touch' && !isArmed) {
+        fullReset();
+      }
     });
 
     el.addEventListener('contextmenu', (e) => {
@@ -396,14 +484,33 @@
     folderEl.classList.toggle('is-open', state.open && sheets.length > 0);
     filesLayer.innerHTML = '';
 
-    // Glass pocket spec: blur(20px) saturate(135%) — color comes ONLY from the
-    // peeking card (Layer 2) bleeding through the translucent pocket (Layer 3).
-    const dynamicBlur = state.open ? '16px' : sheets.length >= 4 ? '21px' : '20px';
+    // Dynamic liquid-morphism glow derived from the ACTUAL content inside the folder
+    const count = sheets.length;
+    const isEmpty = count === 0 || Number(folder.fileCount || 0) === 0;
+    const dynamicBlur = state.open ? '18px' : count >= 3 ? '24px' : '22px';
     frontGlass.style.setProperty('--glass-blur', dynamicBlur);
-    folderEl.classList.toggle('is-empty', sheets.length === 0 || Number(folder.fileCount || 0) === 0);
+    folderEl.classList.toggle('is-empty', isEmpty);
 
-    // Empty folders render ONLY back pocket + frosted front flap — no peeking card.
-    if (sheets.length === 0 || Number(folder.fileCount || 0) === 0) return;
+    if (isEmpty) {
+      frontGlass.style.setProperty('--content-glow-rgb', '148, 163, 184');
+      frontGlass.style.setProperty('--content-glow-alpha', '0.04');
+      frontGlass.style.setProperty('--edge-glow-alpha', '0.18');
+      return;
+    }
+
+    // Blend top peeking items' RGB colors for dynamic center illumination
+    let sumR = 0, sumG = 0, sumB = 0;
+    const sampleCount = Math.min(3, count);
+    for (let i = 0; i < sampleCount; i++) {
+      const rgb = colorForSheet(sheets[i], folder.variant);
+      sumR += rgb[0]; sumG += rgb[1]; sumB += rgb[2];
+    }
+    const avgRgb = `${Math.round(sumR / sampleCount)}, ${Math.round(sumG / sampleCount)}, ${Math.round(sumB / sampleCount)}`;
+    const glowAlpha = Math.min(0.46, 0.24 + sampleCount * 0.07).toFixed(2);
+    const edgeAlpha = state.open ? '0.62' : '0.46';
+    frontGlass.style.setProperty('--content-glow-rgb', avgRgb);
+    frontGlass.style.setProperty('--content-glow-alpha', glowAlpha);
+    frontGlass.style.setProperty('--edge-glow-alpha', edgeAlpha);
 
     // Closed: compact rounded sheet strips peek cleanly above the front pocket lip
     // while keeping the sculpted frosted-glass folder pocket clearly visible.
@@ -456,6 +563,20 @@
       card.style.zIndex = String(10 - i);
       card.innerHTML = buildPeekingSheetHtml(sheet, folder.variant);
       filesLayer.appendChild(card);
+
+      // Dynamically refine folder center glow from actual rendered cover image pixels!
+      if (i === 0 && sheet.coverUrl) {
+        const img = card.querySelector('img');
+        if (img) {
+          img.addEventListener('load', () => {
+            sampleImageGlowRgb(img, (rgb) => {
+              frontGlass.style.setProperty('--content-glow-rgb', `${rgb[0]}, ${rgb[1]}, ${rgb[2]}`);
+              frontGlass.style.setProperty('--content-glow-alpha', '0.42');
+              frontGlass.style.setProperty('--edge-glow-alpha', '0.58');
+            });
+          }, { once: true });
+        }
+      }
     }
   }
 

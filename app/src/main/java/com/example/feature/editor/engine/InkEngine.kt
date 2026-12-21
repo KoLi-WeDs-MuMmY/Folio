@@ -1,23 +1,33 @@
 package com.example.feature.editor.engine
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.toColorInt
 import com.example.core.database.PageTemplate
+import com.example.core.vlm.VlmLineStyle
 import com.example.core.vlm.VlmPageJson
 import com.example.core.vlm.VlmPenStyle
 import com.example.core.vlm.VlmStroke
 import com.example.core.vlm.VlmStrokePoint
+import com.example.core.vlm.VlmTemplateConfig
 import com.example.ui.theme.AccentSagePrimary
 import com.example.ui.theme.AccentTerracottaPrimary
 import kotlin.math.PI
@@ -27,8 +37,11 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 data class RulerState(
     val visible: Boolean = false,
@@ -39,14 +52,229 @@ data class RulerState(
     val thickness: Float = 76f
 )
 
+data class MagicStrokeAnim(
+    val stroke: VlmStroke,
+    val endedAtMs: Long? = null // null while still drawing
+) {
+    companion object {
+        const val HOLD_MS = 1800L
+        const val FADE_MS = 800L
+    }
+}
+
 fun parseHexColorSafe(hex: String?, fallback: Color): Color {
     if (hex.isNullOrBlank()) return fallback
     return runCatching { Color(hex.toColorInt()) }.getOrElse { fallback }
 }
 
 /**
- * Renders the full paper background, subtle cotton grain texture, and ruling template
- * scaled precisely from page coordinates (pageW x pageH) to current DrawScope size.
+ * Procedural bitmap cache matching the attached Pro Vector Brush Studio engine:
+ * - Seamless 256x256 toothy paper grain mask
+ * - Cached 48x48 grainy speckled graphite dab per ink color
+ */
+object BrushTextureCache {
+    private const val GRAIN_SIZE = 256
+    private const val DAB_SIZE = 48
+
+    private var grainValues: FloatArray? = null
+    private val pencilDabCache = HashMap<Int, ImageBitmap>()
+
+    fun paperGrainAt(x: Float, y: Float): Float {
+        val values = grainValues ?: buildPaperGrain().also { grainValues = it }
+        val gx = (((x.toInt() % GRAIN_SIZE) + GRAIN_SIZE) % GRAIN_SIZE)
+        val gy = (((y.toInt() % GRAIN_SIZE) + GRAIN_SIZE) % GRAIN_SIZE)
+        return values[gy * GRAIN_SIZE + gx]
+    }
+
+    private fun buildPaperGrain(): FloatArray {
+        val rng = Random(42071)
+        val out = FloatArray(GRAIN_SIZE * GRAIN_SIZE)
+        for (y in 0 until GRAIN_SIZE) {
+            for (x in 0 until GRAIN_SIZE) {
+                val fine = rng.nextFloat()
+                val coarse = (sin(x * 0.19) * cos(y * 0.23) + 1.0).toFloat() * 0.5f
+                val tooth = (fine * 0.72f + coarse * 0.28f).pow(1.35f)
+                out[y * GRAIN_SIZE + x] = 0.52f + tooth * 0.48f
+            }
+        }
+        return out
+    }
+
+    fun getPencilDab(color: Color): ImageBitmap {
+        val key = color.toArgb()
+        pencilDabCache[key]?.let { return it }
+        if (pencilDabCache.size > 24) pencilDabCache.clear()
+
+        val bmp = Bitmap.createBitmap(DAB_SIZE, DAB_SIZE, Bitmap.Config.ARGB_8888)
+        val r = DAB_SIZE / 2f
+        val red = AndroidColor.red(key)
+        val green = AndroidColor.green(key)
+        val blue = AndroidColor.blue(key)
+        val rng = Random(key xor 0x5F3759DF)
+
+        val pixels = IntArray(DAB_SIZE * DAB_SIZE)
+        for (y in 0 until DAB_SIZE) {
+            for (x in 0 until DAB_SIZE) {
+                val dx = (x - r) / r
+                val dy = (y - r) / r
+                val dist = hypot(dx, dy)
+                if (dist >= 1f) continue
+                val falloff = (1f - dist).pow(1.6f)
+                val speckle = if (rng.nextFloat() > 0.18f) (0.45f + 0.55f * rng.nextFloat()) else 0.05f
+                val alpha = (falloff * speckle * 255f).toInt().coerceIn(0, 255)
+                pixels[y * DAB_SIZE + x] = AndroidColor.argb(alpha, red, green, blue)
+            }
+        }
+        bmp.setPixels(pixels, 0, DAB_SIZE, 0, 0, DAB_SIZE, DAB_SIZE)
+        val img = bmp.asImageBitmap()
+        pencilDabCache[key] = img
+        return img
+    }
+}
+
+/**
+ * One-Euro-inspired adaptive exponential smoother for ultra-fluid ink with low latency.
+ */
+class AdaptiveStrokeFilter {
+    private var lastRaw: VlmStrokePoint? = null
+    private var smoothed: VlmStrokePoint? = null
+    private var lastVelocity: Float = 0f
+
+    fun reset() {
+        lastRaw = null
+        smoothed = null
+        lastVelocity = 0f
+    }
+
+    fun filter(
+        x: Float,
+        y: Float,
+        rawPressure: Float,
+        isStylus: Boolean,
+        tiltX: Float = 0f,
+        tiltY: Float = 0f,
+        timeMs: Long = System.currentTimeMillis()
+    ): VlmStrokePoint {
+        var vel = 0f
+        lastRaw?.let { prev ->
+            val dt = (timeMs - prev.timeMs).coerceAtLeast(1L).toFloat()
+            val dist = hypot(x - prev.x, y - prev.y)
+            vel = dist / dt
+        }
+        lastVelocity = lastVelocity * 0.65f + vel * 0.35f
+
+        val pressure = if (isStylus && rawPressure > 0f) {
+            rawPressure.coerceIn(0.06f, 1.0f)
+        } else {
+            val speedNorm = (lastVelocity / 2.2f).coerceIn(0f, 1f)
+            (0.90f - speedNorm * 0.66f).coerceIn(0.18f, 0.94f)
+        }
+
+        val currentRaw = VlmStrokePoint(x, y, pressure, tiltX, tiltY, timeMs)
+        lastRaw = currentRaw
+
+        val prevSmooth = smoothed
+        val next = if (prevSmooth == null) {
+            currentRaw
+        } else {
+            val alpha = (0.34f + lastVelocity * 0.24f).coerceIn(0.34f, 0.86f)
+            VlmStrokePoint(
+                x = prevSmooth.x + (currentRaw.x - prevSmooth.x) * alpha,
+                y = prevSmooth.y + (currentRaw.y - prevSmooth.y) * alpha,
+                pressure = prevSmooth.pressure + (currentRaw.pressure - prevSmooth.pressure) * 0.45f,
+                tiltX = currentRaw.tiltX,
+                tiltY = currentRaw.tiltY,
+                timeMs = currentRaw.timeMs
+            )
+        }
+        smoothed = next
+        return next
+    }
+}
+
+private data class DenseSample(
+    val x: Float,
+    val y: Float,
+    val pressure: Float,
+    val velocity: Float,
+    val tiltX: Float,
+    val tiltY: Float
+)
+
+private fun buildSmoothSamples(raw: List<VlmStrokePoint>, spacing: Float): List<DenseSample> {
+    if (raw.isEmpty()) return emptyList()
+    val safeSpacing = spacing.coerceAtLeast(0.6f)
+    fun toDense(p: VlmStrokePoint, prev: VlmStrokePoint?): DenseSample {
+        val vel = if (prev != null && p.timeMs > prev.timeMs) {
+            hypot(p.x - prev.x, p.y - prev.y) / (p.timeMs - prev.timeMs).coerceAtLeast(1L)
+        } else if (prev != null) {
+            hypot(p.x - prev.x, p.y - prev.y) / 12f
+        } else {
+            0.3f
+        }
+        return DenseSample(p.x, p.y, p.pressure, vel, p.tiltX, p.tiltY)
+    }
+
+    if (raw.size == 1) return listOf(toDense(raw[0], null))
+    val denseRaw = List(raw.size) { i -> toDense(raw[i], if (i > 0) raw[i - 1] else null) }
+    if (denseRaw.size == 2) {
+        return sampleQuad(denseRaw[0], denseRaw[0], denseRaw[1], safeSpacing)
+    }
+
+    val out = ArrayList<DenseSample>(denseRaw.size * 3)
+    var prevMid = DenseSample(
+        x = (denseRaw[0].x + denseRaw[1].x) * 0.5f,
+        y = (denseRaw[0].y + denseRaw[1].y) * 0.5f,
+        pressure = denseRaw[0].pressure,
+        velocity = denseRaw[0].velocity,
+        tiltX = denseRaw[0].tiltX,
+        tiltY = denseRaw[0].tiltY
+    )
+    out.add(denseRaw[0])
+    for (i in 1 until denseRaw.size - 1) {
+        val curr = denseRaw[i]
+        val next = denseRaw[i + 1]
+        val mid = DenseSample(
+            x = (curr.x + next.x) * 0.5f,
+            y = (curr.y + next.y) * 0.5f,
+            pressure = curr.pressure,
+            velocity = curr.velocity,
+            tiltX = curr.tiltX,
+            tiltY = curr.tiltY
+        )
+        val seg = sampleQuad(prevMid, curr, mid, safeSpacing)
+        for (j in 1 until seg.size) out.add(seg[j])
+        prevMid = mid
+    }
+    out.add(denseRaw.last())
+    return out
+}
+
+private fun sampleQuad(p0: DenseSample, p1: DenseSample, p2: DenseSample, spacing: Float): List<DenseSample> {
+    val approxLen = hypot(p1.x - p0.x, p1.y - p0.y) + hypot(p2.x - p1.x, p2.y - p1.y)
+    val steps = (approxLen / spacing).roundToInt().coerceIn(1, 24)
+    val list = ArrayList<DenseSample>(steps + 1)
+    for (i in 0..steps) {
+        val t = i.toFloat() / steps
+        val inv = 1f - t
+        list.add(
+            DenseSample(
+                x = inv * inv * p0.x + 2f * inv * t * p1.x + t * t * p2.x,
+                y = inv * inv * p0.y + 2f * inv * t * p1.y + t * t * p2.y,
+                pressure = inv * p0.pressure + t * p2.pressure,
+                velocity = inv * p0.velocity + t * p2.velocity,
+                tiltX = inv * p0.tiltX + t * p2.tiltX,
+                tiltY = inv * p0.tiltY + t * p2.tiltY
+            )
+        )
+    }
+    return list
+}
+
+/**
+ * Noteshelf-style pixel-accurate template renderer supporting custom column/row counts,
+ * independent X/Y spacing, line thickness, dot radius, individual margins, header zone,
+ * line style (solid/dashed/dotted), and major accent intervals.
  */
 fun DrawScope.drawPageTemplateStyled(
     page: VlmPageJson,
@@ -56,162 +284,175 @@ fun DrawScope.drawPageTemplateStyled(
     val paperColor = parseHexColorSafe(page.paperColorHex, Color(0xFFFAF8F3))
     drawRect(color = paperColor, size = size)
 
-    // Subtle organic paper luminosity gradient so the sheet feels tactile, not flat plastic.
     val isDarkSheet = (paperColor.red * 0.299f + paperColor.green * 0.587f + paperColor.blue * 0.114f) < 0.45f
     drawRect(
-        color = if (isDarkSheet) Color.White.copy(alpha = 0.02f) else Color(0xFF6B5A3E).copy(alpha = 0.018f),
+        color = if (isDarkSheet) Color.White.copy(alpha = 0.02f) else Color(0xFF6B5A3E).copy(alpha = 0.016f),
         size = size
     )
 
+    val cfg = page.templateConfig ?: VlmTemplateConfig(
+        spacingX = page.templateSpacing,
+        spacingY = page.templateSpacing
+    )
     val defaultLine = if (isDarkSheet) Color(0xFF47505E) else Color(0xFFD6D0C4)
     val baseLine = parseHexColorSafe(page.lineColorHex, defaultLine)
     val lineColor = baseLine.copy(alpha = page.lineOpacity.coerceIn(0.1f, 1f))
-    val dotColor = baseLine.copy(alpha = (page.lineOpacity * 1.1f).coerceIn(0.18f, 1f))
-    val marginColor = parseHexColorSafe(page.marginColorHex, AccentTerracottaPrimary).copy(alpha = 0.34f)
+    val dotColor = baseLine.copy(alpha = (page.lineOpacity * 1.12f).coerceIn(0.18f, 1f))
+    val accentLine = parseHexColorSafe(cfg.accentColorHex, AccentSagePrimary).copy(alpha = (page.lineOpacity * 1.1f).coerceIn(0.25f, 1f))
+    val marginColor = parseHexColorSafe(page.marginColorHex, AccentTerracottaPrimary).copy(alpha = 0.40f)
 
     val pageW = page.width
     val pageH = page.height
-    val marginX = pageW * 0.045f
-    val rightX = pageW * 0.955f
-    val topY = pageH * 0.055f
-    val bottomY = pageH * 0.962f
-    val step = page.templateSpacing.coerceIn(20f, 96f)
+    val marginL = cfg.marginLeft.coerceIn(0f, pageW * 0.35f)
+    val marginR = (pageW - cfg.marginRight.coerceIn(0f, pageW * 0.35f)).coerceAtLeast(marginL + 40f)
+    val topY = (cfg.marginTop + cfg.headerHeight).coerceIn(0f, pageH * 0.45f)
+    val bottomY = (pageH - cfg.marginBottom).coerceIn(topY + 40f, pageH)
 
-    fun ruledLines(fromX: Float, toX: Float, fromY: Float, toY: Float, stepY: Float, color: Color, widthPx: Float) {
-        var y = fromY
-        while (y < toY) {
-            drawLine(
-                color = color,
-                start = Offset(fromX * sx, y * sy),
-                end = Offset(toX * sx, y * sy),
-                strokeWidth = widthPx
-            )
-            y += stepY
-        }
+    val usableW = (marginR - marginL).coerceAtLeast(10f)
+    val usableH = (bottomY - topY).coerceAtLeast(10f)
+    val stepX = if (cfg.columns > 1) usableW / (cfg.columns - 1) else cfg.spacingX.coerceIn(10f, 160f)
+    val stepY = if (cfg.rows > 1) usableH / (cfg.rows - 1) else cfg.spacingY.coerceIn(10f, 160f)
+    val strokePx = (cfg.strokeThicknessPx * sx).coerceIn(0.6f, 6f)
+    val pathEff = when (cfg.lineStyle) {
+        VlmLineStyle.SOLID -> null
+        VlmLineStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(strokePx * 6f, strokePx * 4f))
+        VlmLineStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(0.2f, strokePx * 4.5f))
     }
 
-    val strokePx = (1.1f * sx).coerceIn(0.75f, 2.2f)
+    if (cfg.headerHeight > 12f && page.template != PageTemplate.BLANK) {
+        drawLine(
+            color = accentLine.copy(alpha = 0.55f),
+            start = Offset(marginL * sx, (topY - 8f) * sy),
+            end = Offset(marginR * sx, (topY - 8f) * sy),
+            strokeWidth = (strokePx * 1.4f).coerceAtLeast(1.2f)
+        )
+    }
+
+    fun drawHorizontal(y: Float, idx: Int, startX: Float = marginL, endX: Float = marginR) {
+        val isAccent = cfg.accentEveryN > 0 && idx > 0 && idx % cfg.accentEveryN == 0
+        drawLine(
+            color = if (isAccent) accentLine else lineColor,
+            start = Offset(startX * sx, y * sy),
+            end = Offset(endX * sx, y * sy),
+            strokeWidth = if (isAccent) strokePx * 1.55f else strokePx,
+            pathEffect = pathEff
+        )
+    }
+
+    fun drawVertical(x: Float, idx: Int, startY: Float = topY, endY: Float = bottomY) {
+        val isAccent = cfg.accentEveryN > 0 && idx > 0 && idx % cfg.accentEveryN == 0
+        drawLine(
+            color = if (isAccent) accentLine else lineColor.copy(alpha = lineColor.alpha * 0.85f),
+            start = Offset(x * sx, startY * sy),
+            end = Offset(x * sx, endY * sy),
+            strokeWidth = if (isAccent) strokePx * 1.55f else strokePx * 0.9f,
+            pathEffect = pathEff
+        )
+    }
+
     when (page.template) {
         PageTemplate.BLANK -> Unit
         PageTemplate.RULED -> {
-            val startX = if (page.showMargin) marginX + pageW * 0.052f else marginX
-            ruledLines(startX, rightX, topY + step, bottomY, step, lineColor, strokePx)
+            val startX = if (page.showMargin) marginL + pageW * 0.052f else marginL
+            var y = topY
+            var idx = 0
+            while (y <= bottomY + 0.5f && idx < 220) {
+                drawHorizontal(y, idx, startX, marginR)
+                y += stepY; idx++
+            }
             if (page.showMargin) {
-                drawLine(
-                    color = marginColor,
-                    start = Offset(pageW * 0.097f * sx, pageH * 0.032f * sy),
-                    end = Offset(pageW * 0.097f * sx, bottomY * sy),
-                    strokeWidth = strokePx * 1.25f
-                )
+                val mx = marginL + pageW * 0.052f
+                drawLine(marginColor, Offset(mx * sx, cfg.marginTop * 0.6f * sy), Offset(mx * sx, bottomY * sy), strokePx * 1.35f)
             }
         }
         PageTemplate.NARROW_RULED -> {
-            val narrow = step * 0.64f
-            val startX = if (page.showMargin) marginX + pageW * 0.052f else marginX
-            ruledLines(startX, rightX, topY + narrow, bottomY, narrow, lineColor, strokePx * 0.9f)
+            val narrow = (stepY * 0.64f).coerceAtLeast(10f)
+            val startX = if (page.showMargin) marginL + pageW * 0.052f else marginL
+            var y = topY
+            var idx = 0
+            while (y <= bottomY + 0.5f && idx < 280) {
+                drawHorizontal(y, idx, startX, marginR)
+                y += narrow; idx++
+            }
             if (page.showMargin) {
-                drawLine(
-                    color = marginColor,
-                    start = Offset(pageW * 0.097f * sx, pageH * 0.032f * sy),
-                    end = Offset(pageW * 0.097f * sx, bottomY * sy),
-                    strokeWidth = strokePx * 1.2f
-                )
+                val mx = marginL + pageW * 0.052f
+                drawLine(marginColor, Offset(mx * sx, cfg.marginTop * 0.6f * sy), Offset(mx * sx, bottomY * sy), strokePx * 1.25f)
             }
         }
         PageTemplate.GRID -> {
-            var x = marginX
-            while (x <= rightX + 0.5f) {
-                drawLine(
-                    color = lineColor.copy(alpha = lineColor.alpha * 0.8f),
-                    start = Offset(x * sx, topY * sy),
-                    end = Offset(x * sx, bottomY * sy),
-                    strokeWidth = strokePx * 0.8f
-                )
-                x += step
+            var x = marginL; var ix = 0
+            while (x <= marginR + 0.5f && ix < 160) {
+                drawVertical(x, ix); x += stepX; ix++
             }
-            ruledLines(marginX, rightX, topY, bottomY, step, lineColor.copy(alpha = lineColor.alpha * 0.8f), strokePx * 0.8f)
+            var y = topY; var iy = 0
+            while (y <= bottomY + 0.5f && iy < 220) {
+                drawHorizontal(y, iy); y += stepY; iy++
+            }
         }
         PageTemplate.DOTTED -> {
-            val r = (1.6f * sx).coerceIn(1.1f, 3.2f)
-            var y = topY
-            while (y < bottomY) {
-                var x = marginX
-                while (x < rightX) {
+            val r = (cfg.dotRadiusPx * sx).coerceIn(0.8f, 7f)
+            var y = topY; var iy = 0
+            while (y <= bottomY + 0.5f && iy < 200) {
+                var x = marginL; var ix = 0
+                while (x <= marginR + 0.5f && ix < 140) {
+                    val isAccent = cfg.accentEveryN > 0 && ix % cfg.accentEveryN == 0 && iy % cfg.accentEveryN == 0
                     drawCircle(
-                        color = dotColor,
-                        radius = r,
+                        color = if (isAccent) accentLine else dotColor,
+                        radius = if (isAccent) r * 1.35f else r,
                         center = Offset(x * sx, y * sy)
                     )
-                    x += step
+                    x += stepX; ix++
                 }
-                y += step
+                y += stepY; iy++
             }
         }
         PageTemplate.CORNELL -> {
-            val headerY = pageH * 0.105f
-            val cueX = pageW * 0.31f
-            val summaryY = pageH * 0.81f
+            val headerY = (topY + pageH * 0.05f).coerceAtMost(pageH * 0.25f)
+            val cueX = marginL + usableW * 0.28f
+            val summaryY = (bottomY - usableH * 0.16f).coerceAtLeast(headerY + 60f)
             val strong = lineColor.copy(alpha = (lineColor.alpha * 1.25f).coerceAtMost(1f))
-            drawLine(strong, Offset(marginX * sx, headerY * sy), Offset(rightX * sx, headerY * sy), strokePx * 1.45f)
-            drawLine(strong, Offset(cueX * sx, headerY * sy), Offset(cueX * sx, summaryY * sy), strokePx * 1.35f)
-            drawLine(strong, Offset(marginX * sx, summaryY * sy), Offset(rightX * sx, summaryY * sy), strokePx * 1.45f)
-            ruledLines(cueX + pageW * 0.02f, rightX, headerY + step, summaryY - step * 0.35f, step, lineColor, strokePx)
-            ruledLines(marginX, rightX, summaryY + step, bottomY, step, lineColor, strokePx)
-            val r = (1.5f * sx).coerceIn(1f, 2.8f)
-            var cy = headerY + step
-            while (cy < summaryY - step * 0.35f) {
-                drawCircle(dotColor, r, Offset((marginX + pageW * 0.018f) * sx, cy * sy))
-                cy += step
+            drawLine(strong, Offset(marginL * sx, headerY * sy), Offset(marginR * sx, headerY * sy), strokePx * 1.5f)
+            drawLine(strong, Offset(cueX * sx, headerY * sy), Offset(cueX * sx, summaryY * sy), strokePx * 1.4f)
+            drawLine(strong, Offset(marginL * sx, summaryY * sy), Offset(marginR * sx, summaryY * sy), strokePx * 1.5f)
+            var y = headerY + stepY; var idx = 1
+            while (y < summaryY - stepY * 0.25f && idx < 180) {
+                drawHorizontal(y, idx, cueX + pageW * 0.02f, marginR)
+                y += stepY; idx++
+            }
+            var syLine = summaryY + stepY; var sIdx = 1
+            while (syLine <= bottomY && sIdx < 40) {
+                drawHorizontal(syLine, sIdx, marginL, marginR)
+                syLine += stepY; sIdx++
             }
         }
         PageTemplate.CHECKLIST -> {
-            val boxSize = (step * 0.44f)
-            var y = topY + step
-            while (y < bottomY) {
+            val boxSize = (stepY * 0.44f).coerceIn(10f, 32f)
+            var y = topY + stepY; var idx = 1
+            while (y <= bottomY && idx < 160) {
                 drawRoundRect(
                     color = dotColor,
-                    topLeft = Offset(marginX * sx, (y - boxSize * 0.85f) * sy),
+                    topLeft = Offset(marginL * sx, (y - boxSize * 0.85f) * sy),
                     size = Size(boxSize * sx, boxSize * sy),
                     cornerRadius = CornerRadius(4f * sx, 4f * sy),
                     style = Stroke(width = strokePx * 1.15f)
                 )
-                drawLine(
-                    color = lineColor,
-                    start = Offset((marginX + boxSize + pageW * 0.02f) * sx, y * sy),
-                    end = Offset(rightX * sx, y * sy),
-                    strokeWidth = strokePx
-                )
-                y += step * 1.18f
+                drawHorizontal(y, idx, marginL + boxSize + pageW * 0.02f, marginR)
+                y += stepY * 1.14f; idx++
             }
         }
         PageTemplate.ISOMETRIC -> {
-            val isoStep = step * 1.1f
-            val slope = 0.57735f // tan(30 deg)
+            val isoStep = stepX.coerceIn(18f, 120f)
+            val slope = 0.57735f
             val isoColor = lineColor.copy(alpha = lineColor.alpha * 0.65f)
             var y = -pageW
             while (y < pageH + pageW) {
-                drawLine(
-                    color = isoColor,
-                    start = Offset(0f, y * sy),
-                    end = Offset(pageW * sx, (y + pageW * slope) * sy),
-                    strokeWidth = strokePx * 0.75f
-                )
-                drawLine(
-                    color = isoColor,
-                    start = Offset(0f, y * sy),
-                    end = Offset(pageW * sx, (y - pageW * slope) * sy),
-                    strokeWidth = strokePx * 0.75f
-                )
+                drawLine(isoColor, Offset(marginL * sx, y * sy), Offset(marginR * sx, (y + usableW * slope) * sy), strokePx * 0.75f, pathEffect = pathEff)
+                drawLine(isoColor, Offset(marginL * sx, y * sy), Offset(marginR * sx, (y - usableW * slope) * sy), strokePx * 0.75f, pathEffect = pathEff)
                 y += isoStep
             }
-            var x = marginX
-            while (x < rightX) {
-                drawLine(
-                    color = isoColor.copy(alpha = isoColor.alpha * 0.55f),
-                    start = Offset(x * sx, topY * sy),
-                    end = Offset(x * sx, bottomY * sy),
-                    strokeWidth = strokePx * 0.65f
-                )
+            var x = marginL
+            while (x <= marginR) {
+                drawLine(isoColor.copy(alpha = isoColor.alpha * 0.55f), Offset(x * sx, topY * sy), Offset(x * sx, bottomY * sy), strokePx * 0.65f)
                 x += isoStep * 0.866f
             }
         }
@@ -219,13 +460,7 @@ fun DrawScope.drawPageTemplateStyled(
 }
 
 /**
- * High-craft procedural ink renderer:
- * - Fountain: smooth velocity+pressure calligraphic nib ribbon with wet ink core
- * - Ballpoint: midpoint quadratic Bezier silky uniform ink flow
- * - Brush: dramatic tapered ribbon with painterly soft entry/exit
- * - Pencil: multi-pass graphite tooth texture & pressure shading
- * - Highlighter: chisel-tipped multiply blend sitting cleanly behind dark ink
- * - Marker: bold felt-tip dry-edge fiber stroke
+ * High-fidelity procedural ink renderer inspired by the attached Pro Vector Brush Studio engine.
  */
 fun DrawScope.drawRealisticStroke(
     stroke: VlmStroke,
@@ -273,102 +508,134 @@ fun DrawScope.drawRealisticStroke(
 
     when (effectiveStyle) {
         VlmPenStyle.FOUNTAIN -> {
-            // Authentic calligraphic nib: 42° nib angle modulation + velocity thinning + tapered entry/exit
-            val nibAngle = (42.0 * PI / 180.0)
-            val nibCos = cos(nibAngle).toFloat()
-            val nibSin = sin(nibAngle).toFloat()
-            val count = pts.size
-            for (i in 1 until count) {
-                val p0 = pts[i - 1]
-                val p1 = pts[i]
-                val dx = (p1.x - p0.x)
-                val dy = (p1.y - p0.y)
-                val segLen = hypot(dx, dy).coerceAtLeast(0.01f)
-                val dirX = dx / segLen
-                val dirY = dy / segLen
-                // Nib stroke is widest perpendicular to nib slit, sharpest parallel to nib slit.
-                val nibProjection = abs(dirX * (-nibSin) + dirY * nibCos)
-                val nibFactor = 0.62f + 0.68f * nibProjection
-                val speedFactor = (1.18f - (segLen / 72f).coerceIn(0f, 0.58f))
-                val tStart = (i.toFloat() / 3f).coerceIn(0.45f, 1f)
-                val tEnd = ((count - i).toFloat() / 3f).coerceIn(0.42f, 1f)
-                val taper = min(tStart, tEnd)
-                val pressure = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.45f, 1.38f)
-                val segW = (baseW * nibFactor * speedFactor * pressure * taper).coerceAtLeast(0.9f)
-
-                val x0 = p0.x * sx
-                val y0 = p0.y * sy
-                val x1 = p1.x * sx
-                val y1 = p1.y * sy
-
-                // Subtle wet-ink edge feather + saturated core
-                drawLine(
-                    color = finalColor.copy(alpha = 0.18f * alphaMul),
-                    start = Offset(x0, y0),
-                    end = Offset(x1, y1),
-                    strokeWidth = segW * 1.18f,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = finalColor.copy(alpha = 0.96f * alphaMul),
-                    start = Offset(x0, y0),
-                    end = Offset(x1, y1),
-                    strokeWidth = segW,
-                    cap = StrokeCap.Round
+            // High-contrast pressure/velocity tapering + ink pooling + soft flick entry/exit
+            val samples = buildSmoothSamples(pts, max(0.85f, stroke.strokeWidth * 0.14f))
+            val total = samples.size
+            for (i in 0 until total) {
+                val p = samples[i]
+                val edgeTaper = if (total > 8) {
+                    min(i / 4f, (total - 1 - i) / 5f).coerceIn(0.24f, 1f)
+                } else 1f
+                val speedFactor = (1f - p.velocity / 2.8f).coerceIn(0.38f, 1.15f)
+                val dynW = baseW * (0.34f + 1.08f * p.pressure.coerceIn(0.18f, 1.3f)) * speedFactor * edgeTaper
+                val r = max(0.55f, dynW * 0.5f)
+                val poolAlpha = (0.86f + (1f - speedFactor) * 0.14f).coerceIn(0.84f, 1f)
+                drawCircle(
+                    color = finalColor.copy(alpha = poolAlpha * alphaMul),
+                    radius = r,
+                    center = Offset(p.x * sx, p.y * sy)
                 )
             }
         }
 
-        VlmPenStyle.BRUSH -> {
-            val count = pts.size
-            for (i in 1 until count) {
-                val p0 = pts[i - 1]
-                val p1 = pts[i]
-                val segLen = hypot(p1.x - p0.x, p1.y - p0.y)
-                val pressure = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.3f, 1.65f)
-                val velScale = (1.35f - (segLen / 55f).coerceIn(0f, 0.72f))
-                val tStart = (i.toFloat() / 4f).coerceIn(0.25f, 1f)
-                val tEnd = ((count - i).toFloat() / 5f).coerceIn(0.18f, 1f)
-                val segW = (baseW * 1.85f * pressure * velScale * min(tStart, tEnd)).coerceAtLeast(0.9f)
-                drawLine(
-                    color = finalColor.copy(alpha = 0.94f * alphaMul),
-                    start = Offset(p0.x * sx, p0.y * sy),
-                    end = Offset(p1.x * sx, p1.y * sy),
-                    strokeWidth = segW,
-                    cap = StrokeCap.Round
+        VlmPenStyle.BALLPOINT -> {
+            // Crisp uniform oil-ink line with subtle pressure opacity (0.68–1.0)
+            val samples = buildSmoothSamples(pts, max(1.0f, stroke.strokeWidth * 0.18f))
+            for (i in samples.indices) {
+                val p = samples[i]
+                val w = baseW * (0.78f + 0.30f * p.pressure.coerceIn(0.2f, 1.2f))
+                val r = max(0.55f, w * 0.5f)
+                val op = (0.68f + 0.32f * p.pressure.coerceIn(0.15f, 1f)).coerceIn(0.65f, 1f)
+                drawCircle(
+                    color = finalColor.copy(alpha = op * alphaMul),
+                    radius = r,
+                    center = Offset(p.x * sx, p.y * sy)
                 )
             }
         }
 
         VlmPenStyle.PENCIL -> {
-            // Layered graphite paper-grain texture: soft smudge base + fibrous grain core + micro stipple
+            // Real procedural grainy graphite dab bitmap + paper-tooth modulation + tilt shading!
+            val dab = BrushTextureCache.getPencilDab(finalColor)
+            val spacing = max(1.2f, stroke.strokeWidth * 0.24f)
+            val samples = buildSmoothSamples(pts, spacing)
+            val srcSize = IntSize(dab.width, dab.height)
+
+            for (i in samples.indices) {
+                val p = samples[i]
+                val tiltMag = hypot(p.tiltX, p.tiltY)
+                val isShading = tiltMag > 24f
+                val tiltBoost = if (isShading) 1f + (tiltMag - 24f) / 45f else 1f
+                val grainMod = BrushTextureCache.paperGrainAt(p.x, p.y)
+                val diameter = max(3f, baseW * (0.95f + 0.55f * p.pressure.coerceIn(0.25f, 1.25f)) * tiltBoost)
+                val alpha = ((0.18f + 0.32f * p.pressure.coerceIn(0.2f, 1f)) * grainMod).coerceIn(0.10f, 0.56f) * alphaMul
+                val cx = p.x * sx
+                val cy = p.y * sy
+
+                val rotDeg = if (isShading) {
+                    Math.toDegrees(atan2(p.tiltY.toDouble(), p.tiltX.toDouble())).toFloat()
+                } else {
+                    ((i * 57.3f) % 360f)
+                }
+                val dstW = if (isShading) diameter * 1.44f else diameter
+                val dstH = if (isShading) diameter * 0.84f else diameter
+
+                rotate(degrees = rotDeg, pivot = Offset(cx, cy)) {
+                    drawImage(
+                        image = dab,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = srcSize,
+                        dstOffset = IntOffset((cx - dstW * 0.5f).toInt(), (cy - dstH * 0.5f).toInt()),
+                        dstSize = IntSize(dstW.toInt().coerceAtLeast(2), dstH.toInt().coerceAtLeast(2)),
+                        alpha = alpha
+                    )
+                }
+            }
+        }
+
+        VlmPenStyle.CALLIGRAPHY -> {
+            // Fixed-angle chisel nib rotated oval stamping (adjustable nibAngleDeg 0-90°)
+            val angleDeg = stroke.nibAngleDeg.coerceIn(0f, 90f)
+            val samples = buildSmoothSamples(pts, max(0.75f, stroke.strokeWidth * 0.12f))
+            for (i in samples.indices) {
+                val p = samples[i]
+                val w = baseW * (1.28f + 0.88f * p.pressure.coerceIn(0.25f, 1.2f))
+                val h = max(1.1f, baseW * 0.18f)
+                val cx = p.x * sx
+                val cy = p.y * sy
+                rotate(degrees = -angleDeg, pivot = Offset(cx, cy)) {
+                    drawOval(
+                        color = finalColor.copy(alpha = 0.96f * alphaMul),
+                        topLeft = Offset(cx - w * 0.5f, cy - h * 0.5f),
+                        size = Size(w, h)
+                    )
+                }
+            }
+        }
+
+        VlmPenStyle.MAGIC -> {
+            // Ephemeral glowing neon halo + luminous white-tinted inner core
             val path = buildSmoothPath()
             drawPath(
                 path = path,
-                color = finalColor.copy(alpha = 0.14f * alphaMul),
-                style = Stroke(width = baseW * 1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                color = finalColor.copy(alpha = 0.24f * alphaMul),
+                style = Stroke(width = baseW * 2.35f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             drawPath(
                 path = path,
-                color = finalColor.copy(alpha = 0.42f * alphaMul),
-                style = Stroke(
-                    width = baseW * 0.95f,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(baseW * 0.7f, baseW * 0.25f, baseW * 1.3f, baseW * 0.2f))
-                )
+                color = finalColor.copy(alpha = 0.55f * alphaMul),
+                style = Stroke(width = baseW * 1.45f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
-            // Deterministic paper-tooth stipple dots along stroke
-            val seedHash = stroke.id.hashCode()
-            for (i in pts.indices step 1) {
-                val p = pts[i]
-                val pr = p.pressure.coerceIn(0.35f, 1.4f)
-                val jx = (((i * 37 + seedHash) and 0x1F) / 31f - 0.5f) * baseW * 0.85f
-                val jy = (((i * 73 + seedHash) and 0x1F) / 31f - 0.5f) * baseW * 0.85f
+            drawPath(
+                path = path,
+                color = Color.White.copy(alpha = 0.92f * alphaMul),
+                style = Stroke(width = max(1.4f, baseW * 0.42f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        VlmPenStyle.BRUSH -> {
+            val samples = buildSmoothSamples(pts, max(0.95f, stroke.strokeWidth * 0.16f))
+            val total = samples.size
+            for (i in 0 until total) {
+                val p = samples[i]
+                val velScale = (1.35f - (p.velocity * 0.45f).coerceIn(0f, 0.72f))
+                val tStart = (i.toFloat() / 5f).coerceIn(0.24f, 1f)
+                val tEnd = ((total - i).toFloat() / 6f).coerceIn(0.18f, 1f)
+                val r = max(0.7f, (baseW * 0.92f * p.pressure.coerceIn(0.3f, 1.5f) * velScale * min(tStart, tEnd)))
                 drawCircle(
-                    color = finalColor.copy(alpha = (0.35f + 0.3f * pr) * alphaMul),
-                    radius = (baseW * 0.26f * pr).coerceAtLeast(0.7f),
-                    center = Offset(p.x * sx + jx, p.y * sy + jy)
+                    color = finalColor.copy(alpha = 0.94f * alphaMul),
+                    radius = r,
+                    center = Offset(p.x * sx, p.y * sy)
                 )
             }
         }
@@ -377,7 +644,7 @@ fun DrawScope.drawRealisticStroke(
             drawPath(
                 path = buildSmoothPath(),
                 color = finalColor,
-                style = Stroke(width = baseW * 1.05f, cap = StrokeCap.Square, join = StrokeJoin.Round),
+                style = Stroke(width = baseW * 1.08f, cap = StrokeCap.Square, join = StrokeJoin.Round),
                 alpha = (if (isDarkPaper) 0.34f else 0.38f) * alphaMul,
                 blendMode = if (isDarkPaper) BlendMode.SrcOver else BlendMode.Multiply
             )
@@ -385,7 +652,6 @@ fun DrawScope.drawRealisticStroke(
 
         VlmPenStyle.MARKER -> {
             val path = buildSmoothPath()
-            // Broad felt-tip outer bleed + saturated inner core
             drawPath(
                 path = path,
                 color = finalColor.copy(alpha = 0.28f * alphaMul),
@@ -393,7 +659,7 @@ fun DrawScope.drawRealisticStroke(
             )
             drawPath(
                 path = path,
-                color = finalColor.copy(alpha = 0.86f * alphaMul),
+                color = finalColor.copy(alpha = 0.88f * alphaMul),
                 style = Stroke(width = baseW * 1.12f, cap = StrokeCap.Square, join = StrokeJoin.Round)
             )
         }
@@ -423,38 +689,49 @@ fun DrawScope.drawRealisticStroke(
                 )
             )
         }
-
-        VlmPenStyle.BALLPOINT -> {
-            val path = buildSmoothPath()
-            drawPath(
-                path = path,
-                color = finalColor.copy(alpha = 0.96f * alphaMul),
-                style = Stroke(width = baseW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        }
     }
 
     if (isSelected) {
         drawPath(
             path = buildSmoothPath(),
-            color = AccentSagePrimary.copy(alpha = 0.55f),
-            style = Stroke(width = baseW + 6f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            color = AccentSagePrimary.copy(alpha = 0.50f),
+            style = Stroke(width = baseW + 7f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 
     if (stroke.audioRefId != null) {
         val start = pts.first()
         drawCircle(
-            color = AccentTerracottaPrimary.copy(alpha = 0.85f * alphaMul),
-            radius = (3.4f * sx).coerceAtLeast(3f),
+            color = AccentTerracottaPrimary.copy(alpha = 0.9f * alphaMul),
+            radius = (3.8f * sx).coerceAtLeast(3f),
             center = Offset(start.x * sx, start.y * sy)
         )
     }
 }
 
 /**
- * Snaps a stroke point onto the active ruler's straight writing edge when within snap radius.
+ * Snaps a straight line endpoint magnetically to 0°, 45°, 90°, 135°, 180° when within ~5°.
  */
+fun snapLineEndpointWithAngleHint(start: VlmStrokePoint, end: VlmStrokePoint): VlmStrokePoint {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    val dist = hypot(dx, dy)
+    if (dist < 12f) return end
+    val deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    val snapTargets = floatArrayOf(-180f, -135f, -90f, -45f, 0f, 45f, 90f, 135f, 180f)
+    val best = snapTargets.minByOrNull { abs(it - deg) } ?: return end
+    return if (abs(best - deg) <= 5.0f) {
+        val rad = Math.toRadians(best.toDouble())
+        VlmStrokePoint(
+            x = start.x + (cos(rad) * dist).toFloat(),
+            y = start.y + (sin(rad) * dist).toFloat(),
+            pressure = end.pressure
+        )
+    } else {
+        end
+    }
+}
+
 fun snapPointToRuler(point: Offset, ruler: RulerState, snapThreshold: Float = 38f): Offset {
     if (!ruler.visible) return point
     val rad = Math.toRadians(ruler.angleDeg.toDouble())
@@ -483,9 +760,40 @@ fun snapPointToRuler(point: Offset, ruler: RulerState, snapThreshold: Float = 38
     }
 }
 
+private fun rdpSimplify(pts: List<VlmStrokePoint>, epsilon: Float): List<VlmStrokePoint> {
+    if (pts.size < 3) return pts
+    var maxDist = 0f
+    var index = 0
+    val start = pts.first()
+    val end = pts.last()
+    for (i in 1 until pts.lastIndex) {
+        val d = distancePointToSegment(pts[i].x, pts[i].y, start.x, start.y, end.x, end.y)
+        if (d > maxDist) {
+            maxDist = d
+            index = i
+        }
+    }
+    return if (maxDist > epsilon) {
+        val left = rdpSimplify(pts.subList(0, index + 1), epsilon)
+        val right = rdpSimplify(pts.subList(index, pts.size), epsilon)
+        left.dropLast(1) + right
+    } else {
+        listOf(start, end)
+    }
+}
+
+private fun distancePointToSegment(px: Float, py: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
+    val dx = x2 - x1
+    val dy = y2 - y1
+    val lenSq = dx * dx + dy * dy
+    if (lenSq < 1e-4f) return hypot(px - x1, py - y1)
+    val t = (((px - x1) * dx + (py - y1) * dy) / lenSq).coerceIn(0f, 1f)
+    return hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+}
+
 /**
- * Recognizes common geometric shapes when the user holds briefly at the end of a stroke
- * or draws with the Shape tool. Returns null if the stroke looks like freehand writing.
+ * Multi-pass geometric shape recognizer supporting:
+ * Line, Arrow, Circle, Ellipse, Rectangle/Square, Triangle, Diamond, and Pentagon/Hexagon.
  */
 fun recognizeShapePoints(raw: List<VlmStrokePoint>): List<VlmStrokePoint>? {
     if (raw.size < 4) return null
@@ -493,64 +801,103 @@ fun recognizeShapePoints(raw: List<VlmStrokePoint>): List<VlmStrokePoint>? {
     val last = raw.last()
     val directDist = hypot(last.x - first.x, last.y - first.y)
     var pathLen = 0f
-    var minX = Float.MAX_VALUE
-    var maxX = Float.MIN_VALUE
-    var minY = Float.MAX_VALUE
-    var maxY = Float.MIN_VALUE
+    var minX = Float.MAX_VALUE; var maxX = Float.MIN_VALUE
+    var minY = Float.MAX_VALUE; var maxY = Float.MIN_VALUE
     for (i in raw.indices) {
         val p = raw[i]
-        if (p.x < minX) minX = p.x
-        if (p.x > maxX) maxX = p.x
-        if (p.y < minY) minY = p.y
-        if (p.y > maxY) maxY = p.y
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
         if (i > 0) pathLen += hypot(p.x - raw[i - 1].x, p.y - raw[i - 1].y)
     }
-    if (pathLen < 36f) return null
+    if (pathLen < 30f) return null
 
-    // 1. Straight line check
-    if (directDist / pathLen > 0.88f) {
-        return listOf(first, last)
+    // 1. Straight line (with magnetic angle hint)
+    if (directDist / pathLen > 0.87f) {
+        return listOf(first, snapLineEndpointWithAngleHint(first, last))
     }
 
     val boxW = (maxX - minX).coerceAtLeast(1f)
     val boxH = (maxY - minY).coerceAtLeast(1f)
-    val cx = (minX + maxX) / 2f
-    val cy = (minY + maxY) / 2f
-    val rx = boxW / 2f
-    val ry = boxH / 2f
-    val closedDist = hypot(last.x - first.x, last.y - first.y)
-    val isClosed = closedDist < max(boxW, boxH) * 0.34f
+    val maxDim = max(boxW, boxH)
+    val cx = (minX + maxX) * 0.5f
+    val cy = (minY + maxY) * 0.5f
+    val rx = boxW * 0.5f
+    val ry = boxH * 0.5f
+    val isClosed = directDist < maxDim * 0.36f
 
-    if (isClosed && max(boxW, boxH) > 40f) {
-        // Measure radial consistency to classify ellipse/circle vs rectangle/triangle
+    if (isClosed && maxDim > 38f) {
         val radii = raw.map { hypot((it.x - cx) / rx, (it.y - cy) / ry) }
         val avgR = radii.average().toFloat()
         val stdDev = sqrt(radii.map { (it - avgR) * (it - avgR) }.average()).toFloat()
 
-        if (stdDev < 0.16f) {
-            // Smooth circle / ellipse
-            val count = 48
-            val circular = abs(rx - ry) / max(rx, ry) < 0.2f
-            val finalRx = if (circular) (rx + ry) / 2f else rx
-            val finalRy = if (circular) (rx + ry) / 2f else ry
+        // 2. Circle / Ellipse
+        if (stdDev < 0.14f) {
+            val count = 52
+            val isCircle = abs(rx - ry) / max(rx, ry) < 0.22f
+            val frx = if (isCircle) (rx + ry) * 0.5f else rx
+            val fry = if (isCircle) (rx + ry) * 0.5f else ry
             return List(count + 1) { i ->
                 val a = (2.0 * PI * i / count)
                 VlmStrokePoint(
-                    x = cx + (cos(a) * finalRx).toFloat(),
-                    y = cy + (sin(a) * finalRy).toFloat(),
+                    x = cx + (cos(a) * frx).toFloat(),
+                    y = cy + (sin(a) * fry).toFloat(),
                     pressure = 1f
                 )
             }
         }
 
-        // Check if points hug bounding box edges -> Rectangle
-        val edgeThreshold = max(boxW, boxH) * 0.14f
+        // 3. Corner count via RDP simplification
+        val simplified = rdpSimplify(raw, epsilon = maxDim * 0.085f).let {
+            if (it.size > 2 && hypot(it.first().x - it.last().x, it.first().y - it.last().y) < maxDim * 0.22f) it.dropLast(1) else it
+        }
+
+        // 3a. Triangle (3 corners)
+        if (simplified.size == 3) {
+            return listOf(simplified[0], simplified[1], simplified[2], simplified[0])
+        }
+
+        // 3b. Quad -> Diamond vs Rectangle/Square
+        if (simplified.size == 4) {
+            val nearEdgeMid = simplified.count { p ->
+                (abs(p.x - cx) < boxW * 0.24f && (abs(p.y - minY) < boxH * 0.22f || abs(p.y - maxY) < boxH * 0.22f)) ||
+                    (abs(p.y - cy) < boxH * 0.24f && (abs(p.x - minX) < boxW * 0.22f || abs(p.x - maxX) < boxW * 0.22f))
+            }
+            return if (nearEdgeMid >= 3) {
+                listOf(
+                    VlmStrokePoint(cx, minY),
+                    VlmStrokePoint(maxX, cy),
+                    VlmStrokePoint(cx, maxY),
+                    VlmStrokePoint(minX, cy),
+                    VlmStrokePoint(cx, minY)
+                )
+            } else {
+                listOf(
+                    VlmStrokePoint(minX, minY),
+                    VlmStrokePoint(maxX, minY),
+                    VlmStrokePoint(maxX, maxY),
+                    VlmStrokePoint(minX, maxY),
+                    VlmStrokePoint(minX, minY)
+                )
+            }
+        }
+
+        // 3c. Pentagon / Hexagon
+        if (simplified.size in 5..6) {
+            val sides = simplified.size
+            val r = (rx + ry) * 0.5f
+            return List(sides + 1) { i ->
+                val a = -PI / 2.0 + 2.0 * PI * i / sides
+                VlmStrokePoint(cx + (cos(a) * r).toFloat(), cy + (sin(a) * r).toFloat(), 1f)
+            }
+        }
+
+        // Fallback edge-hug rectangle check
+        val edgeThreshold = maxDim * 0.14f
         val onBoxRatio = raw.count { p ->
             abs(p.x - minX) < edgeThreshold || abs(p.x - maxX) < edgeThreshold ||
                 abs(p.y - minY) < edgeThreshold || abs(p.y - maxY) < edgeThreshold
         }.toFloat() / raw.size
-
-        if (onBoxRatio > 0.72f) {
+        if (onBoxRatio > 0.68f) {
             return listOf(
                 VlmStrokePoint(minX, minY),
                 VlmStrokePoint(maxX, minY),
@@ -559,28 +906,16 @@ fun recognizeShapePoints(raw: List<VlmStrokePoint>): List<VlmStrokePoint>? {
                 VlmStrokePoint(minX, minY)
             )
         }
-
-        // Fallback closed shape -> Triangle pointing up
-        return listOf(
-            VlmStrokePoint(cx, minY),
-            VlmStrokePoint(maxX, maxY),
-            VlmStrokePoint(minX, maxY),
-            VlmStrokePoint(cx, minY)
-        )
     }
-
     return null
 }
 
 fun buildPresetShapePoints(shape: String, x0: Float, y0: Float, x1: Float, y1: Float): List<VlmStrokePoint> {
-    val minX = min(x0, x1)
-    val maxX = max(x0, x1)
-    val minY = min(y0, y1)
-    val maxY = max(y0, y1)
-    val cx = (minX + maxX) / 2f
-    val cy = (minY + maxY) / 2f
-    val rx = ((maxX - minX) / 2f).coerceAtLeast(10f)
-    val ry = ((maxY - minY) / 2f).coerceAtLeast(10f)
+    val minX = min(x0, x1); val maxX = max(x0, x1)
+    val minY = min(y0, y1); val maxY = max(y0, y1)
+    val cx = (minX + maxX) * 0.5f; val cy = (minY + maxY) * 0.5f
+    val rx = ((maxX - minX) * 0.5f).coerceAtLeast(10f)
+    val ry = ((maxY - minY) * 0.5f).coerceAtLeast(10f)
     return when (shape) {
         "LINE" -> listOf(VlmStrokePoint(x0, y0), VlmStrokePoint(x1, y1))
         "ARROW" -> {
@@ -591,64 +926,71 @@ fun buildPresetShapePoints(shape: String, x0: Float, y0: Float, x1: Float, y1: F
             val rightX = x1 - (headLen * cos(angle + 0.5)).toFloat()
             val rightY = y1 - (headLen * sin(angle + 0.5)).toFloat()
             listOf(
-                VlmStrokePoint(x0, y0),
-                VlmStrokePoint(x1, y1),
-                VlmStrokePoint(leftX, leftY),
-                VlmStrokePoint(x1, y1),
+                VlmStrokePoint(x0, y0), VlmStrokePoint(x1, y1),
+                VlmStrokePoint(leftX, leftY), VlmStrokePoint(x1, y1),
                 VlmStrokePoint(rightX, rightY)
             )
         }
         "RECT" -> listOf(
-            VlmStrokePoint(minX, minY),
-            VlmStrokePoint(maxX, minY),
-            VlmStrokePoint(maxX, maxY),
-            VlmStrokePoint(minX, maxY),
+            VlmStrokePoint(minX, minY), VlmStrokePoint(maxX, minY),
+            VlmStrokePoint(maxX, maxY), VlmStrokePoint(minX, maxY),
             VlmStrokePoint(minX, minY)
         )
+        "CIRCLE" -> List(53) { i ->
+            val a = (2.0 * PI * i / 52)
+            VlmStrokePoint(cx + (cos(a) * rx).toFloat(), cy + (sin(a) * ry).toFloat(), 1f)
+        }
         "TRIANGLE" -> listOf(
-            VlmStrokePoint(cx, minY),
-            VlmStrokePoint(maxX, maxY),
-            VlmStrokePoint(minX, maxY),
+            VlmStrokePoint(cx, minY), VlmStrokePoint(maxX, maxY),
+            VlmStrokePoint(minX, maxY), VlmStrokePoint(cx, minY)
+        )
+        "DIAMOND" -> listOf(
+            VlmStrokePoint(cx, minY), VlmStrokePoint(maxX, cy),
+            VlmStrokePoint(cx, maxY), VlmStrokePoint(minX, cy),
             VlmStrokePoint(cx, minY)
         )
-        else -> List(49) { i ->
-            val a = 2.0 * PI * i / 48
-            VlmStrokePoint(cx + (cos(a) * rx).toFloat(), cy + (sin(a) * ry).toFloat())
-        }
+        else -> listOf(
+            VlmStrokePoint(minX, minY), VlmStrokePoint(maxX, minY),
+            VlmStrokePoint(maxX, maxY), VlmStrokePoint(minX, maxY),
+            VlmStrokePoint(minX, minY)
+        )
     }
 }
 
-fun isPointInPolygon(x: Float, y: Float, polygon: List<VlmStrokePoint>): Boolean {
-    if (polygon.size < 3) return false
+fun isPointInPolygon(x: Float, y: Float, poly: List<Offset>): Boolean {
+    if (poly.size < 3) return false
     var inside = false
-    var j = polygon.lastIndex
-    for (i in polygon.indices) {
-        val xi = polygon[i].x
-        val yi = polygon[i].y
-        val xj = polygon[j].x
-        val yj = polygon[j].y
-        val intersect = ((yi > y) != (yj > y)) &&
-            (x < (xj - xi) * (y - yi) / ((yj - yi).takeIf { abs(it) > 0.0001f } ?: 0.0001f) + xi)
+    var j = poly.lastIndex
+    for (i in poly.indices) {
+        val xi = poly[i].x; val yi = poly[i].y
+        val xj = poly[j].x; val yj = poly[j].y
+        val intersect = ((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) + 1e-6f) + xi)
         if (intersect) inside = !inside
         j = i
     }
     return inside
 }
 
+fun strokeMatchesLasso(stroke: VlmStroke, poly: List<Offset>): Boolean {
+    if (stroke.points.isEmpty() || poly.size < 3) return false
+    val step = max(1, stroke.points.size / 36)
+    var inside = 0; var tested = 0
+    for (i in stroke.points.indices step step) {
+        tested++
+        if (isPointInPolygon(stroke.points[i].x, stroke.points[i].y, poly)) inside++
+    }
+    return tested > 0 && inside.toFloat() / tested >= 0.35f
+}
+
 fun computeStrokesBounds(strokes: List<VlmStroke>): Rect? {
-    var minX = Float.MAX_VALUE
-    var minY = Float.MAX_VALUE
-    var maxX = Float.MIN_VALUE
-    var maxY = Float.MIN_VALUE
-    var found = false
+    if (strokes.isEmpty()) return null
+    var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+    var maxX = Float.MIN_VALUE; var maxY = Float.MIN_VALUE
     strokes.forEach { s ->
         s.points.forEach { p ->
-            found = true
-            if (p.x < minX) minX = p.x
-            if (p.x > maxX) maxX = p.x
-            if (p.y < minY) minY = p.y
-            if (p.y > maxY) maxY = p.y
+            if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y
+            if (p.x > maxX) maxX = p.x; if (p.y > maxY) maxY = p.y
         }
     }
-    return if (found) Rect(minX, minY, maxX, maxY) else null
+    return if (minX <= maxX && minY <= maxY) Rect(minX, minY, maxX, maxY) else null
 }

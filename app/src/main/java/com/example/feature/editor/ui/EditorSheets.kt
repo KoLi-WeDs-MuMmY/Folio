@@ -59,6 +59,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,8 +74,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.database.CustomTemplateEntity
 import com.example.core.database.PageTemplate
+import com.example.core.vlm.VlmBgFitMode
 import com.example.core.vlm.VlmLayer
+import com.example.core.vlm.VlmLineStyle
+import com.example.core.vlm.VlmPackageManager
 import com.example.core.vlm.VlmPageJson
+import com.example.core.vlm.VlmTemplateConfig
 import com.example.core.vlm.VlmTextBox
 import com.example.feature.editor.engine.drawPageTemplateStyled
 import com.example.feature.editor.engine.drawRealisticStroke
@@ -85,29 +90,18 @@ import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
 import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioSheetShell(
     onDismiss: () -> Unit,
+    accentColor: Color = VellumTheme.palette.sageActive,
     content: @Composable () -> Unit
 ) {
-    val palette = VellumTheme.palette
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.bottomSheetSurface,
-        contentColor = palette.primaryInk,
-        scrimColor = Color.Black.copy(alpha = 0.68f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    com.example.ui.components.FrostedFloatingDialog(
+        onDismiss = onDismiss,
+        accentColor = accentColor,
+        maxWidth = 560.dp
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-        ) {
-            content()
-        }
+        content()
     }
 }
 
@@ -341,7 +335,16 @@ fun TemplateBuilderBottomSheet(
     currentTitle: String,
     currentPage: VlmPageJson,
     customTemplates: List<CustomTemplateEntity>,
-    onApplyBuiltIn: (title: String, template: PageTemplate, spacing: Float, paperHex: String, lineHex: String, lineOpacity: Float, showMargin: Boolean) -> Unit,
+    onApplyBuiltIn: (
+        title: String,
+        template: PageTemplate,
+        spacing: Float,
+        paperHex: String,
+        lineHex: String,
+        lineOpacity: Float,
+        showMargin: Boolean,
+        templateConfig: VlmTemplateConfig
+    ) -> Unit,
     onApplyCustom: (CustomTemplateEntity) -> Unit,
     onSaveCustom: (CustomTemplateEntity) -> Unit,
     onDeleteCustom: (String) -> Unit,
@@ -350,14 +353,61 @@ fun TemplateBuilderBottomSheet(
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
+    val initCfg = currentPage.templateConfig ?: VlmTemplateConfig(
+        spacingX = currentPage.templateSpacing,
+        spacingY = currentPage.templateSpacing
+    )
+
     var titleText by remember(currentTitle) { mutableStateOf(currentTitle) }
     var templateName by remember { mutableStateOf("") }
     var selectedTemplate by remember { mutableStateOf(currentPage.template) }
-    var spacing by remember { mutableFloatStateOf(currentPage.templateSpacing) }
     var paperHex by remember { mutableStateOf(currentPage.paperColorHex) }
     var lineHex by remember { mutableStateOf(currentPage.lineColorHex ?: "#CFC8B8") }
     var lineOpacity by remember { mutableFloatStateOf(currentPage.lineOpacity) }
     var showMargin by remember { mutableStateOf(currentPage.showMargin) }
+
+    // Noteshelf-style pixel-by-pixel template configuration
+    var columns by remember { mutableIntStateOf(initCfg.columns) }
+    var rows by remember { mutableIntStateOf(initCfg.rows) }
+    var spacingX by remember { mutableFloatStateOf(initCfg.spacingX) }
+    var spacingY by remember { mutableFloatStateOf(initCfg.spacingY) }
+    var strokeThicknessPx by remember { mutableFloatStateOf(initCfg.strokeThicknessPx) }
+    var dotRadiusPx by remember { mutableFloatStateOf(initCfg.dotRadiusPx) }
+    var marginTop by remember { mutableFloatStateOf(initCfg.marginTop) }
+    var marginBottom by remember { mutableFloatStateOf(initCfg.marginBottom) }
+    var marginLeft by remember { mutableFloatStateOf(initCfg.marginLeft) }
+    var marginRight by remember { mutableFloatStateOf(initCfg.marginRight) }
+    var headerHeight by remember { mutableFloatStateOf(initCfg.headerHeight) }
+    var lineStyle by remember { mutableStateOf(initCfg.lineStyle) }
+    var accentEveryN by remember { mutableIntStateOf(initCfg.accentEveryN) }
+    var accentColorHex by remember { mutableStateOf(initCfg.accentColorHex) }
+    var bgFitMode by remember { mutableStateOf(initCfg.bgFitMode) }
+    var bgOpacity by remember { mutableFloatStateOf(initCfg.bgOpacity) }
+
+    val currentConfig = remember(
+        columns, rows, spacingX, spacingY, strokeThicknessPx, dotRadiusPx,
+        marginTop, marginBottom, marginLeft, marginRight, headerHeight,
+        lineStyle, accentEveryN, accentColorHex, bgFitMode, bgOpacity
+    ) {
+        VlmTemplateConfig(
+            columns = columns,
+            rows = rows,
+            spacingX = spacingX,
+            spacingY = spacingY,
+            strokeThicknessPx = strokeThicknessPx,
+            dotRadiusPx = dotRadiusPx,
+            marginTop = marginTop,
+            marginBottom = marginBottom,
+            marginLeft = marginLeft,
+            marginRight = marginRight,
+            headerHeight = headerHeight,
+            lineStyle = lineStyle,
+            accentEveryN = accentEveryN,
+            accentColorHex = accentColorHex,
+            bgFitMode = bgFitMode,
+            bgOpacity = bgOpacity
+        )
+    }
 
     val paperSwatches = listOf(
         "#FAF8F3" to "Cream",
@@ -368,32 +418,34 @@ fun TemplateBuilderBottomSheet(
         "#1E222A" to "Night",
         "#101216" to "AMOLED"
     )
-    val lineSwatches = listOf("#CFC8B8", "#94A3B8", "#7EB396", "#4A6B8A", "#B06756", "#374151")
+    val lineSwatches = listOf("#CFC8B8", "#94A3B8", "#7EB396", "#4A6B8A", "#B06756", "#374151", "#60A5FA")
 
-    val previewPage = remember(selectedTemplate, spacing, paperHex, lineHex, lineOpacity, showMargin) {
+    val previewPage = remember(selectedTemplate, paperHex, lineHex, lineOpacity, showMargin, currentConfig) {
         VlmPageJson(
             width = 1000f,
             height = 1294f,
             template = selectedTemplate,
-            templateSpacing = spacing,
+            templateSpacing = currentConfig.spacingY,
             paperColorHex = paperHex,
             lineColorHex = lineHex,
             lineOpacity = lineOpacity,
-            showMargin = showMargin
+            showMargin = showMargin,
+            templateConfig = currentConfig
         )
     }
 
-    StudioSheetShell(onDismiss = onDismiss) {
+    StudioSheetShell(onDismiss = onDismiss, accentColor = Color(0xFF7EB396)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(620.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Templates & Page Setup",
+                text = "Noteshelf Template Studio",
                 style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
                 color = palette.primaryInk
             )
@@ -406,7 +458,7 @@ fun TemplateBuilderBottomSheet(
                 modifier = Modifier.fillMaxWidth().testTag("template_title_input")
             )
 
-            // Live Preview + Import BG button
+            // Live Pixel Preview + Background Import
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -414,10 +466,10 @@ fun TemplateBuilderBottomSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(104.dp)
+                        .width(108.dp)
                         .aspectRatio(0.77f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.5.dp, palette.sageBorder, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.5.dp, palette.sageBorder, RoundedCornerShape(12.dp))
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val sx = size.width / previewPage.width
@@ -433,15 +485,32 @@ fun TemplateBuilderBottomSheet(
                     ) {
                         Icon(Icons.Outlined.Image, null, tint = palette.sageActive, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Import Background Image", color = palette.primaryInk, maxLines = 1)
+                        Text("Import Background", color = palette.primaryInk, maxLines = 1)
                     }
                     if (currentPage.bgImageAsset != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VlmBgFitMode.entries.forEach { mode ->
+                                val active = bgFitMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) palette.sageChipBg else palette.cardSurface)
+                                        .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(8.dp))
+                                        .clickable { bgFitMode = mode }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
+                                }
+                            }
+                        }
+                        TemplateSliderRow("BG Opacity ${(bgOpacity * 100).toInt()}%", bgOpacity, 0.15f..1f) { bgOpacity = it }
                         OutlinedButton(
                             onClick = onClearBackgroundImage,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                            modifier = Modifier.fillMaxWidth().height(40.dp)
                         ) {
-                            Text("Remove Background Image", color = AccentTerracottaPrimary)
+                            Text("Remove Background Image", color = AccentTerracottaPrimary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -449,7 +518,7 @@ fun TemplateBuilderBottomSheet(
 
             // Saved Custom Templates
             if (customTemplates.isNotEmpty()) {
-                Text("Your Custom Templates", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                Text("Saved Presets", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -457,7 +526,7 @@ fun TemplateBuilderBottomSheet(
                     customTemplates.forEach { tpl ->
                         Column(
                             modifier = Modifier
-                                .width(100.dp)
+                                .width(104.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(palette.cardSurface)
                                 .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
@@ -499,7 +568,7 @@ fun TemplateBuilderBottomSheet(
             }
 
             // Ruling Pattern Selector
-            Text("Pattern", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+            Text("Base Pattern", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -526,6 +595,80 @@ fun TemplateBuilderBottomSheet(
                 }
             }
 
+            // Exact Grid / Dot Count (0 = Auto)
+            Text("Exact Grid / Line Count (0 = Auto)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+            TemplateSliderRow(
+                label = if (columns == 0) "Columns Auto" else "Columns $columns",
+                value = columns.toFloat(),
+                range = 0f..40f
+            ) { columns = it.toInt().let { v -> if (v in 1..3) 4 else v } }
+            TemplateSliderRow(
+                label = if (rows == 0) "Rows Auto" else "Rows $rows",
+                value = rows.toFloat(),
+                range = 0f..60f
+            ) { rows = it.toInt().let { v -> if (v in 1..3) 4 else v } }
+
+            // Independent X/Y Spacing in px
+            Text("Pixel Spacing & Stroke Geometry", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+            TemplateSliderRow("Spacing X ${spacingX.toInt()}px", spacingX, 14f..120f) { spacingX = it }
+            TemplateSliderRow("Spacing Y ${spacingY.toInt()}px", spacingY, 14f..120f) { spacingY = it }
+            TemplateSliderRow("Line Thick ${"%.1f".format(strokeThicknessPx)}px", strokeThicknessPx, 0.5f..5f) { strokeThicknessPx = it }
+            TemplateSliderRow("Dot Radius ${"%.1f".format(dotRadiusPx)}px", dotRadiusPx, 0.8f..6f) { dotRadiusPx = it }
+            TemplateSliderRow("Opacity ${(lineOpacity * 100).toInt()}%", lineOpacity, 0.12f..1f) { lineOpacity = it }
+
+            // Line Style (Solid / Dashed / Dotted) & Major Accent every Nth line
+            Text("Line Style & Major Accent", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VlmLineStyle.entries.forEach { st ->
+                    val active = lineStyle == st
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) palette.sageChipBg else palette.cardSurface)
+                            .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(10.dp))
+                            .clickable { lineStyle = st }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(st.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Accent Nth:", style = MaterialTheme.typography.labelSmall, color = palette.secondaryInk)
+                listOf(0, 2, 4, 5, 8, 10).forEach { n ->
+                    val active = accentEveryN == n
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) palette.sageChipBg else palette.cardSurface)
+                            .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(8.dp))
+                            .clickable { accentEveryN = n }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(if (n == 0) "Off" else "$n", style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
+                    }
+                }
+            }
+
+            // Individual Margins & Header Zone (in px)
+            Text("Margins & Header Zone (px)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+            TemplateSliderRow("Top ${marginTop.toInt()}px", marginTop, 0f..220f) { marginTop = it }
+            TemplateSliderRow("Bottom ${marginBottom.toInt()}px", marginBottom, 0f..220f) { marginBottom = it }
+            TemplateSliderRow("Left ${marginLeft.toInt()}px", marginLeft, 0f..200f) { marginLeft = it }
+            TemplateSliderRow("Right ${marginRight.toInt()}px", marginRight, 0f..200f) { marginRight = it }
+            TemplateSliderRow("Header ${headerHeight.toInt()}px", headerHeight, 0f..240f) { headerHeight = it }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Show Margin Line", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk, modifier = Modifier.weight(1f))
+                Switch(checked = showMargin, onCheckedChange = { showMargin = it })
+            }
+
             // Paper Color Swatches
             Text("Paper Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
             Row(
@@ -550,7 +693,7 @@ fun TemplateBuilderBottomSheet(
             }
 
             // Line Color Swatches
-            Text("Line Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+            Text("Line & Accent Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 lineSwatches.forEach { hex ->
                     val active = lineHex.equals(hex, ignoreCase = true)
@@ -561,23 +704,12 @@ fun TemplateBuilderBottomSheet(
                             .clip(CircleShape)
                             .background(parseHexColorSafe(hex, Color.Gray))
                             .border(if (active) 2.5.dp else 1.dp, if (active) palette.sageActive else palette.cardBorder, CircleShape)
-                            .clickable { lineHex = hex }
+                            .clickable {
+                                lineHex = hex
+                                accentColorHex = hex
+                            }
                     )
                 }
-            }
-
-            // Spacing & Opacity sliders
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Spacing ${spacing.toInt()}pt", style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily), color = palette.secondaryInk, modifier = Modifier.width(108.dp))
-                Slider(value = spacing, onValueChange = { spacing = it }, valueRange = 22f..88f, modifier = Modifier.weight(1f))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Line ${(lineOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium.copy(fontFamily = VellumMonoFamily), color = palette.secondaryInk, modifier = Modifier.width(108.dp))
-                Slider(value = lineOpacity, onValueChange = { lineOpacity = it }, valueRange = 0.15f..1f, modifier = Modifier.weight(1f))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show Margin Line", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk, modifier = Modifier.weight(1f))
-                Switch(checked = showMargin, onCheckedChange = { showMargin = it })
             }
 
             // Save Custom Template Row
@@ -585,7 +717,7 @@ fun TemplateBuilderBottomSheet(
                 OutlinedTextField(
                     value = templateName,
                     onValueChange = { templateName = it },
-                    placeholder = { Text("Custom template name") },
+                    placeholder = { Text("Save preset name...") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -600,8 +732,9 @@ fun TemplateBuilderBottomSheet(
                                 paperColorHex = paperHex,
                                 lineColorHex = lineHex,
                                 lineOpacity = lineOpacity,
-                                spacing = spacing,
-                                showMargin = showMargin
+                                spacing = spacingY,
+                                showMargin = showMargin,
+                                advancedConfigJson = VlmPackageManager.serializeTemplateConfig(currentConfig)
                             )
                         )
                         templateName = ""
@@ -615,16 +748,41 @@ fun TemplateBuilderBottomSheet(
 
             Button(
                 onClick = {
-                    onApplyBuiltIn(titleText, selectedTemplate, spacing, paperHex, lineHex, lineOpacity, showMargin)
+                    onApplyBuiltIn(titleText, selectedTemplate, spacingY, paperHex, lineHex, lineOpacity, showMargin, currentConfig)
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = palette.sageAccent),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("apply_template_button")
             ) {
-                Text("Apply to Current Page", color = Color(0xFFF5F5F7))
+                Text("Apply Template to Page", color = Color(0xFFF5F5F7))
             }
         }
+    }
+}
+
+@Composable
+private fun TemplateSliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    val palette = VellumTheme.palette
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+            color = palette.secondaryInk,
+            modifier = Modifier.width(120.dp)
+        )
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(thumbColor = palette.sageActive, activeTrackColor = palette.sageAccent),
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

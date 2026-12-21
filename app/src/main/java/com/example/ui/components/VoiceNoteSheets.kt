@@ -216,41 +216,13 @@ fun VoiceRecorderBottomSheet(
     val accent = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
 
-    ModalBottomSheet(
-        onDismissRequest = {
+    FrostedFloatingDialog(
+        onDismiss = {
             releaseRecorderSafely(discardFile = true)
             onDismiss()
         },
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = palette.bottomSheetSurface,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.25.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, palette.specularTop, Color.Transparent)
-                            )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.cardBorder)
-                )
-            }
-        }
+        accentColor = if (isRecording) palette.errorRed else accent,
+        maxWidth = 480.dp
     ) {
         Column(
             modifier = Modifier
@@ -586,38 +558,10 @@ fun VoicePlayerBottomSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = palette.bottomSheetSurface,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.25.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, palette.specularTop, Color.Transparent)
-                            )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.cardBorder)
-                )
-            }
-        }
+    FrostedFloatingDialog(
+        onDismiss = onDismiss,
+        accentColor = accent,
+        maxWidth = 480.dp
     ) {
         Column(
             modifier = Modifier

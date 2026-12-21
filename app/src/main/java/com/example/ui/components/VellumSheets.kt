@@ -78,62 +78,20 @@ import com.example.ui.theme.VellumTheme
  * Used exclusively for "+ New" item creation and "Empty Trash" confirmation.
  * (Folder/file long-press actions live in FloatingItemOptionsPopover beside the pressed card.)
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VellumBottomSheetShell(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val palette = VellumTheme.palette
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.bottomSheetSurface,
-        contentColor = palette.primaryInk,
-        scrimColor = Color.Black.copy(alpha = if (palette.isDark) 0.78f else 0.44f),
-        shape = sheetShape,
-        dragHandle = null
+    FrostedFloatingDialog(
+        onDismiss = onDismiss,
+        maxWidth = 520.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawWithContent {
-                    drawContent()
-                    val r = 28.dp.toPx().coerceAtMost(size.width * 0.3f)
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.85f),
-                                Color.Transparent
-                            )
-                        ),
-                        start = Offset(r, 1.dp.toPx()),
-                        end = Offset((size.width - r).coerceAtLeast(r), 1.dp.toPx()),
-                        strokeWidth = 1.2.dp.toPx()
-                    )
-                }
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(bottom = 18.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.cardBorder
-                        )
-                )
-            }
             content()
         }
     }

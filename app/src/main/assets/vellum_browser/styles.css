@@ -552,8 +552,10 @@ body.vellum-size-4 .vellum-files-grid {
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
 }
 
-.folder-3d:hover {
-  transform: perspective(680px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-3px);
+@media (hover: hover) and (pointer: fine) {
+  .folder-3d:hover {
+    transform: perspective(680px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-3px);
+  }
 }
 
 .folder-3d.is-armed {
@@ -697,16 +699,22 @@ body.vellum-size-4 .vellum-files-grid {
   transform: perspective(520px) rotateX(-5deg);
   transform-origin: bottom center;
   overflow: hidden;
-  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.4);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.4);
-  background: linear-gradient(180deg, var(--pocket-top, rgba(46, 52, 62, 0.42)) 0%, var(--pocket-mid, rgba(22, 25, 31, 0.80)) 46%, var(--pocket-bot, rgba(10, 12, 16, 0.96)) 100%);
-  border: 1px solid var(--border-tint, rgba(255, 255, 255, 0.14));
-  border-top: 1px solid var(--specular-top, rgba(255, 255, 255, 0.22));
+  backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.55);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.55);
+  background:
+    radial-gradient(ellipse 74% 78% at 50% 38%,
+      rgba(var(--content-glow-rgb, 148, 163, 184), var(--content-glow-alpha, 0.28)) 0%,
+      rgba(var(--content-glow-rgb, 148, 163, 184), calc(var(--content-glow-alpha, 0.28) * 0.34)) 48%,
+      rgba(10, 12, 16, 0) 84%),
+    linear-gradient(180deg, rgba(20, 24, 30, 0.56) 0%, rgba(12, 14, 19, 0.86) 54%, rgba(7, 9, 13, 0.97) 100%);
+  border: 1px solid rgba(var(--content-glow-rgb, 255, 255, 255), 0.16);
+  border-top: 1.25px solid rgba(var(--content-glow-rgb, 255, 255, 255), var(--edge-glow-alpha, 0.52));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 16px 30px -8px rgba(0, 0, 0, 0.82);
-  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 260ms ease, box-shadow 260ms ease;
+    inset 0 1px 0 rgba(var(--content-glow-rgb, 255, 255, 255), 0.38),
+    inset 0 0 28px rgba(var(--content-glow-rgb, 148, 163, 184), calc(var(--content-glow-alpha, 0.24) * 0.35)),
+    0 -3px 16px -4px rgba(var(--content-glow-rgb, 148, 163, 184), calc(var(--edge-glow-alpha, 0.42) * 0.65)),
+    0 16px 32px -8px rgba(0, 0, 0, 0.88);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 260ms ease, box-shadow 260ms ease, background 300ms ease;
 }
 
 .folder-front-glass::before {
@@ -716,9 +724,9 @@ body.vellum-size-4 .vellum-files-grid {
   border-radius: inherit;
   pointer-events: none;
   z-index: 0;
-  background: transparent;
+  background: radial-gradient(ellipse 68% 58% at 50% 24%, rgba(var(--content-glow-rgb, 148, 163, 184), calc(var(--content-glow-alpha, 0.22) * 0.55)) 0%, transparent 74%);
+  transition: opacity 280ms ease;
 }
-
 
 body.vellum-size-1 .folder-3d { max-width: 190px; }
 body.vellum-size-2 .folder-3d { max-width: 208px; }
@@ -728,12 +736,14 @@ body.vellum-size-1 .folder-front-glass { padding: 14px 15px; }
 body.vellum-size-2 .folder-front-glass { padding: 15px 17px; }
 body.vellum-size-4 .folder-front-glass { padding: 17px 19px; }
 
-.folder-3d:hover .folder-front-glass {
-  transform: perspective(520px) rotateX(-10deg) translateY(2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.30),
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 16px 32px -6px rgba(0, 0, 0, 0.9);
+@media (hover: hover) and (pointer: fine) {
+  .folder-3d:hover .folder-front-glass {
+    transform: perspective(520px) rotateX(-10deg) translateY(2px);
+    box-shadow:
+      inset 0 1px 0 rgba(var(--content-glow-rgb, 255, 255, 255), 0.48),
+      0 -4px 20px -4px rgba(var(--content-glow-rgb, 148, 163, 184), 0.55),
+      0 18px 34px -6px rgba(0, 0, 0, 0.92);
+  }
 }
 .folder-3d.is-open .folder-front-glass {
   transform: perspective(520px) rotateX(-16deg) translateY(4px);
@@ -788,26 +798,28 @@ body.vellum-size-4 .folder-front-glass { padding: 17px 19px; }
   border-color: rgba(255, 255, 255, 0.80);
 }
 .vellum-light .folder-front-glass {
-  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(1.35);
-  background: linear-gradient(180deg, var(--pocket-light-top, rgba(255, 255, 255, 0.42)) 0%, rgba(246, 248, 251, 0.82) 52%, rgba(252, 253, 255, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.82);
-  border-top: 1px solid rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.32);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 22px)) saturate(1.32);
+  background:
+    radial-gradient(ellipse 76% 74% at 50% 42%,
+      rgba(var(--content-glow-rgb, 148, 163, 184), calc(var(--content-glow-alpha, 0.14) * 0.48)) 0%,
+      rgba(255, 255, 255, 0.62) 52%,
+      rgba(255, 255, 255, 0.88) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(15, 23, 42, 0.04),
-    0 14px 28px -8px rgba(15, 23, 42, 0.11),
-    0 4px 10px -2px rgba(15, 23, 42, 0.04);
+    0 18px 34px -10px rgba(15, 23, 42, 0.18),
+    0 6px 14px -4px rgba(15, 23, 42, 0.08);
 }
 .vellum-light .folder-front-glass::before {
-  background: transparent;
+  background: radial-gradient(ellipse 70% 60% at 50% 45%, rgba(var(--content-glow-rgb, 148, 163, 184), 0.12) 0%, rgba(255, 255, 255, 0) 76%);
 }
-.vellum-light .folder-3d:hover .folder-front-glass {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(255, 255, 255, 0.5),
-    0 14px 30px -6px rgba(15, 23, 42, 0.13),
-    0 4px 10px -2px rgba(15, 23, 42, 0.05);
+@media (hover: hover) and (pointer: fine) {
+  .vellum-light .folder-3d:hover .folder-front-glass {
+    box-shadow:
+      0 20px 38px -8px rgba(15, 23, 42, 0.22),
+      0 8px 16px -4px rgba(15, 23, 42, 0.10);
+  }
 }
 .vellum-light .folder-title { color: #111318; }
 .vellum-light .folder-count { color: rgba(17, 19, 24, 0.65); }
@@ -857,15 +869,24 @@ body.vellum-size-4 .cute-file-card {
   aspect-ratio: 4 / 5;
 }
 
-.cute-file-card:hover,
-.cute-file-card.is-armed {
-  transform: perspective(700px) rotateX(var(--tilt-x, 2deg)) rotateY(var(--tilt-y, -2deg)) rotate(0deg) translateY(-5px);
+@media (hover: hover) and (pointer: fine) {
+  .cute-file-card:hover {
+    transform: perspective(700px) rotateX(var(--tilt-x, 2deg)) rotateY(var(--tilt-y, -2deg)) rotate(0deg) translateY(-5px);
+  }
+  .cute-file-card:hover .cute-stack-1 {
+    transform: translate(4.5px, 4px) rotate(2.1deg);
+  }
+  .cute-file-card:hover .cute-stack-2 {
+    transform: translate(9px, 8px) rotate(4.2deg);
+  }
 }
-.cute-file-card:hover .cute-stack-1,
+
+.cute-file-card.is-armed {
+  transform: perspective(700px) rotateX(var(--tilt-x, 2deg)) rotateY(var(--tilt-y, -2deg)) rotate(0deg) translateY(-5px) scale(1.02);
+}
 .cute-file-card.is-armed .cute-stack-1 {
   transform: translate(4.5px, 4px) rotate(2.1deg);
 }
-.cute-file-card:hover .cute-stack-2,
 .cute-file-card.is-armed .cute-stack-2 {
   transform: translate(9px, 8px) rotate(4.2deg);
 }

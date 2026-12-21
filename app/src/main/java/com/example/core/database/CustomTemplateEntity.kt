@@ -15,5 +15,6 @@ data class CustomTemplateEntity(
     val showMargin: Boolean = true,
     val marginColorHex: String = "#B06756",
     val backgroundImagePath: String? = null,
+    val advancedConfigJson: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )

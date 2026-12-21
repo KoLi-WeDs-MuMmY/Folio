@@ -190,6 +190,19 @@ object VlmThumbnailRenderer {
                     }
                     canvas.drawRoundRect(rect, 8f, 8f, imgPlaceholder)
                 }
+                is VlmEmbed.WebClip -> {
+                    val rect = RectF(
+                        embed.x * scaleX,
+                        embed.y * scaleY,
+                        (embed.x + embed.width) * scaleX,
+                        (embed.y + 72f) * scaleY
+                    )
+                    val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#E3EDF7")
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawRoundRect(rect, 8f, 8f, clipPaint)
+                }
                 is VlmEmbed.Unknown -> Unit
             }
         }

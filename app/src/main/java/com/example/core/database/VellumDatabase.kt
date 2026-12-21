@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PageEntity::class,
         CustomTemplateEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(VellumTypeConverters::class)
@@ -59,6 +59,12 @@ abstract class VellumDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE custom_templates ADD COLUMN advancedConfigJson TEXT")
+            }
+        }
+
         fun getInstance(context: Context): VellumDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -66,7 +72,7 @@ abstract class VellumDatabase : RoomDatabase() {
                     VellumDatabase::class.java,
                     "vellum_library.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
