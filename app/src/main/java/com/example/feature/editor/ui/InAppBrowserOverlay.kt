@@ -6,6 +6,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -32,9 +34,12 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AddLink
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,11 +60,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +83,8 @@ import kotlin.math.roundToInt
 enum class BrowserPresentationMode {
     HIDDEN,
     FLOATING,
-    SPLIT
+    SPLIT,
+    SPLIT_NOTE
 }
 
 private fun normalizeUrlOrSearch(input: String): String {
@@ -87,8 +96,8 @@ private fun normalizeUrlOrSearch(input: String): String {
 }
 
 /**
- * Real-internet Android WebView browser pane usable both inside a floating draggable/resizable
- * window AND inside a split view with a variable draggable divider.
+ * Sleek Freenotes-inspired real-internet Android WebView browser pane usable both inside
+ * a true hovering floating window AND inside a variable split pane with swap support.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -98,15 +107,19 @@ fun VellumBrowserPane(
     onToggleMode: () -> Unit,
     onInsertWebClip: (title: String, url: String) -> Unit,
     onClose: () -> Unit,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
+    onSwapSplit: (() -> Unit)? = null,
     isDraggingOrResizing: Boolean = false,
     dragHeaderModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val palette = VellumTheme.palette
     val context = LocalContext.current
-    var currentUrl by remember { mutableStateOf(normalizeUrlOrSearch(initialUrl)) }
-    var addressText by remember { mutableStateOf(currentUrl) }
-    var pageTitle by remember { mutableStateOf("Web Browser") }
+    val homeUrl = remember(initialUrl) { normalizeUrlOrSearch(initialUrl) }
+    var currentUrl by remember { mutableStateOf(homeUrl) }
+    var addressText by remember { mutableStateOf(homeUrl) }
+    var pageTitle by remember { mutableStateOf("Browser") }
     var progress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -117,7 +130,7 @@ fun VellumBrowserPane(
     val quickBookmarks = remember {
         listOf(
             "Wikipedia" to "https://en.wikipedia.org",
-            "Google Scholar" to "https://scholar.google.com",
+            "Scholar" to "https://scholar.google.com",
             "Khan Academy" to "https://www.khanacademy.org",
             "Google" to "https://www.google.com"
         )
@@ -132,118 +145,151 @@ fun VellumBrowserPane(
         }
     }
 
-    val shape = if (isFloating) RoundedCornerShape(20.dp) else RoundedCornerShape(0.dp)
-    val barBg = if (palette.isDark) {
-        Brush.horizontalGradient(listOf(Color(0xFF1A212C), Color(0xFF11161E)))
+    val shape = when {
+        isFloating && !isFullscreen -> RoundedCornerShape(22.dp)
+        isFloating && isFullscreen -> RoundedCornerShape(14.dp)
+        else -> RoundedCornerShape(0.dp)
+    }
+    val chromeBg = if (palette.isDark) {
+        Brush.verticalGradient(
+            listOf(Color(0xFF1E2634).copy(alpha = 0.96f), Color(0xFF141A24).copy(alpha = 0.96f))
+        )
     } else {
-        Brush.horizontalGradient(listOf(Color(0xFFF4F7FB), Color(0xFFEAF0F7)))
+        Brush.verticalGradient(
+            listOf(Color(0xFFF8FAFC).copy(alpha = 0.97f), Color(0xFFEEF2F7).copy(alpha = 0.97f))
+        )
+    }
+    val outerBorder = if (palette.isDark) {
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.24f), Color(0xFF60A5FA).copy(alpha = 0.26f), Color.White.copy(alpha = 0.10f))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.92f), Color(0xFF94A3B8).copy(alpha = 0.35f))
+        )
     }
 
     Column(
         modifier = modifier
-            .shadow(if (isFloating) 22.dp else 0.dp, shape, ambientColor = Color(0xFF60A5FA).copy(alpha = 0.25f))
+            .then(
+                if (isFloating) {
+                    Modifier
+                        .shadow(
+                            elevation = 30.dp,
+                            shape = shape,
+                            ambientColor = if (palette.isDark) Color(0xFF3B82F6).copy(alpha = 0.38f) else Color(0xFF0F172A).copy(alpha = 0.26f),
+                            spotColor = if (palette.isDark) Color.Black.copy(alpha = 0.85f) else Color(0xFF0F172A).copy(alpha = 0.28f)
+                        )
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = shape,
+                            ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.7f else 0.14f)
+                        )
+                } else Modifier
+            )
             .clip(shape)
-            .background(if (palette.isDark) Color(0xFF0E1218) else Color.White)
-            .border(
-                width = if (isFloating) 1.dp else 0.dp,
-                color = if (palette.isDark) Color(0xFF60A5FA).copy(alpha = 0.35f) else palette.cardBorder,
-                shape = shape
+            .background(if (palette.isDark) Color(0xFF0D1117) else Color.White)
+            .then(
+                if (isFloating) Modifier.border(width = 1.2.dp, brush = outerBorder, shape = shape)
+                else Modifier
             )
     ) {
-        // Header + Navigation Chrome (also drag handle when floating)
+        // True floating pill header + single sleek compact navigation bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(barBg)
+                .background(chromeBg)
                 .then(dragHeaderModifier)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(top = if (isFloating) 6.dp else 4.dp, bottom = 5.dp, start = 6.dp, end = 6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isFloating) {
+            if (isFloating) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Box(
                         modifier = Modifier
-                            .padding(start = 6.dp, end = 4.dp)
-                            .width(28.dp)
+                            .width(38.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(palette.secondaryInk.copy(alpha = 0.45f))
+                            .background(
+                                if (palette.isDark) Color.White.copy(alpha = 0.28f)
+                                else Color(0xFF64748B).copy(alpha = 0.36f)
+                            )
                     )
-                }
-                Text(
-                    text = pageTitle.ifBlank { "Browser" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.primaryInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-                )
-                IconButton(
-                    onClick = { onInsertWebClip(pageTitle.ifBlank { currentUrl }, currentUrl) },
-                    modifier = Modifier.testTag("browser_insert_clip_button")
-                ) {
-                    Icon(Icons.Outlined.AddLink, "Insert link into note", tint = palette.sageActive, modifier = Modifier.size(18.dp))
-                }
-                IconButton(
-                    onClick = { showBookmarks = !showBookmarks },
-                    modifier = Modifier.testTag("browser_bookmarks_button")
-                ) {
-                    Icon(Icons.Outlined.BookmarkBorder, "Bookmarks", tint = palette.secondaryInk, modifier = Modifier.size(18.dp))
-                }
-                IconButton(
-                    onClick = onToggleMode,
-                    modifier = Modifier.testTag("browser_toggle_mode_button")
-                ) {
-                    Icon(
-                        imageVector = if (isFloating) Icons.Outlined.VerticalSplit else Icons.Outlined.OpenInFull,
-                        contentDescription = if (isFloating) "Switch to Split View" else "Switch to Floating Window",
-                        tint = Color(0xFF60A5FA),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.testTag("browser_close_button")
-                ) {
-                    Icon(Icons.Outlined.Close, "Close browser", tint = palette.secondaryInk, modifier = Modifier.size(18.dp))
                 }
             }
 
+            // Single sleek Freenotes-style compact nav row
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                IconButton(
+                CompactBrowserIconButton(
+                    onClick = {
+                        currentUrl = homeUrl
+                        addressText = homeUrl
+                        webViewRef?.loadUrl(homeUrl)
+                    },
+                    description = "Home",
+                    testTag = "browser_home_button"
+                ) {
+                    Icon(Icons.Outlined.Home, "Home", tint = palette.primaryInk, modifier = Modifier.size(17.dp))
+                }
+                CompactBrowserIconButton(
                     onClick = { webViewRef?.goBack() },
-                    enabled = canGoBack
+                    enabled = canGoBack,
+                    description = "Back",
+                    testTag = "browser_back_button"
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = if (canGoBack) palette.primaryInk else palette.secondaryInk.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        "Back",
+                        tint = if (canGoBack) palette.primaryInk else palette.secondaryInk.copy(alpha = 0.32f),
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
-                IconButton(
+                CompactBrowserIconButton(
                     onClick = { webViewRef?.goForward() },
-                    enabled = canGoForward
+                    enabled = canGoForward,
+                    description = "Forward",
+                    testTag = "browser_forward_button"
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward", tint = if (canGoForward) palette.primaryInk else palette.secondaryInk.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.AutoMirrored.Outlined.ArrowForward,
+                        "Forward",
+                        tint = if (canGoForward) palette.primaryInk else palette.secondaryInk.copy(alpha = 0.32f),
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
+
+                // Rounded URL pill with inline lock + reload icon right inside
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (palette.isDark) Color(0xFF0A0D12) else Color.White)
-                        .border(1.dp, palette.cardBorder, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp),
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (palette.isDark) Color(0xFF0A0D13).copy(alpha = 0.92f)
+                            else Color.White.copy(alpha = 0.95f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (palette.isDark) Color.White.copy(alpha = 0.12f) else palette.cardBorder,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .padding(start = 10.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        Icons.Outlined.Lock,
+                        imageVector = Icons.Outlined.Lock,
                         contentDescription = null,
-                        tint = if (currentUrl.startsWith("https://")) palette.sageActive else palette.secondaryInk,
-                        modifier = Modifier.size(13.dp)
+                        tint = if (currentUrl.startsWith("https://")) Color(0xFF34D399) else palette.secondaryInk,
+                        modifier = Modifier.size(12.dp)
                     )
                     BasicTextField(
                         value = addressText,
@@ -254,18 +300,95 @@ fun VellumBrowserPane(
                             fontSize = 11.sp,
                             color = palette.primaryInk
                         ),
-                        cursorBrush = SolidColor(palette.sageActive),
+                        cursorBrush = SolidColor(Color(0xFF60A5FA)),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = {
                             val target = normalizeUrlOrSearch(addressText)
                             currentUrl = target
                             webViewRef?.loadUrl(target)
                         }),
-                        modifier = Modifier.weight(1f).testTag("browser_url_input")
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("browser_url_input")
+                    )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { webViewRef?.reload() }
+                            .testTag("browser_reload_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.Refresh,
+                            contentDescription = "Reload",
+                            tint = palette.secondaryInk,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                CompactBrowserIconButton(
+                    onClick = { showBookmarks = !showBookmarks },
+                    description = "Bookmarks",
+                    testTag = "browser_bookmarks_button"
+                ) {
+                    Icon(
+                        Icons.Outlined.BookmarkBorder,
+                        "Bookmarks",
+                        tint = if (showBookmarks) Color(0xFF60A5FA) else palette.secondaryInk,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-                IconButton(onClick = { webViewRef?.reload() }) {
-                    Icon(Icons.Outlined.Refresh, "Reload", tint = palette.primaryInk, modifier = Modifier.size(18.dp))
+                CompactBrowserIconButton(
+                    onClick = { onInsertWebClip(pageTitle.ifBlank { currentUrl }, currentUrl) },
+                    description = "Insert link into note",
+                    testTag = "browser_insert_clip_button"
+                ) {
+                    Icon(Icons.Outlined.AddLink, "Insert link into note", tint = palette.sageActive, modifier = Modifier.size(16.dp))
+                }
+                if (onSwapSplit != null) {
+                    CompactBrowserIconButton(
+                        onClick = onSwapSplit,
+                        description = "Swap split panes",
+                        testTag = "browser_swap_split_button"
+                    ) {
+                        Icon(Icons.Outlined.SwapHoriz, "Swap panes", tint = palette.primaryInk, modifier = Modifier.size(17.dp))
+                    }
+                }
+                CompactBrowserIconButton(
+                    onClick = onToggleMode,
+                    description = if (isFloating) "Switch to Split View" else "Switch to Floating Window",
+                    testTag = "browser_toggle_mode_button"
+                ) {
+                    Icon(
+                        imageVector = if (isFloating) Icons.Outlined.VerticalSplit else Icons.Outlined.OpenInFull,
+                        contentDescription = if (isFloating) "Split View" else "Floating Window",
+                        tint = Color(0xFF60A5FA),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                if (isFloating && onToggleFullscreen != null) {
+                    CompactBrowserIconButton(
+                        onClick = onToggleFullscreen,
+                        description = if (isFullscreen) "Restore floating size" else "Expand browser",
+                        testTag = "browser_fullscreen_button"
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Outlined.CloseFullscreen else Icons.Outlined.OpenInFull,
+                            contentDescription = if (isFullscreen) "Restore" else "Expand",
+                            tint = palette.primaryInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                CompactBrowserIconButton(
+                    onClick = onClose,
+                    description = "Close browser",
+                    testTag = "browser_close_button"
+                ) {
+                    Icon(Icons.Outlined.Close, "Close", tint = palette.secondaryInk, modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -273,7 +396,9 @@ fun VellumBrowserPane(
         if (isLoading) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
-                modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp),
                 color = Color(0xFF60A5FA),
                 trackColor = Color.Transparent
             )
@@ -283,16 +408,21 @@ fun VellumBrowserPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (palette.isDark) Color(0xFF141A24) else Color(0xFFEEF3FA))
+                    .background(if (palette.isDark) Color(0xFF131923) else Color(0xFFEEF3FA))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 quickBookmarks.forEach { (label, url) ->
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = palette.sageChipBg,
+                        color = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .border(
+                                0.75.dp,
+                                if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.cardBorder,
+                                RoundedCornerShape(999.dp)
+                            )
                             .clickable {
                                 currentUrl = url
                                 addressText = url
@@ -304,6 +434,8 @@ fun VellumBrowserPane(
                             text = label,
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.primaryInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -312,7 +444,11 @@ fun VellumBrowserPane(
         }
 
         // Live real-internet Android WebView (+ transparent drag/resize shield!)
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
             AndroidView(
                 factory = {
                     WebView(context).apply {
@@ -363,7 +499,6 @@ fun VellumBrowserPane(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            // Transparent drag shield stops WebView from stealing pointer events during drag/resize
             if (isDraggingOrResizing) {
                 Box(
                     modifier = Modifier
@@ -383,9 +518,30 @@ fun VellumBrowserPane(
     }
 }
 
+@Composable
+private fun CompactBrowserIconButton(
+    onClick: () -> Unit,
+    description: String,
+    testTag: String,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .width(34.dp)
+            .height(34.dp)
+            .testTag(testTag)
+    ) {
+        content()
+    }
+}
+
 /**
  * Floating draggable + ALL 4 corners AND ALL 4 edges (8-handle) resizable browser window
- * with transparent WebView touch shield while dragging or resizing (Requirement #13).
+ * with expand/restore fullscreen toggle, deep floating elevation, and transparent WebView drag shield.
  */
 @Composable
 fun FloatingBrowserWindow(
@@ -396,18 +552,21 @@ fun FloatingBrowserWindow(
     onInsertWebClip: (title: String, url: String) -> Unit,
     onClose: () -> Unit
 ) {
-    val minW = 280f
+    val palette = VellumTheme.palette
+    val minW = 300f
     val minH = 260f
-    var offsetX by remember { mutableFloatStateOf(24f) }
-    var offsetY by remember { mutableFloatStateOf(24f) }
-    var winW by remember { mutableFloatStateOf((maxWidthPx * 0.48f).coerceIn(320f, 640f)) }
-    var winH by remember { mutableFloatStateOf((maxHeightPx * 0.72f).coerceIn(340f, 760f)) }
+    var offsetX by remember { mutableFloatStateOf((maxWidthPx * 0.44f).coerceAtLeast(18f)) }
+    var offsetY by remember { mutableFloatStateOf(26f) }
+    var winW by remember { mutableFloatStateOf((maxWidthPx * 0.50f).coerceIn(330f, 700f)) }
+    var winH by remember { mutableFloatStateOf((maxHeightPx * 0.72f).coerceIn(360f, 780f)) }
+    var isFullscreen by remember { mutableStateOf(false) }
     var isDraggingOrResizing by remember { mutableStateOf(false) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val edgeThickDp = 14.dp
-    val cornerDp = 24.dp
+    val cornerDp = 26.dp
 
     fun resize(dxLeft: Float = 0f, dxRight: Float = 0f, dyTop: Float = 0f, dyBottom: Float = 0f) {
+        if (isFullscreen) return
         var newX = offsetX
         var newY = offsetY
         var newW = winW
@@ -433,20 +592,28 @@ fun FloatingBrowserWindow(
         offsetX = newX; offsetY = newY; winW = newW; winH = newH
     }
 
+    val effX = if (isFullscreen) 12f else offsetX.coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
+    val effY = if (isFullscreen) 12f else offsetY.coerceIn(0f, (maxHeightPx - winH).coerceAtLeast(0f))
+    val effW = if (isFullscreen) (maxWidthPx - 24f).coerceAtLeast(minW) else winW
+    val effH = if (isFullscreen) (maxHeightPx - 24f).coerceAtLeast(minH) else winH
+
     Box(
         modifier = Modifier
-            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .width(with(density) { winW.toDp() })
-            .height(with(density) { winH.toDp() })
+            .offset { IntOffset(effX.roundToInt(), effY.roundToInt()) }
+            .width(with(density) { effW.toDp() })
+            .height(with(density) { effH.toDp() })
     ) {
         VellumBrowserPane(
             initialUrl = initialUrl,
             isFloating = true,
+            isFullscreen = isFullscreen,
+            onToggleFullscreen = { isFullscreen = !isFullscreen },
             onToggleMode = onSwitchToSplit,
             onInsertWebClip = onInsertWebClip,
             onClose = onClose,
             isDraggingOrResizing = isDraggingOrResizing,
-            dragHeaderModifier = Modifier.pointerInput(maxWidthPx, maxHeightPx) {
+            dragHeaderModifier = Modifier.pointerInput(maxWidthPx, maxHeightPx, isFullscreen) {
+                if (isFullscreen) return@pointerInput
                 detectDragGestures(
                     onDragStart = { isDraggingOrResizing = true },
                     onDragEnd = { isDraggingOrResizing = false },
@@ -461,117 +628,121 @@ fun FloatingBrowserWindow(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Edge handles: Left, Right, Top, Bottom
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .width(edgeThickDp)
-                .height(with(density) { (winH - 48f).coerceAtLeast(60f).toDp() })
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dxLeft = d.x) }
-                }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(edgeThickDp)
-                .height(with(density) { (winH - 48f).coerceAtLeast(60f).toDp() })
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dxRight = d.x) }
-                }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .height(edgeThickDp)
-                .width(with(density) { (winW - 48f).coerceAtLeast(60f).toDp() })
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dyTop = d.y) }
-                }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .height(edgeThickDp)
-                .width(with(density) { (winW - 48f).coerceAtLeast(60f).toDp() })
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dyBottom = d.y) }
-                }
-        )
-
-        // Corner handles: Top-Left, Top-Right, Bottom-Left, Bottom-Right
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .size(cornerDp)
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dxLeft = d.x, dyTop = d.y) }
-                }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(cornerDp)
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dxRight = d.x, dyTop = d.y) }
-                }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .size(cornerDp)
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dxLeft = d.x, dyBottom = d.y) }
-                }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(cornerDp)
-                .pointerInput(maxWidthPx, maxHeightPx) {
-                    detectDragGestures(
-                        onDragStart = { isDraggingOrResizing = true },
-                        onDragEnd = { isDraggingOrResizing = false },
-                        onDragCancel = { isDraggingOrResizing = false }
-                    ) { c, d -> c.consume(); resize(dxRight = d.x, dyBottom = d.y) }
-                },
-            contentAlignment = Alignment.BottomEnd
-        ) {
-            Spacer(
+        if (!isFullscreen) {
+            // Edge handles: Left, Right, Top, Bottom
+            Box(
                 modifier = Modifier
-                    .padding(6.dp)
-                    .size(10.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFF60A5FA).copy(alpha = 0.85f))
+                    .align(Alignment.CenterStart)
+                    .width(edgeThickDp)
+                    .height(with(density) { (winH - 48f).coerceAtLeast(60f).toDp() })
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dxLeft = d.x) }
+                    }
             )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(edgeThickDp)
+                    .height(with(density) { (winH - 48f).coerceAtLeast(60f).toDp() })
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dxRight = d.x) }
+                    }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .height(edgeThickDp)
+                    .width(with(density) { (winW - 48f).coerceAtLeast(60f).toDp() })
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dyTop = d.y) }
+                    }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .height(edgeThickDp)
+                    .width(with(density) { (winW - 48f).coerceAtLeast(60f).toDp() })
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dyBottom = d.y) }
+                    }
+            )
+
+            // Corner handles: Top-Left, Top-Right, Bottom-Left, Bottom-Right
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(cornerDp)
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dxLeft = d.x, dyTop = d.y) }
+                    }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(cornerDp)
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dxRight = d.x, dyTop = d.y) }
+                    }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .size(cornerDp)
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dxLeft = d.x, dyBottom = d.y) }
+                    }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(cornerDp)
+                    .pointerInput(maxWidthPx, maxHeightPx) {
+                        detectDragGestures(
+                            onDragStart = { isDraggingOrResizing = true },
+                            onDragEnd = { isDraggingOrResizing = false },
+                            onDragCancel = { isDraggingOrResizing = false }
+                        ) { c, d -> c.consume(); resize(dxRight = d.x, dyBottom = d.y) }
+                    },
+                contentAlignment = Alignment.BottomEnd
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .padding(6.dp)
+                        .size(11.dp)
+                ) {
+                    val gripColor = if (palette.isDark) Color(0xFF93C5FD).copy(alpha = 0.85f) else Color(0xFF3B82F6).copy(alpha = 0.78f)
+                    drawLine(gripColor, Offset(size.width * 0.25f, size.height), Offset(size.width, size.height * 0.25f), 2f, StrokeCap.Round)
+                    drawLine(gripColor, Offset(size.width * 0.62f, size.height), Offset(size.width, size.height * 0.62f), 2f, StrokeCap.Round)
+                }
+            }
         }
     }
 }

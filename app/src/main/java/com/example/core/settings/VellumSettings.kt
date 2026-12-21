@@ -122,7 +122,8 @@ data class VellumSettingsState(
     val toolSettings: Map<VlmPenStyle, PerToolSettings> = PerToolSettings.defaultMap(),
     val recentColors: List<String> = listOf(
         "#1E2325", "#2C4D3E", "#4A6B8A", "#B06756", "#D99B52", "#6366F1", "#EC4899", "#FDE047"
-    )
+    ),
+    val toolbarConfig: ToolbarConfig = ToolbarConfig()
 )
 
 data class StorageBreakdown(
@@ -154,6 +155,7 @@ class SettingsRepository(private val appContext: Context) {
         val LAUNCH_SOUND_ENABLED = booleanPreferencesKey("launch_sound_enabled")
         val TOOL_SETTINGS_JSON = stringPreferencesKey("tool_settings_json")
         val RECENT_COLORS_JSON = stringPreferencesKey("recent_colors_json")
+        val TOOLBAR_CONFIG_JSON = stringPreferencesKey("toolbar_config_json")
     }
 
     val settingsFlow: Flow<VellumSettingsState> = appContext.vellumSettingsDataStore.data.map { prefs ->
@@ -185,7 +187,8 @@ class SettingsRepository(private val appContext: Context) {
             lastBackupLabel = prefs[Keys.LAST_BACKUP_LABEL] ?: "Not backed up yet",
             launchSoundEnabled = prefs[Keys.LAUNCH_SOUND_ENABLED] ?: true,
             toolSettings = ToolSettingsCodec.decodeMap(prefs[Keys.TOOL_SETTINGS_JSON]),
-            recentColors = ToolSettingsCodec.decodeRecentColors(prefs[Keys.RECENT_COLORS_JSON])
+            recentColors = ToolSettingsCodec.decodeRecentColors(prefs[Keys.RECENT_COLORS_JSON]),
+            toolbarConfig = ToolSettingsCodec.decodeToolbarConfig(prefs[Keys.TOOLBAR_CONFIG_JSON])
         )
     }
 
@@ -269,6 +272,12 @@ class SettingsRepository(private val appContext: Context) {
     suspend fun saveRecentColors(colors: List<String>) {
         appContext.vellumSettingsDataStore.edit {
             it[Keys.RECENT_COLORS_JSON] = ToolSettingsCodec.encodeRecentColors(colors)
+        }
+    }
+
+    suspend fun saveToolbarConfig(config: ToolbarConfig) {
+        appContext.vellumSettingsDataStore.edit {
+            it[Keys.TOOLBAR_CONFIG_JSON] = ToolSettingsCodec.encodeToolbarConfig(config)
         }
     }
 }

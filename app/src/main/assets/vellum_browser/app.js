@@ -487,27 +487,29 @@
     // Dynamic liquid-morphism glow derived from the ACTUAL content inside the folder
     const count = sheets.length;
     const isEmpty = count === 0 || Number(folder.fileCount || 0) === 0;
-    const dynamicBlur = state.open ? '18px' : count >= 3 ? '24px' : '22px';
+    const dynamicBlur = state.open ? '20px' : count >= 3 ? '28px' : '26px';
     frontGlass.style.setProperty('--glass-blur', dynamicBlur);
     folderEl.classList.toggle('is-empty', isEmpty);
 
     if (isEmpty) {
       frontGlass.style.setProperty('--content-glow-rgb', '148, 163, 184');
-      frontGlass.style.setProperty('--content-glow-alpha', '0.04');
+      frontGlass.style.setProperty('--content-glow-alpha', '0.02');
       frontGlass.style.setProperty('--edge-glow-alpha', '0.18');
       return;
     }
 
-    // Blend top peeking items' RGB colors for dynamic center illumination
-    let sumR = 0, sumG = 0, sumB = 0;
+    // Weight front cover heavily so folder center glow reflects the actual front cover inside!
+    let sumR = 0, sumG = 0, sumB = 0, totalWeight = 0;
     const sampleCount = Math.min(3, count);
     for (let i = 0; i < sampleCount; i++) {
       const rgb = colorForSheet(sheets[i], folder.variant);
-      sumR += rgb[0]; sumG += rgb[1]; sumB += rgb[2];
+      const w = i === 0 ? 2.2 : 1.0;
+      sumR += rgb[0] * w; sumG += rgb[1] * w; sumB += rgb[2] * w;
+      totalWeight += w;
     }
-    const avgRgb = `${Math.round(sumR / sampleCount)}, ${Math.round(sumG / sampleCount)}, ${Math.round(sumB / sampleCount)}`;
-    const glowAlpha = Math.min(0.46, 0.24 + sampleCount * 0.07).toFixed(2);
-    const edgeAlpha = state.open ? '0.62' : '0.46';
+    const avgRgb = `${Math.round(sumR / totalWeight)}, ${Math.round(sumG / totalWeight)}, ${Math.round(sumB / totalWeight)}`;
+    const glowAlpha = Math.min(0.62, 0.38 + sampleCount * 0.08).toFixed(2);
+    const edgeAlpha = state.open ? '0.82' : '0.68';
     frontGlass.style.setProperty('--content-glow-rgb', avgRgb);
     frontGlass.style.setProperty('--content-glow-alpha', glowAlpha);
     frontGlass.style.setProperty('--edge-glow-alpha', edgeAlpha);
@@ -564,17 +566,19 @@
       card.innerHTML = buildPeekingSheetHtml(sheet, folder.variant);
       filesLayer.appendChild(card);
 
-      // Dynamically refine folder center glow from actual rendered cover image pixels!
+      // Dynamically refine folder center glow from actual rendered front cover image pixels!
       if (i === 0 && sheet.coverUrl) {
         const img = card.querySelector('img');
         if (img) {
-          img.addEventListener('load', () => {
+          const applySample = () => {
             sampleImageGlowRgb(img, (rgb) => {
               frontGlass.style.setProperty('--content-glow-rgb', `${rgb[0]}, ${rgb[1]}, ${rgb[2]}`);
-              frontGlass.style.setProperty('--content-glow-alpha', '0.42');
-              frontGlass.style.setProperty('--edge-glow-alpha', '0.58');
+              frontGlass.style.setProperty('--content-glow-alpha', '0.58');
+              frontGlass.style.setProperty('--edge-glow-alpha', '0.78');
             });
-          }, { once: true });
+          };
+          if (img.complete && img.naturalWidth > 0) applySample();
+          else img.addEventListener('load', applySample, { once: true });
         }
       }
     }

@@ -132,7 +132,13 @@ data class NoteEditorUiState(
     val browserMode: BrowserPresentationMode = BrowserPresentationMode.HIDDEN,
     val browserUrl: String = "https://en.wikipedia.org",
     val browserSplitRatio: Float = 0.56f,
+    val isSplitSwapped: Boolean = false,
+    val secondaryNoteId: String? = null,
+    val secondaryNoteTitle: String = "",
+    val secondaryNotePages: List<VlmPageJson> = emptyList(),
+    val secondaryNoteBitmaps: Map<String, Bitmap> = emptyMap(),
     val editingTextBox: VlmTextBox? = null,
+    val activeInlineTextBoxId: String? = null,
     val showNewTextBoxSheet: Boolean = false,
     val customTemplates: List<CustomTemplateEntity> = emptyList(),
     val isSaving: Boolean = false,
@@ -198,6 +204,7 @@ class NoteEditorViewModel(
     private var shapeDragOrigin: Pair<Float, Float>? = null
     private val strokeFilter = AdaptiveStrokeFilter()
     private var lineHoldAnchor: VlmStrokePoint? = null
+    private var pendingRecordingPos: Pair<Float, Float>? = null
 
     private val undoStacks = mutableMapOf<Int, ArrayDeque<VlmPageJson>>()
     private val redoStacks = mutableMapOf<Int, ArrayDeque<VlmPageJson>>()
@@ -799,6 +806,79 @@ class NoteEditorViewModel(
         saveNote()
     }
 
+    /** Imports any size image as the page template beneath ink, matching the page size to the image's natural pixels! */
+    fun importTemplateImageExactSize(context: Context, uri: Uri) {
+        val wsDir = workspaceDir ?: return
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val assetsDir = File(wsDir, "assets").apply { mkdirs() }
+                val fileName = "tpl_img_${UUID.randomUUID()}.jpg"
+                val dest = File(assetsDir, fileName)
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    } ?: return@withContext null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(dest.absolutePath, bounds)
+                    val natW = bounds.outWidth.coerceAtLeast(320)
+                    val natH = bounds.outHeight.coerceAtLeast(320)
+                    // Keep rendered bitmap crisp while safely avoiding OOM on huge photos
+                    val maxDim = 2200
+                    var sample = 1
+                    while (natW / sample > maxDim || natH / sample > maxDim) sample *= 2
+                    val bmp = BitmapFactory.decodeFile(
+                        dest.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = sample }
+                    ) ?: return@withContext null
+                    Triple(fileName, bmp, natW.toFloat() to natH.toFloat())
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                val (fileName, bmp, dims) = loaded
+                val targetW = dims.first.coerceIn(320f, 3200f)
+                val targetH = dims.second.coerceIn(320f, 4096f)
+                updateCurrentPage(recordUndo = true) { pg ->
+                    pg.copy(
+                        width = targetW,
+                        height = targetH,
+                        bgImageAsset = fileName,
+                        background = VlmBackgroundType.IMAGE,
+                        templateConfig = (pg.templateConfig ?: VlmTemplateConfig()).copy(
+                            bgFitMode = com.example.core.vlm.VlmBgFitMode.STRETCH,
+                            bgOpacity = 1f
+                        )
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        loadedBitmaps = it.loadedBitmaps + (fileName to bmp),
+                        statusMessage = "Template set (${targetW.toInt()} × ${targetH.toInt()} px)"
+                    )
+                }
+                saveNote()
+            }
+        }
+    }
+
+    fun applyPageDimensions(widthPx: Float, heightPx: Float) {
+        val w = widthPx.coerceIn(320f, 3200f)
+        val h = heightPx.coerceIn(320f, 4096f)
+        updateCurrentPage(recordUndo = true) { it.copy(width = w, height = h) }
+        _uiState.update { it.copy(statusMessage = "Page size: ${w.toInt()} × ${h.toInt()} px") }
+        saveNote()
+    }
+
+    fun togglePageOrientation() {
+        updateCurrentPage(recordUndo = true) { pg ->
+            pg.copy(width = pg.height, height = pg.width)
+        }
+        val p = _uiState.value.page
+        _uiState.update {
+            it.copy(statusMessage = if (p.width > p.height) "Switched to Landscape" else "Switched to Portrait")
+        }
+        saveNote()
+    }
+
     // ---- Layers Management ----
     fun selectLayer(layerId: String) {
         _uiState.update { it.copy(activeLayerId = layerId) }
@@ -964,7 +1044,7 @@ class NoteEditorViewModel(
             }
             CanvasTool.ERASER -> eraseNear(cx, cy)
             CanvasTool.TEXT -> {
-                _uiState.update { it.copy(editingTextBox = null, showNewTextBoxSheet = true) }
+                spawnInlineTextBoxAt(cx, cy)
             }
         }
     }
@@ -1524,6 +1604,19 @@ class NoteEditorViewModel(
         }
     }
 
+    fun copySelection() {
+        val state = _uiState.value
+        if (!state.hasSelection) return
+        val pg = state.page
+        clipboard = ClipboardPayload(
+            strokes = pg.strokes.filter { it.id in state.selectedStrokeIds },
+            textBoxes = pg.textBoxes.filter { it.id in state.selectedTextBoxIds },
+            tapeMasks = pg.tapeMasks.filter { it.id in state.selectedTapeIds },
+            embeds = pg.embeds.filter { it.id in state.selectedEmbedIds }
+        )
+        _uiState.update { it.copy(hasClipboard = true, statusMessage = "Copied to clipboard") }
+    }
+
     fun cutSelection() {
         val state = _uiState.value
         if (!state.hasSelection) return
@@ -1536,6 +1629,77 @@ class NoteEditorViewModel(
         )
         deleteSelection()
         _uiState.update { it.copy(hasClipboard = true, statusMessage = "Cut to clipboard") }
+    }
+
+    /** Proportionally scales active Lasso selection in real time from a corner drag anchor (strokes, text, tape, images, audio!). */
+    fun scaleSelectionFromAnchor(factor: Float, anchorX: Float, anchorY: Float) {
+        val state = _uiState.value
+        if (!state.hasSelection) return
+        val f = factor.coerceIn(0.88f, 1.14f)
+        updateCurrentPage(recordUndo = false) { p ->
+            p.copy(
+                strokes = p.strokes.map { s ->
+                    if (s.id in state.selectedStrokeIds) {
+                        s.copy(
+                            strokeWidth = (s.strokeWidth * f).coerceIn(1.5f, 44f),
+                            points = s.points.map { pt ->
+                                pt.copy(x = anchorX + (pt.x - anchorX) * f, y = anchorY + (pt.y - anchorY) * f)
+                            }
+                        )
+                    } else s
+                },
+                textBoxes = p.textBoxes.map { tb ->
+                    if (tb.id in state.selectedTextBoxIds) {
+                        val nextFont = (tb.fontSizeSp * f).coerceIn(10f, 54f)
+                        val minW = nextFont * 1.8f
+                        tb.copy(
+                            x = anchorX + (tb.x - anchorX) * f,
+                            y = anchorY + (tb.y - anchorY) * f,
+                            width = (tb.width * f).coerceIn(minW, 880f),
+                            fontSizeSp = nextFont
+                        )
+                    } else tb
+                },
+                tapeMasks = p.tapeMasks.map { m ->
+                    if (m.id in state.selectedTapeIds) {
+                        m.copy(
+                            x = anchorX + (m.x - anchorX) * f,
+                            y = anchorY + (m.y - anchorY) * f,
+                            width = (m.width * f).coerceIn(40f, 880f),
+                            height = (m.height * f).coerceIn(28f, 640f)
+                        )
+                    } else m
+                },
+                embeds = p.embeds.map { e ->
+                    if (e.id !in state.selectedEmbedIds) e
+                    else when (e) {
+                        is VlmEmbed.ImageEmbed -> e.copy(
+                            x = anchorX + (e.x - anchorX) * f,
+                            y = anchorY + (e.y - anchorY) * f,
+                            width = (e.width * f).coerceIn(72f, p.width * 0.94f),
+                            height = (e.height * f).coerceIn(56f, p.height * 0.90f)
+                        )
+                        is VlmEmbed.AudioWaveform -> e.copy(
+                            x = anchorX + (e.x - anchorX) * f,
+                            y = anchorY + (e.y - anchorY) * f,
+                            width = (e.width * f).coerceIn(210f, 680f)
+                        )
+                        is VlmEmbed.Model3dGlb -> e.copy(
+                            x = anchorX + (e.x - anchorX) * f,
+                            y = anchorY + (e.y - anchorY) * f,
+                            width = (e.width * f).coerceIn(120f, 580f),
+                            height = (e.height * f).coerceIn(100f, 500f)
+                        )
+                        is VlmEmbed.WebClip -> e.copy(
+                            x = anchorX + (e.x - anchorX) * f,
+                            y = anchorY + (e.y - anchorY) * f,
+                            width = (e.width * f).coerceIn(180f, 640f)
+                        )
+                        is VlmEmbed.Unknown -> e
+                    }
+                }
+            )
+        }
     }
 
     fun pasteClipboard() {
@@ -1607,10 +1771,104 @@ class NoteEditorViewModel(
         }
     }
 
-    // ---- Text Boxes ----
+    // ---- Text Boxes (Inline spawn directly on canvas + optional styling sheet) ----
     fun openNewTextBoxSheet() = _uiState.update { it.copy(editingTextBox = null, showNewTextBoxSheet = true) }
     fun openEditTextBox(tb: VlmTextBox) = _uiState.update { it.copy(editingTextBox = tb, showNewTextBoxSheet = true) }
     fun dismissTextBoxSheet() = _uiState.update { it.copy(editingTextBox = null, showNewTextBoxSheet = false) }
+
+    fun spawnInlineTextBoxAt(pageX: Float, pageY: Float) {
+        val pg = _uiState.value.page
+        val existingId = _uiState.value.activeInlineTextBoxId
+        if (existingId != null) {
+            commitInlineTextBox()
+            return
+        }
+        val boxW = 280f
+        val x = pageX.coerceIn(12f, (pg.width - boxW - 12f).coerceAtLeast(12f))
+        val y = pageY.coerceIn(12f, (pg.height - 80f).coerceAtLeast(12f))
+        val tb = VlmTextBox(
+            id = UUID.randomUUID().toString(),
+            x = x,
+            y = y,
+            width = boxW,
+            text = "",
+            colorHex = _uiState.value.penColorHex,
+            fontSizeSp = 18f,
+            isBold = false,
+            layerId = _uiState.value.activeLayerId
+        )
+        updateCurrentPage(recordUndo = true) { it.copy(textBoxes = it.textBoxes + tb) }
+        _uiState.update {
+            it.copy(
+                activeInlineTextBoxId = tb.id,
+                selectedTextBoxIds = setOf(tb.id),
+                selectedStrokeIds = emptySet(),
+                selectedEmbedIds = emptySet(),
+                selectedTapeIds = emptySet()
+            )
+        }
+    }
+
+    fun startInlineEditing(id: String) {
+        _uiState.update {
+            it.copy(
+                activeInlineTextBoxId = id,
+                selectedTextBoxIds = setOf(id),
+                selectedStrokeIds = emptySet(),
+                selectedEmbedIds = emptySet(),
+                selectedTapeIds = emptySet()
+            )
+        }
+    }
+
+    fun updateInlineTextBoxText(id: String, newText: String) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(textBoxes = pg.textBoxes.map { if (it.id == id) it.copy(text = newText) else it })
+        }
+    }
+
+    fun updateTextBoxStyle(id: String, fontSizeSp: Float? = null, isBold: Boolean? = null, colorHex: String? = null) {
+        updateCurrentPage(recordUndo = true) { pg ->
+            pg.copy(textBoxes = pg.textBoxes.map { tb ->
+                if (tb.id != id) tb
+                else {
+                    val nextSize = fontSizeSp?.coerceIn(10f, 54f) ?: tb.fontSizeSp
+                    tb.copy(
+                        fontSizeSp = nextSize,
+                        width = tb.width.coerceAtLeast(nextSize * 1.8f),
+                        isBold = isBold ?: tb.isBold,
+                        colorHex = colorHex ?: tb.colorHex
+                    )
+                }
+            })
+        }
+    }
+
+    fun resizeTextBox(id: String, dxPage: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(textBoxes = pg.textBoxes.map { tb ->
+                if (tb.id == id) {
+                    val minW = (tb.fontSizeSp * 2.2f).coerceAtLeast(56f)
+                    tb.copy(width = (tb.width + dxPage).coerceIn(minW, (pg.width - tb.x - 8f).coerceAtLeast(minW)))
+                } else tb
+            })
+        }
+    }
+
+    fun commitInlineTextBox() {
+        val activeId = _uiState.value.activeInlineTextBoxId ?: return
+        val tb = _uiState.value.page.textBoxes.firstOrNull { it.id == activeId }
+        if (tb != null && tb.text.isBlank()) {
+            updateCurrentPage(recordUndo = false) { pg -> pg.copy(textBoxes = pg.textBoxes.filterNot { it.id == activeId }) }
+        }
+        _uiState.update {
+            it.copy(
+                activeInlineTextBoxId = null,
+                selectedTextBoxIds = if (tb?.text.isNullOrBlank()) emptySet() else it.selectedTextBoxIds
+            )
+        }
+        saveNote()
+    }
 
     fun saveTextBox(text: String, fontSizeSp: Float, isBold: Boolean, colorHex: String, bgTintHex: String?) {
         val existing = _uiState.value.editingTextBox
@@ -1648,6 +1906,12 @@ class NoteEditorViewModel(
 
     fun deleteTextBox(id: String) {
         updateCurrentPage(recordUndo = true) { pg -> pg.copy(textBoxes = pg.textBoxes.filterNot { it.id == id }) }
+        _uiState.update {
+            it.copy(
+                activeInlineTextBoxId = if (it.activeInlineTextBoxId == id) null else it.activeInlineTextBoxId,
+                selectedTextBoxIds = it.selectedTextBoxIds - id
+            )
+        }
         dismissTextBoxSheet()
     }
 
@@ -1713,11 +1977,24 @@ class NoteEditorViewModel(
         _uiState.update { it.copy(cropTargetImageId = null) }
     }
 
-    fun applyImageCrop(id: String, cropL: Float, cropT: Float, cropR: Float, cropB: Float, rotDeg: Float) {
+    fun applyImageCrop(
+        id: String,
+        cropL: Float,
+        cropT: Float,
+        cropR: Float,
+        cropB: Float,
+        rotDeg: Float,
+        scaleFactor: Float = 1f
+    ) {
         updateCurrentPage(recordUndo = true) { pg ->
             pg.copy(embeds = pg.embeds.map { e ->
                 if (e is VlmEmbed.ImageEmbed && e.id == id) {
+                    val sf = scaleFactor.coerceIn(0.30f, 2.60f)
+                    val newW = (e.width * sf).coerceIn(64f, pg.width * 0.94f)
+                    val newH = (e.height * sf).coerceIn(48f, pg.height * 0.90f)
                     e.copy(
+                        width = newW,
+                        height = newH,
                         cropLeft = cropL.coerceIn(0f, 0.9f),
                         cropTop = cropT.coerceIn(0f, 0.9f),
                         cropRight = cropR.coerceIn(0.1f, 1f),
@@ -1731,9 +2008,50 @@ class NoteEditorViewModel(
         saveNote()
     }
 
-    // ---- In-App Browser & Web Clips ----
+    // ---- In-App Browser, Note+Note Split View & Swap Panes ----
     fun setBrowserMode(mode: BrowserPresentationMode) {
         _uiState.update { it.copy(browserMode = mode) }
+    }
+
+    fun toggleSplitSwap() {
+        _uiState.update { it.copy(isSplitSwapped = !it.isSplitSwapped) }
+    }
+
+    fun openSplitNote(docId: String) {
+        if (docId == _uiState.value.documentId) return
+        viewModelScope.launch {
+            val docEntity = repository.getDocumentById(docId)
+            val wsDir = repository.getWorkspaceDir(docId)
+            val vlmFile = docEntity?.vlmPath?.let { File(it) } ?: repository.getVlmFile(docId)
+            val loaded = withContext(Dispatchers.IO) {
+                val manifest = if (vlmFile.exists()) VlmPackageManager.unpackToWorkspace(vlmFile, wsDir) else null
+                val order = manifest?.pageOrder?.ifEmpty { listOf("page_001.json") } ?: listOf("page_001.json")
+                val pages = order.map { name -> VlmPackageManager.readPageFromWorkspace(wsDir, name, PageTemplate.RULED) }
+                val bitmaps = mutableMapOf<String, Bitmap>()
+                pages.forEach { pg -> bitmaps.putAll(loadBitmapsForPage(wsDir, pg)) }
+                Triple(docEntity?.title ?: manifest?.title ?: "Note", pages, bitmaps)
+            }
+            _uiState.update {
+                it.copy(
+                    browserMode = BrowserPresentationMode.SPLIT_NOTE,
+                    secondaryNoteId = docId,
+                    secondaryNoteTitle = loaded.first,
+                    secondaryNotePages = loaded.second,
+                    secondaryNoteBitmaps = loaded.third
+                )
+            }
+        }
+    }
+
+    fun closeSplitPane() {
+        _uiState.update {
+            it.copy(
+                browserMode = BrowserPresentationMode.HIDDEN,
+                secondaryNoteId = null,
+                secondaryNotePages = emptyList(),
+                secondaryNoteBitmaps = emptyMap()
+            )
+        }
     }
 
     fun openBrowserUrl(url: String, mode: BrowserPresentationMode = BrowserPresentationMode.FLOATING) {
@@ -1778,7 +2096,7 @@ class NoteEditorViewModel(
         saveNote()
     }
 
-    // ---- Persistent Inline Audio Card Positioning & Removal ----
+    // ---- Persistent Inline Audio Card Positioning, Resizing & Removal ----
     fun moveAudioEmbed(id: String, dx: Float, dy: Float) {
         updateCurrentPage(recordUndo = false) { pg ->
             pg.copy(embeds = pg.embeds.map { e ->
@@ -1789,6 +2107,40 @@ class NoteEditorViewModel(
                     )
                 } else e
             })
+        }
+    }
+
+    fun resizeAudioEmbed(id: String, dxPage: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(embeds = pg.embeds.map { e ->
+                if (e is VlmEmbed.AudioWaveform && e.id == id) {
+                    val maxW = (pg.width - e.x - 12f).coerceAtLeast(220f)
+                    e.copy(width = (e.width + dxPage).coerceIn(200f, min(maxW, 680f)))
+                } else e
+            })
+        }
+    }
+
+    fun deleteAudioById(id: String, pageIndex: Int) {
+        if (_uiState.value.playingAudioId == id) stopPlaybackInternal()
+        _uiState.update { state ->
+            val list = state.pages.toMutableList()
+            if (pageIndex in list.indices) {
+                val pg = list[pageIndex]
+                list[pageIndex] = pg.copy(embeds = pg.embeds.filterNot { it.id == id })
+            }
+            state.copy(pages = list, statusMessage = "Recording deleted")
+        }
+        saveNote()
+    }
+
+    fun jumpToRecording(audioId: String) {
+        val pageIdx = _uiState.value.pages.indexOfFirst { pg ->
+            pg.embeds.any { it.id == audioId }
+        }
+        if (pageIdx >= 0) {
+            switchPage(pageIdx)
+            selectSingleEmbed(audioId)
         }
     }
 
@@ -1897,10 +2249,13 @@ class NoteEditorViewModel(
         saveNote()
     }
 
-    // ---- Voice Recording (High-Frequency 33ms Smooth Sampling!) ----
-    fun startRecording(context: Context) {
+    // ---- Voice Recording (High-Frequency 33ms Smooth Sampling + Coordinate Pinning!) ----
+    fun startRecording(context: Context) = startRecordingAt(context, null, null)
+
+    fun startRecordingAt(context: Context, pageX: Float?, pageY: Float?) {
         if (_uiState.value.isRecording) return
         val wsDir = workspaceDir ?: return
+        pendingRecordingPos = if (pageX != null && pageY != null) pageX to pageY else null
         runCatching {
             val assetsDir = File(wsDir, "assets").apply { mkdirs() }
             val embedId = UUID.randomUUID().toString()
@@ -1974,18 +2329,23 @@ class NoteEditorViewModel(
         } ?: false
 
         _uiState.update { it.copy(isRecording = false, recordingEmbedId = null, recordingElapsedMs = 0L) }
+        val pinPos = pendingRecordingPos
+        pendingRecordingPos = null
         if (commitEmbed && stoppedOk && outFile != null && outFile.exists() && embedId != null && duration > 400L) {
-            val existingCount = _uiState.value.page.embeds.count { it is VlmEmbed.AudioWaveform }
-            val placeY = (90f + existingCount * 116f).coerceIn(72f, (_uiState.value.page.height - 130f).coerceAtLeast(72f))
+            val pg = _uiState.value.page
+            val existingCount = pg.embeds.count { it is VlmEmbed.AudioWaveform }
+            val defaultW = 360f
+            val placeX = (pinPos?.first ?: 64f).coerceIn(12f, (pg.width - defaultW - 12f).coerceAtLeast(12f))
+            val placeY = (pinPos?.second ?: (90f + existingCount * 116f)).coerceIn(24f, (pg.height - 130f).coerceAtLeast(24f))
             val embed = VlmEmbed.AudioWaveform(
                 id = embedId,
                 assetFile = outFile.name,
                 durationMs = duration,
                 waveformPeaks = peaks,
                 createdAt = System.currentTimeMillis(),
-                x = 64f,
+                x = placeX,
                 y = placeY,
-                width = 390f,
+                width = defaultW,
                 title = "Voice Note ${existingCount + 1}"
             )
             updateCurrentPage(recordUndo = false) { it.copy(embeds = it.embeds + embed) }

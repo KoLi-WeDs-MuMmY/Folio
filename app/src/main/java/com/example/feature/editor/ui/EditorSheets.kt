@@ -349,6 +349,23 @@ fun LayersPanelBottomSheet(
     }
 }
 
+private enum class TemplateStudioTab(val label: String) {
+    PALETTES("Palettes"),
+    SIZE("Size"),
+    PATTERN("Pattern"),
+    IMAGE("Image")
+}
+
+private data class PaperPalettePreset(
+    val name: String,
+    val template: PageTemplate,
+    val paperHex: String,
+    val lineHex: String,
+    val spacing: Float,
+    val opacity: Float,
+    val showMargin: Boolean = false
+)
+
 @Composable
 fun TemplateBuilderBottomSheet(
     currentTitle: String,
@@ -369,6 +386,8 @@ fun TemplateBuilderBottomSheet(
     onDeleteCustom: (String) -> Unit,
     onImportBackgroundImage: () -> Unit,
     onClearBackgroundImage: () -> Unit,
+    onApplyPageSize: (Float, Float) -> Unit = { _, _ -> },
+    onToggleOrientation: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
@@ -377,6 +396,7 @@ fun TemplateBuilderBottomSheet(
         spacingY = currentPage.templateSpacing
     )
 
+    var activeTab by remember { mutableStateOf(TemplateStudioTab.PALETTES) }
     var titleText by remember(currentTitle) { mutableStateOf(currentTitle) }
     var templateName by remember { mutableStateOf("") }
     var selectedTemplate by remember { mutableStateOf(currentPage.template) }
@@ -384,6 +404,10 @@ fun TemplateBuilderBottomSheet(
     var lineHex by remember { mutableStateOf(currentPage.lineColorHex ?: "#CFC8B8") }
     var lineOpacity by remember { mutableFloatStateOf(currentPage.lineOpacity) }
     var showMargin by remember { mutableStateOf(currentPage.showMargin) }
+
+    // Page pixel dimensions
+    var pageWText by remember(currentPage.width) { mutableStateOf(currentPage.width.toInt().toString()) }
+    var pageHText by remember(currentPage.height) { mutableStateOf(currentPage.height.toInt().toString()) }
 
     // Noteshelf-style pixel-by-pixel template configuration
     var columns by remember { mutableIntStateOf(initCfg.columns) }
@@ -428,21 +452,26 @@ fun TemplateBuilderBottomSheet(
         )
     }
 
-    val paperSwatches = listOf(
-        "#FAF8F3" to "Cream",
-        "#FFFFFF" to "Pure",
-        "#F3EFE6" to "Linen",
-        "#EBF1EE" to "Sage",
-        "#EBF0F6" to "Ice",
-        "#1E222A" to "Night",
-        "#101216" to "AMOLED"
-    )
+    val curatedPalettes = remember {
+        listOf(
+            PaperPalettePreset("Ruled Cream", PageTemplate.RULED, "#FAF8F3", "#CFC8B8", 42f, 0.72f, true),
+            PaperPalettePreset("Grid White", PageTemplate.GRID, "#FFFFFF", "#CBD5E1", 34f, 0.65f),
+            PaperPalettePreset("Dot Journal", PageTemplate.DOTTED, "#F7F4ED", "#94A3B8", 36f, 0.78f),
+            PaperPalettePreset("Cornell Study", PageTemplate.CORNELL, "#FAF8F3", "#BFC8C0", 40f, 0.75f, true),
+            PaperPalettePreset("Blank Pure", PageTemplate.BLANK, "#FFFFFF", "#CBD5E1", 40f, 0.5f),
+            PaperPalettePreset("Sage Linen", PageTemplate.RULED, "#EBF1EE", "#7EB396", 44f, 0.55f, true),
+            PaperPalettePreset("Night Dots", PageTemplate.DOTTED, "#1E222A", "#60A5FA", 36f, 0.52f),
+            PaperPalettePreset("AMOLED Grid", PageTemplate.GRID, "#0D1014", "#374151", 38f, 0.68f)
+        )
+    }
+
+    val paperSwatches = listOf("#FAF8F3", "#FFFFFF", "#F3EFE6", "#EBF1EE", "#EBF0F6", "#FEF9E7", "#1E222A", "#0D1014")
     val lineSwatches = listOf("#CFC8B8", "#94A3B8", "#7EB396", "#4A6B8A", "#B06756", "#374151", "#60A5FA")
 
-    val previewPage = remember(selectedTemplate, paperHex, lineHex, lineOpacity, showMargin, currentConfig) {
+    val previewPage = remember(selectedTemplate, paperHex, lineHex, lineOpacity, showMargin, currentConfig, currentPage.width, currentPage.height) {
         VlmPageJson(
-            width = 1000f,
-            height = 1294f,
+            width = currentPage.width,
+            height = currentPage.height,
             template = selectedTemplate,
             templateSpacing = currentConfig.spacingY,
             paperColorHex = paperHex,
@@ -457,311 +486,484 @@ fun TemplateBuilderBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(620.dp)
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Noteshelf Template Studio",
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
-                color = palette.primaryInk
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Template Studio",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
+                    color = palette.primaryInk,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${currentPage.width.toInt()}×${currentPage.height.toInt()} px",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
+                    color = palette.sageActive
+                )
+            }
 
-            OutlinedTextField(
-                value = titleText,
-                onValueChange = { titleText = it },
-                label = { Text("Note Title") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("template_title_input")
-            )
+            // Clean 4-Section Drill-Down Sub-Tab Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.recessedWell)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TemplateStudioTab.entries.forEach { tab ->
+                    val active = activeTab == tab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (active) palette.sageAccent else Color.Transparent)
+                            .clickable { activeTab = tab }
+                            .padding(vertical = 8.dp)
+                            .testTag("template_tab_${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = if (active) Color.White else palette.secondaryInk,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
 
-            // Live Pixel Preview + Background Import
+            // Live Compact Preview Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val previewAspect = (previewPage.width / previewPage.height.coerceAtLeast(1f)).coerceIn(0.55f, 1.8f)
                 Box(
                     modifier = Modifier
-                        .width(108.dp)
-                        .aspectRatio(0.77f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.5.dp, palette.sageBorder, RoundedCornerShape(12.dp))
+                        .height(74.dp)
+                        .aspectRatio(previewAspect)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.5.dp, palette.sageBorder, RoundedCornerShape(10.dp))
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val sx = size.width / previewPage.width
-                        val sy = size.height / previewPage.height
-                        drawPageTemplateStyled(previewPage, sx, sy)
+                        drawPageTemplateStyled(previewPage, size.width / previewPage.width, size.height / previewPage.height)
                     }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onImportBackgroundImage,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("template_import_image_button")
-                    ) {
-                        Icon(Icons.Outlined.Image, null, tint = palette.sageActive, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Import Background", color = palette.primaryInk, maxLines = 1)
+                OutlinedTextField(
+                    value = titleText,
+                    onValueChange = { titleText = it },
+                    label = { Text("Note Title") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("template_title_input")
+                )
+            }
+
+            // Sub-section Body
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (activeTab) {
+                    TemplateStudioTab.PALETTES -> {
+                        Text("Curated Paper Palettes", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            curatedPalettes.forEach { preset ->
+                                val isMatch = selectedTemplate == preset.template && paperHex.equals(preset.paperHex, true)
+                                val cardPreview = remember(preset) {
+                                    VlmPageJson(
+                                        width = 400f,
+                                        height = 520f,
+                                        template = preset.template,
+                                        templateSpacing = preset.spacing,
+                                        paperColorHex = preset.paperHex,
+                                        lineColorHex = preset.lineHex,
+                                        lineOpacity = preset.opacity,
+                                        showMargin = preset.showMargin
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isMatch) palette.sageChipBg else palette.cardSurface)
+                                        .border(if (isMatch) 2.dp else 1.dp, if (isMatch) palette.sageActive else palette.cardBorder, RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            selectedTemplate = preset.template
+                                            paperHex = preset.paperHex
+                                            lineHex = preset.lineHex
+                                            spacingX = preset.spacing
+                                            spacingY = preset.spacing
+                                            lineOpacity = preset.opacity
+                                            showMargin = preset.showMargin
+                                        }
+                                        .padding(7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(78.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .border(0.75.dp, palette.cardBorder, RoundedCornerShape(7.dp))
+                                    ) {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            drawPageTemplateStyled(cardPreview, size.width / 400f, size.height / 520f)
+                                        }
+                                    }
+                                    Text(
+                                        text = preset.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.primaryInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Text("Base Pattern", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PageTemplate.entries.forEach { tpl ->
+                                val active = selectedTemplate == tpl
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) palette.sageChipBg else palette.cardSurface)
+                                        .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(10.dp))
+                                        .clickable { selectedTemplate = tpl }
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = tpl.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) palette.primaryInk else palette.secondaryInk
+                                    )
+                                }
+                            }
+                        }
+
+                        if (customTemplates.isNotEmpty()) {
+                            Text("Your Saved Presets", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                customTemplates.forEach { tpl ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(104.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(palette.cardSurface)
+                                            .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+                                            .clickable { onApplyCustom(tpl) }
+                                            .padding(8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(44.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(parseHexColorSafe(tpl.paperColorHex, Color(0xFFFAF8F3)))
+                                                .border(0.8.dp, palette.cardBorder, RoundedCornerShape(6.dp))
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(tpl.name, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                            Icon(
+                                                Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Delete template",
+                                                tint = AccentTerracottaPrimary,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(14.dp)
+                                                    .clickable { onDeleteCustom(tpl.id) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (currentPage.bgImageAsset != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            VlmBgFitMode.entries.forEach { mode ->
-                                val active = bgFitMode == mode
+
+                    TemplateStudioTab.SIZE -> {
+                        val isLandscape = currentPage.width > currentPage.height
+                        OutlinedButton(
+                            onClick = {
+                                onToggleOrientation()
+                                val tmp = pageWText
+                                pageWText = pageHText
+                                pageHText = tmp
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("template_flip_orientation_button")
+                        ) {
+                            Text(
+                                text = if (isLandscape) "Flip to Portrait (${currentPage.height.toInt()} × ${currentPage.width.toInt()} px)"
+                                else "Flip to Landscape (${currentPage.height.toInt()} × ${currentPage.width.toInt()} px)",
+                                color = palette.sageActive
+                            )
+                        }
+
+                        Text("Exact Pixel Dimensions", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = pageWText,
+                                onValueChange = { pageWText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Width (px)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text("×", color = palette.secondaryInk)
+                            OutlinedTextField(
+                                value = pageHText,
+                                onValueChange = { pageHText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Height (px)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val w = pageWText.toFloatOrNull() ?: currentPage.width
+                                val h = pageHText.toFloatOrNull() ?: currentPage.height
+                                onApplyPageSize(w, h)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
+                            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("template_apply_size_button")
+                        ) {
+                            Text("Apply Pixel Size", color = Color.White)
+                        }
+
+                        Text("Standard Paper Presets", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        listOf(
+                            Triple("A4 Portrait", 1000f, 1414f),
+                            Triple("A4 Landscape", 1414f, 1000f),
+                            Triple("US Letter", 1000f, 1294f),
+                            Triple("Tablet 4:3", 1200f, 900f),
+                            Triple("Widescreen 16:9", 1600f, 900f),
+                            Triple("Square Canvas", 1080f, 1080f)
+                        ).forEach { (label, w, h) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.cardSurface)
+                                    .border(0.8.dp, palette.cardBorder, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        pageWText = w.toInt().toString()
+                                        pageHText = h.toInt().toString()
+                                        onApplyPageSize(w, h)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.primaryInk, modifier = Modifier.weight(1f))
+                                Text("${w.toInt()} × ${h.toInt()} px", style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily), color = palette.secondaryInk)
+                            }
+                        }
+                    }
+
+                    TemplateStudioTab.PATTERN -> {
+                        Text("Grid / Line Count (0 = Auto)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        TemplateSliderRow(if (columns == 0) "Columns Auto" else "Columns $columns", columns.toFloat(), 0f..40f) {
+                            columns = it.toInt().let { v -> if (v in 1..3) 4 else v }
+                        }
+                        TemplateSliderRow(if (rows == 0) "Rows Auto" else "Rows $rows", rows.toFloat(), 0f..60f) {
+                            rows = it.toInt().let { v -> if (v in 1..3) 4 else v }
+                        }
+                        Text("Pixel Spacing & Thickness", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        TemplateSliderRow("Spacing X ${spacingX.toInt()}px", spacingX, 14f..120f) { spacingX = it }
+                        TemplateSliderRow("Spacing Y ${spacingY.toInt()}px", spacingY, 14f..120f) { spacingY = it }
+                        TemplateSliderRow("Line Thick ${"%.1f".format(strokeThicknessPx)}px", strokeThicknessPx, 0.5f..5f) { strokeThicknessPx = it }
+                        TemplateSliderRow("Dot Radius ${"%.1f".format(dotRadiusPx)}px", dotRadiusPx, 0.8f..6f) { dotRadiusPx = it }
+                        TemplateSliderRow("Opacity ${(lineOpacity * 100).toInt()}%", lineOpacity, 0.12f..1f) { lineOpacity = it }
+
+                        Text("Line Style & Accent Every Nth", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VlmLineStyle.entries.forEach { st ->
+                                val active = lineStyle == st
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) palette.sageChipBg else palette.cardSurface)
+                                        .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(10.dp))
+                                        .clickable { lineStyle = st }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(st.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Accent Nth:", style = MaterialTheme.typography.labelSmall, color = palette.secondaryInk)
+                            listOf(0, 2, 4, 5, 8, 10).forEach { n ->
+                                val active = accentEveryN == n
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (active) palette.sageChipBg else palette.cardSurface)
                                         .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(8.dp))
-                                        .clickable { bgFitMode = mode }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                        .clickable { accentEveryN = n }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
-                                    Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
+                                    Text(if (n == 0) "Off" else "$n", style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
                                 }
                             }
                         }
-                        TemplateSliderRow("BG Opacity ${(bgOpacity * 100).toInt()}%", bgOpacity, 0.15f..1f) { bgOpacity = it }
-                        OutlinedButton(
-                            onClick = onClearBackgroundImage,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(40.dp)
-                        ) {
-                            Text("Remove Background Image", color = AccentTerracottaPrimary, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
 
-            // Saved Custom Templates
-            if (customTemplates.isNotEmpty()) {
-                Text("Saved Presets", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    customTemplates.forEach { tpl ->
-                        Column(
-                            modifier = Modifier
-                                .width(104.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.cardSurface)
-                                .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
-                                .clickable { onApplyCustom(tpl) }
-                                .padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(parseHexColorSafe(tpl.paperColorHex, Color(0xFFFAF8F3)))
-                                    .border(0.8.dp, palette.cardBorder, RoundedCornerShape(6.dp))
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = tpl.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.primaryInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Delete template",
-                                    tint = AccentTerracottaPrimary,
+                        Text("Margins & Header Zone (px)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        TemplateSliderRow("Top ${marginTop.toInt()}px", marginTop, 0f..220f) { marginTop = it }
+                        TemplateSliderRow("Bottom ${marginBottom.toInt()}px", marginBottom, 0f..220f) { marginBottom = it }
+                        TemplateSliderRow("Left ${marginLeft.toInt()}px", marginLeft, 0f..200f) { marginLeft = it }
+                        TemplateSliderRow("Right ${marginRight.toInt()}px", marginRight, 0f..200f) { marginRight = it }
+                        TemplateSliderRow("Header ${headerHeight.toInt()}px", headerHeight, 0f..240f) { headerHeight = it }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Show Margin Line", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk, modifier = Modifier.weight(1f))
+                            Switch(checked = showMargin, onCheckedChange = { showMargin = it })
+                        }
+
+                        Text("Paper Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            paperSwatches.forEach { hex ->
+                                val active = paperHex.equals(hex, true)
+                                Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .size(14.dp)
-                                        .clickable { onDeleteCustom(tpl.id) }
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexColorSafe(hex, Color.White))
+                                        .border(if (active) 2.5.dp else 1.dp, if (active) palette.sageActive else palette.cardBorder, CircleShape)
+                                        .clickable { paperHex = hex },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (active) Icon(Icons.Outlined.Check, null, tint = palette.sageActive, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+
+                        Text("Line & Accent Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            lineSwatches.forEach { hex ->
+                                val active = lineHex.equals(hex, true)
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexColorSafe(hex, Color.Gray))
+                                        .border(if (active) 2.5.dp else 1.dp, if (active) palette.sageActive else palette.cardBorder, CircleShape)
+                                        .clickable { lineHex = hex; accentColorHex = hex }
                                 )
                             }
                         }
-                    }
-                }
-            }
 
-            // Ruling Pattern Selector
-            Text("Base Pattern", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PageTemplate.entries.forEach { tpl ->
-                    val active = selectedTemplate == tpl
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) palette.sageChipBg else palette.cardSurface)
-                            .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(10.dp))
-                            .clickable { selectedTemplate = tpl }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tpl.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) palette.primaryInk else palette.secondaryInk
-                        )
-                    }
-                }
-            }
-
-            // Exact Grid / Dot Count (0 = Auto)
-            Text("Exact Grid / Line Count (0 = Auto)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            TemplateSliderRow(
-                label = if (columns == 0) "Columns Auto" else "Columns $columns",
-                value = columns.toFloat(),
-                range = 0f..40f
-            ) { columns = it.toInt().let { v -> if (v in 1..3) 4 else v } }
-            TemplateSliderRow(
-                label = if (rows == 0) "Rows Auto" else "Rows $rows",
-                value = rows.toFloat(),
-                range = 0f..60f
-            ) { rows = it.toInt().let { v -> if (v in 1..3) 4 else v } }
-
-            // Independent X/Y Spacing in px
-            Text("Pixel Spacing & Stroke Geometry", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            TemplateSliderRow("Spacing X ${spacingX.toInt()}px", spacingX, 14f..120f) { spacingX = it }
-            TemplateSliderRow("Spacing Y ${spacingY.toInt()}px", spacingY, 14f..120f) { spacingY = it }
-            TemplateSliderRow("Line Thick ${"%.1f".format(strokeThicknessPx)}px", strokeThicknessPx, 0.5f..5f) { strokeThicknessPx = it }
-            TemplateSliderRow("Dot Radius ${"%.1f".format(dotRadiusPx)}px", dotRadiusPx, 0.8f..6f) { dotRadiusPx = it }
-            TemplateSliderRow("Opacity ${(lineOpacity * 100).toInt()}%", lineOpacity, 0.12f..1f) { lineOpacity = it }
-
-            // Line Style (Solid / Dashed / Dotted) & Major Accent every Nth line
-            Text("Line Style & Major Accent", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VlmLineStyle.entries.forEach { st ->
-                    val active = lineStyle == st
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) palette.sageChipBg else palette.cardSurface)
-                            .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(10.dp))
-                            .clickable { lineStyle = st }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(st.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Accent Nth:", style = MaterialTheme.typography.labelSmall, color = palette.secondaryInk)
-                listOf(0, 2, 4, 5, 8, 10).forEach { n ->
-                    val active = accentEveryN == n
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) palette.sageChipBg else palette.cardSurface)
-                            .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(8.dp))
-                            .clickable { accentEveryN = n }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text(if (n == 0) "Off" else "$n", style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
-                    }
-                }
-            }
-
-            // Individual Margins & Header Zone (in px)
-            Text("Margins & Header Zone (px)", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            TemplateSliderRow("Top ${marginTop.toInt()}px", marginTop, 0f..220f) { marginTop = it }
-            TemplateSliderRow("Bottom ${marginBottom.toInt()}px", marginBottom, 0f..220f) { marginBottom = it }
-            TemplateSliderRow("Left ${marginLeft.toInt()}px", marginLeft, 0f..200f) { marginLeft = it }
-            TemplateSliderRow("Right ${marginRight.toInt()}px", marginRight, 0f..200f) { marginRight = it }
-            TemplateSliderRow("Header ${headerHeight.toInt()}px", headerHeight, 0f..240f) { headerHeight = it }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show Margin Line", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk, modifier = Modifier.weight(1f))
-                Switch(checked = showMargin, onCheckedChange = { showMargin = it })
-            }
-
-            // Paper Color Swatches
-            Text("Paper Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                paperSwatches.forEach { (hex, _) ->
-                    val active = paperHex.equals(hex, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(parseHexColorSafe(hex, Color.White))
-                            .border(if (active) 2.5.dp else 1.dp, if (active) palette.sageActive else palette.cardBorder, CircleShape)
-                            .clickable { paperHex = hex },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (active) Icon(Icons.Outlined.Check, null, tint = palette.sageActive, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-
-            // Line Color Swatches
-            Text("Line & Accent Color", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                lineSwatches.forEach { hex ->
-                    val active = lineHex.equals(hex, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(parseHexColorSafe(hex, Color.Gray))
-                            .border(if (active) 2.5.dp else 1.dp, if (active) palette.sageActive else palette.cardBorder, CircleShape)
-                            .clickable {
-                                lineHex = hex
-                                accentColorHex = hex
-                            }
-                    )
-                }
-            }
-
-            // Save Custom Template Row
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = templateName,
-                    onValueChange = { templateName = it },
-                    placeholder = { Text("Save preset name...") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedButton(
-                    onClick = {
-                        val name = templateName.trim().ifBlank { "My ${selectedTemplate.name.lowercase()}" }
-                        onSaveCustom(
-                            CustomTemplateEntity(
-                                id = UUID.randomUUID().toString(),
-                                name = name,
-                                baseTemplate = selectedTemplate,
-                                paperColorHex = paperHex,
-                                lineColorHex = lineHex,
-                                lineOpacity = lineOpacity,
-                                spacing = spacingY,
-                                showMargin = showMargin,
-                                advancedConfigJson = VlmPackageManager.serializeTemplateConfig(currentConfig)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = templateName,
+                                onValueChange = { templateName = it },
+                                placeholder = { Text("Save preset name...") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
                             )
+                            OutlinedButton(
+                                onClick = {
+                                    val name = templateName.trim().ifBlank { "My ${selectedTemplate.name.lowercase()}" }
+                                    onSaveCustom(
+                                        CustomTemplateEntity(
+                                            id = UUID.randomUUID().toString(),
+                                            name = name,
+                                            baseTemplate = selectedTemplate,
+                                            paperColorHex = paperHex,
+                                            lineColorHex = lineHex,
+                                            lineOpacity = lineOpacity,
+                                            spacing = spacingY,
+                                            showMargin = showMargin,
+                                            advancedConfigJson = VlmPackageManager.serializeTemplateConfig(currentConfig)
+                                        )
+                                    )
+                                    templateName = ""
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(52.dp).testTag("save_custom_template_button")
+                            ) {
+                                Text("Save")
+                            }
+                        }
+                    }
+
+                    TemplateStudioTab.IMAGE -> {
+                        Text(
+                            text = "Import any size image as a page template. The page automatically resizes to match the image's natural pixel dimensions and sits beneath your ink.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondaryInk
                         )
-                        templateName = ""
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(52.dp).testTag("save_custom_template_button")
-                ) {
-                    Text("Save")
+                        Button(
+                            onClick = onImportBackgroundImage,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("template_import_image_button")
+                        ) {
+                            Icon(Icons.Outlined.Image, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Choose Any-Size Image Template", color = Color.White)
+                        }
+                        if (currentPage.bgImageAsset != null) {
+                            Text("Fit Mode", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VlmBgFitMode.entries.forEach { mode ->
+                                    val active = bgFitMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (active) palette.sageChipBg else palette.cardSurface)
+                                            .border(1.dp, if (active) palette.sageBorder else palette.cardBorder, RoundedCornerShape(8.dp))
+                                            .clickable { bgFitMode = mode }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = palette.primaryInk)
+                                    }
+                                }
+                            }
+                            TemplateSliderRow("BG Opacity ${(bgOpacity * 100).toInt()}%", bgOpacity, 0.15f..1f) { bgOpacity = it }
+                            OutlinedButton(
+                                onClick = onClearBackgroundImage,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text("Remove Template Image", color = AccentTerracottaPrimary)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -775,6 +977,122 @@ fun TemplateBuilderBottomSheet(
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("apply_template_button")
             ) {
                 Text("Apply Template to Page", color = Color(0xFFF5F5F7))
+            }
+        }
+    }
+}
+
+/**
+ * Floating Recordings Manager opened when tapping the Mic icon in the toolbar.
+ * Lists every voice recording in the note with play/pause, jump-to-page, delete, and Record New.
+ */
+@Composable
+fun RecordingsManagerDialog(
+    pages: List<VlmPageJson>,
+    playingAudioId: String?,
+    isRecording: Boolean,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onTogglePlay: (com.example.core.vlm.VlmEmbed.AudioWaveform) -> Unit,
+    onJumpTo: (String) -> Unit,
+    onDelete: (id: String, pageIndex: Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = VellumTheme.palette
+    val items = remember(pages) {
+        buildList {
+            pages.forEachIndexed { idx, pg ->
+                pg.embeds.filterIsInstance<com.example.core.vlm.VlmEmbed.AudioWaveform>().forEach { audio ->
+                    add(idx to audio)
+                }
+            }
+        }
+    }
+
+    StudioSheetShell(onDismiss = onDismiss, accentColor = AccentTerracottaPrimary) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Voice Recordings (${items.size})",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = EditorialSerifFamily),
+                    color = palette.primaryInk,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        if (isRecording) onStopRecording() else {
+                            onDismiss()
+                            onStartRecording()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isRecording) Color(0xFFEF4444) else palette.sageAccent),
+                    modifier = Modifier.height(44.dp).testTag("recordings_manager_record_button")
+                ) {
+                    Text(if (isRecording) "Stop" else "Record New", color = Color.White)
+                }
+            }
+
+            if (items.isEmpty()) {
+                Text(
+                    text = "No voice notes yet. Tap Record New, or long-press anywhere on the canvas to pin a recording right at that spot.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.secondaryInk,
+                    modifier = Modifier.padding(vertical = 22.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items.forEach { (pageIdx, audio) ->
+                        val isPlaying = playingAudioId == audio.id
+                        val totalSec = (audio.durationMs / 1000L).coerceAtLeast(0L)
+                        val durLabel = "%d:%02d".format(totalSec / 60L, totalSec % 60L)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isPlaying) palette.sageChipBg else palette.cardSurface)
+                                .border(1.dp, if (isPlaying) palette.sageActive else palette.cardBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onJumpTo(audio.id)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isPlaying) Color(0xFF10B981) else palette.sageAccent)
+                                    .clickable { onTogglePlay(audio) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (isPlaying) "II" else "▶", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(audio.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = palette.primaryInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Page ${pageIdx + 1} · $durLabel", style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily), color = palette.secondaryInk)
+                            }
+                            IconButton(onClick = { onDelete(audio.id, pageIdx) }) {
+                                Icon(Icons.Outlined.DeleteOutline, "Delete recording", tint = AccentTerracottaPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -473,6 +473,10 @@ class LibraryViewModel(
         viewModelScope.launch { settingsRepository.saveRecentColors(colors) }
     }
 
+    fun saveToolbarConfig(config: com.example.core.settings.ToolbarConfig) {
+        viewModelScope.launch { settingsRepository.saveToolbarConfig(config) }
+    }
+
     fun setPressureCurve(curve: PressureCurve) {
         viewModelScope.launch { settingsRepository.setPressureCurve(curve) }
     }

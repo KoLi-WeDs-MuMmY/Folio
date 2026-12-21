@@ -23,6 +23,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,16 +39,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,7 +69,9 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -77,21 +84,25 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NoteAdd
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.SwipeLeft
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -124,10 +135,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -138,14 +151,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import com.example.core.settings.LassoMode
 import com.example.core.settings.PerToolSettings
+import com.example.core.settings.ToolbarConfig
+import com.example.core.settings.ToolbarToolId
 import com.example.core.settings.VellumSettingsState
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
+import com.example.core.vlm.VlmBgFitMode
 import com.example.core.vlm.VlmEmbed
 import com.example.core.vlm.VlmPageJson
 import com.example.core.vlm.VlmPenStyle
 import com.example.feature.editor.engine.PageZoneCache
+import com.example.feature.editor.engine.drawPageTemplateStyled
+import com.example.feature.editor.engine.drawRealisticStroke
 import com.example.feature.editor.engine.parseHexColorSafe
 import com.example.feature.editor.engine.snapPointToRuler
 import com.example.feature.editor.viewmodel.CanvasTool
@@ -161,6 +180,7 @@ import com.example.ui.theme.VellumTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -182,6 +202,8 @@ fun NoteCanvasScreen(
     onSetPalmRejection: (Boolean) -> Unit = {},
     onSaveToolSettings: (Map<VlmPenStyle, PerToolSettings>) -> Unit = {},
     onSaveRecentColors: (List<String>) -> Unit = {},
+    onSaveToolbarConfig: (ToolbarConfig) -> Unit = {},
+    availableNotes: List<Pair<String, String>> = emptyList(),
     onShareVlmFile: (File) -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -200,6 +222,13 @@ fun NoteCanvasScreen(
     var openPenPopoverStyle by remember { mutableStateOf<VlmPenStyle?>(null) }
     var showColorPickerPopover by remember { mutableStateOf(false) }
     var showNavModePopover by remember { mutableStateOf(false) }
+    var showRecordingsManager by remember { mutableStateOf(false) }
+    var showCustomizeToolbar by remember { mutableStateOf(false) }
+    var showSplitPickerPopover by remember { mutableStateOf(false) }
+    var isLassoResizeActive by remember { mutableStateOf(false) }
+    var showLassoColorPicker by remember { mutableStateOf(false) }
+    var canvasContextMenu by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    var pendingMicPos by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var permissionHintBanner by remember { mutableStateOf<String?>(null) }
 
     // Sync persisted per-tool settings into ViewModel whenever document or prefs change
@@ -231,8 +260,9 @@ fun NoteCanvasScreen(
     var zoomLocked by remember(uiState.documentId) { mutableStateOf(false) }
     var isObjectGestureActive by remember { mutableStateOf(false) }
 
-    // Reset zoom/pan cleanly whenever closing split browser view to prevent squeezed sheets
-    val isSplitMode = uiState.browserMode == BrowserPresentationMode.SPLIT
+    // Reset zoom/pan cleanly whenever closing split view to prevent squeezed sheets
+    val isSplitMode = uiState.browserMode == BrowserPresentationMode.SPLIT ||
+        uiState.browserMode == BrowserPresentationMode.SPLIT_NOTE
     var wasSplit by remember { mutableStateOf(isSplitMode) }
     LaunchedEffect(isSplitMode) {
         if (wasSplit && !isSplitMode) {
@@ -285,6 +315,8 @@ fun NoteCanvasScreen(
     LaunchedEffect(uiState.hasSelection) {
         if (!uiState.hasSelection) {
             marchingAntsPhase = 0f
+            isLassoResizeActive = false
+            showLassoColorPicker = false
             return@LaunchedEffect
         }
         var lastMs = 0L
@@ -315,15 +347,33 @@ fun NoteCanvasScreen(
     val currentNavMode by rememberUpdatedState(uiState.pageNavMode)
     val currentPageIdx by rememberUpdatedState(uiState.currentPageIndex)
     val currentObjectGestureActive by rememberUpdatedState(isObjectGestureActive)
+    val currentActiveInlineTextId by rememberUpdatedState(uiState.activeInlineTextBoxId)
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             permissionHintBanner = null
-            viewModel.startRecording(context)
+            val pos = pendingMicPos
+            pendingMicPos = null
+            if (pos != null) {
+                viewModel.startRecordingAt(context, pos.first, pos.second)
+            } else {
+                viewModel.startRecording(context)
+            }
         } else {
+            pendingMicPos = null
             permissionHintBanner = "Microphone permission denied."
+        }
+    }
+
+    val startVoiceRecordingWithPermission: (Pair<Float, Float>?) -> Unit = { pos ->
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (pos != null) viewModel.startRecordingAt(context, pos.first, pos.second)
+            else viewModel.startRecording(context)
+        } else {
+            pendingMicPos = pos
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -336,7 +386,7 @@ fun NoteCanvasScreen(
     val templateBgPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
-        if (uri != null) viewModel.importBackgroundImage(context, uri)
+        if (uri != null) viewModel.importTemplateImageExactSize(context, uri)
     }
 
     val glbPickerLauncher = rememberLauncherForActivityResult(
@@ -382,12 +432,12 @@ fun NoteCanvasScreen(
                 .shadow(if (palette.isDark) 6.dp else 4.dp)
                 .background(barBg)
         ) {
-            // ROW A: Open Note Tab Bar
+            // ROW A: Compact Open Note Tab Bar (30.dp)
             if (uiState.openTabs.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(34.dp)
+                        .height(30.dp)
                         .background(tabBarBg)
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically
@@ -396,22 +446,22 @@ fun NoteCanvasScreen(
                         val active = tab.documentId == uiState.documentId
                         Row(
                             modifier = Modifier
-                                .height(34.dp)
+                                .height(30.dp)
                                 .background(if (active) barBg else Color.Transparent)
                                 .clickable {
                                     if (active) showTemplateSheet = true else viewModel.switchTab(tab.documentId)
                                 }
-                                .padding(start = 14.dp, end = 6.dp)
+                                .padding(start = 12.dp, end = 6.dp)
                                 .testTag("editor_tab_${tab.documentId}"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = tab.title,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = EditorialSerifFamily,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 13.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = if (active) palette.primaryInk else palette.mutedInk,
                                 maxLines = 1,
@@ -420,24 +470,24 @@ fun NoteCanvasScreen(
                             Box(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .size(20.dp)
+                                    .size(18.dp)
                                     .clip(CircleShape)
                                     .clickable { viewModel.closeTab(tab.documentId, onAllClosed = exitAndSave) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Outlined.Close, "Close tab", tint = palette.mutedInk, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Outlined.Close, "Close tab", tint = palette.mutedInk, modifier = Modifier.size(11.dp))
                             }
                         }
-                        Box(modifier = Modifier.width(1.dp).height(18.dp).background(dividerColor))
+                        Box(modifier = Modifier.width(1.dp).height(16.dp).background(dividerColor))
                     }
                 }
             }
 
-            // ROW B: Primary Actions Bar (with In-App Browser button!)
+            // ROW B: Slim Freenotes Primary Actions Bar (42.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(42.dp)
                     .background(barBg)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 4.dp),
@@ -460,23 +510,19 @@ fun NoteCanvasScreen(
                 ExpressiveActionIcon(Icons.Outlined.NoteAdd, "Add page", false, viewModel::addPage, "editor_add_page_button")
                 ExpressiveActionIcon(Icons.Outlined.Layers, "Layers", uiState.page.layers.size > 1, { showLayersSheet = true }, "editor_layers_button")
 
-                Spacer(Modifier.width(6.dp))
-                Box(modifier = Modifier.width(1.dp).height(22.dp).background(dividerColor))
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
+                Box(modifier = Modifier.width(1.dp).height(20.dp).background(dividerColor))
+                Spacer(Modifier.width(4.dp))
 
+                // Mic button opens Recordings Manager (does NOT auto-spawn on canvas!)
                 ExpressiveActionIcon(
                     icon = Icons.Outlined.Mic,
-                    label = if (uiState.isRecording) "Stop recording" else "Record voice note",
-                    selected = uiState.isRecording,
+                    label = if (uiState.isRecording) "Stop recording" else "Voice recordings",
+                    selected = uiState.isRecording || showRecordingsManager,
                     tintOverride = if (uiState.isRecording) AccentTerracottaPrimary else null,
                     onClick = {
-                        if (uiState.isRecording) {
-                            viewModel.stopRecording()
-                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            viewModel.startRecording(context)
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
+                        if (uiState.isRecording) viewModel.stopRecording()
+                        else showRecordingsManager = true
                     },
                     testTag = "editor_voice_button"
                 )
@@ -486,20 +532,82 @@ fun NoteCanvasScreen(
                     "editor_insert_image_button"
                 )
                 ExpressiveActionIcon(Icons.Outlined.ViewInAr, "Insert 3D model", false, { showInsert3dSheet = true }, "editor_insert_3d_button")
+
+                // Dual Split Screen Picker (Note+Browser, Note+Note, Swap, Float)
+                Box {
+                    ExpressiveActionIcon(
+                        icon = Icons.Outlined.VerticalSplit,
+                        label = "Split screen",
+                        selected = isSplitMode,
+                        tintOverride = if (isSplitMode) Color(0xFF60A5FA) else null,
+                        onClick = { showSplitPickerPopover = !showSplitPickerPopover },
+                        testTag = "editor_split_button"
+                    )
+                    if (showSplitPickerPopover) {
+                        FrostedAnchoredPopover(
+                            onDismiss = { showSplitPickerPopover = false },
+                            accentColor = Color(0xFF60A5FA),
+                            offset = IntOffset(0, 44),
+                            widthDp = 248.dp
+                        ) {
+                            Text("Split Screen", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk)
+                            Spacer(Modifier.height(6.dp))
+                            SplitMenuRow(Icons.Outlined.Public, "Split with Browser") {
+                                viewModel.setBrowserMode(BrowserPresentationMode.SPLIT)
+                                showSplitPickerPopover = false
+                            }
+                            SplitMenuRow(Icons.Outlined.Public, "Floating Browser Window") {
+                                viewModel.setBrowserMode(BrowserPresentationMode.FLOATING)
+                                showSplitPickerPopover = false
+                            }
+                            if (isSplitMode) {
+                                SplitMenuRow(Icons.Outlined.SwapHoriz, "Swap Left / Right Panes") {
+                                    viewModel.toggleSplitSwap()
+                                    showSplitPickerPopover = false
+                                }
+                                SplitMenuRow(Icons.Outlined.Close, "Close Split View", AccentTerracottaPrimary) {
+                                    viewModel.closeSplitPane()
+                                    showSplitPickerPopover = false
+                                }
+                            }
+                            val otherNotes = availableNotes.filter { it.first != uiState.documentId }
+                            if (otherNotes.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.5f))
+                                Spacer(Modifier.height(6.dp))
+                                Text("Split with Note", style = MaterialTheme.typography.labelSmall, color = palette.secondaryInk)
+                                Spacer(Modifier.height(4.dp))
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().height(min(180f, otherNotes.size * 42f).dp).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    otherNotes.forEach { (id, title) ->
+                                        SplitMenuRow(Icons.Outlined.Description, title) {
+                                            viewModel.openSplitNote(id)
+                                            showSplitPickerPopover = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 ExpressiveActionIcon(
                     icon = Icons.Outlined.Public,
                     label = "In-app browser",
-                    selected = uiState.browserMode != BrowserPresentationMode.HIDDEN,
-                    tintOverride = if (uiState.browserMode != BrowserPresentationMode.HIDDEN) Color(0xFF60A5FA) else null,
+                    selected = uiState.browserMode == BrowserPresentationMode.FLOATING || uiState.browserMode == BrowserPresentationMode.SPLIT,
+                    tintOverride = if (uiState.browserMode == BrowserPresentationMode.FLOATING || uiState.browserMode == BrowserPresentationMode.SPLIT) Color(0xFF60A5FA) else null,
                     onClick = {
                         viewModel.setBrowserMode(
-                            if (uiState.browserMode == BrowserPresentationMode.HIDDEN) BrowserPresentationMode.FLOATING
+                            if (uiState.browserMode == BrowserPresentationMode.HIDDEN || uiState.browserMode == BrowserPresentationMode.SPLIT_NOTE)
+                                BrowserPresentationMode.FLOATING
                             else BrowserPresentationMode.HIDDEN
                         )
                     },
                     testTag = "editor_browser_button"
                 )
-                ExpressiveActionIcon(Icons.Outlined.AutoAwesomeMosaic, "Templates and page setup", false, { showTemplateSheet = true }, "editor_templates_button")
+                ExpressiveActionIcon(Icons.Outlined.AutoAwesomeMosaic, "Template Studio", false, { showTemplateSheet = true }, "editor_templates_button")
                 ExpressiveActionIcon(
                     Icons.Outlined.Share, "Share note", false,
                     { scope.launch { viewModel.saveAndGetVlmFile()?.let(onShareVlmFile) } },
@@ -508,11 +616,21 @@ fun NoteCanvasScreen(
             }
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
 
-            // ROW C: Expressive 3D Shadowed Pen & Tool Rack (with Calligraphy + Magic Pen!)
+            // ROW C: Slim, Customizable Freenotes Pen & Tool Rack (48.dp) with anti-flicker tooltips
+            val visibleRackTools = remember(settings.toolbarConfig) {
+                settings.toolbarConfig.order.filterNot { it in settings.toolbarConfig.hidden }
+            }
+            val switchToolSafe: (CanvasTool) -> Unit = { tool ->
+                if (uiState.activeInlineTextBoxId != null) viewModel.commitInlineTextBox()
+                openPenPopoverStyle = null
+                showLassoPopover = false
+                showShapePopover = false
+                viewModel.selectTool(tool)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(58.dp)
+                    .height(48.dp)
                     .background(
                         Brush.verticalGradient(
                             if (palette.isDark) listOf(Color(0xFF141922), Color(0xFF0C1016))
@@ -520,168 +638,232 @@ fun NoteCanvasScreen(
                         )
                     )
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // Lasso button: tap selects; tap again while selected opens Freedom/Boxed + 6-type filter popover
-                Box {
-                    CompactToolIcon(
-                        icon = Icons.Outlined.Gesture,
-                        label = "Lasso",
-                        selected = uiState.activeTool == CanvasTool.LASSO,
-                        onClick = {
-                            openPenPopoverStyle = null
-                            showColorPickerPopover = false
-                            if (uiState.activeTool == CanvasTool.LASSO) {
-                                showLassoPopover = !showLassoPopover
-                            } else {
-                                showLassoPopover = false
-                                viewModel.selectTool(CanvasTool.LASSO)
-                            }
-                        },
-                        testTag = "tool_lasso"
-                    )
-                    if (showLassoPopover) {
-                        LassoSettingsPopover(
-                            mode = uiState.lassoMode,
-                            filters = uiState.lassoFilters,
-                            onModeChange = viewModel::setLassoMode,
-                            onFiltersChange = viewModel::setLassoFilters,
-                            onDismiss = { showLassoPopover = false },
-                            offset = IntOffset(0, 52)
-                        )
-                    }
-                }
-                CompactToolIcon(Icons.Outlined.VisibilityOff, "Tape", uiState.activeTool == CanvasTool.TAPE, {
-                    openPenPopoverStyle = null
-                    showLassoPopover = false
-                    viewModel.selectTool(CanvasTool.TAPE)
-                }, "tool_tape")
-
-                Box {
-                    CompactToolIcon(Icons.Outlined.Category, "Shapes", uiState.activeTool == CanvasTool.SHAPE, {
-                        openPenPopoverStyle = null
-                        showLassoPopover = false
-                        showShapePopover = true
-                    }, "tool_shape")
-                    if (showShapePopover) {
-                        FrostedAnchoredPopover(
-                            onDismiss = { showShapePopover = false },
-                            accentColor = palette.sageActive,
-                            offset = IntOffset(0, 52),
-                            widthDp = 240.dp
-                        ) {
-                            Text("Insert Preset Shape", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk)
-                            Spacer(Modifier.height(8.dp))
-                            listOf(
-                                "LINE" to "Straight Line",
-                                "ARROW" to "Arrow",
-                                "RECT" to "Rectangle",
-                                "CIRCLE" to "Circle / Ellipse",
-                                "TRIANGLE" to "Triangle",
-                                "DIAMOND" to "Diamond"
-                            ).forEach { (key, label) ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(40.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (uiState.activeShapeKind == key && uiState.activeTool == CanvasTool.SHAPE) palette.sageChipBg else Color.Transparent)
-                                        .clickable {
-                                            viewModel.setShapeKind(key)
-                                            showShapePopover = false
+                visibleRackTools.forEach { toolId ->
+                    when (toolId) {
+                        ToolbarToolId.LASSO -> {
+                            Box {
+                                FreenotesCompactToolButton(
+                                    label = "Lasso",
+                                    shortcut = "L",
+                                    selected = uiState.activeTool == CanvasTool.LASSO,
+                                    onClick = {
+                                        if (uiState.activeInlineTextBoxId != null) viewModel.commitInlineTextBox()
+                                        openPenPopoverStyle = null
+                                        showColorPickerPopover = false
+                                        if (uiState.activeTool == CanvasTool.LASSO) {
+                                            showLassoPopover = !showLassoPopover
+                                        } else {
+                                            showLassoPopover = false
+                                            viewModel.selectTool(CanvasTool.LASSO)
                                         }
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    },
+                                    testTag = "tool_lasso"
                                 ) {
-                                    Text(label, style = MaterialTheme.typography.labelMedium, color = palette.primaryInk)
+                                    Icon(
+                                        Icons.Outlined.Gesture,
+                                        contentDescription = "Lasso",
+                                        tint = if (uiState.activeTool == CanvasTool.LASSO) palette.sageActive else palette.secondaryInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                if (showLassoPopover) {
+                                    LassoSettingsPopover(
+                                        mode = uiState.lassoMode,
+                                        filters = uiState.lassoFilters,
+                                        onModeChange = viewModel::setLassoMode,
+                                        onFiltersChange = viewModel::setLassoFilters,
+                                        onDismiss = { showLassoPopover = false },
+                                        offset = IntOffset(0, 48)
+                                    )
+                                }
+                            }
+                            if (uiState.activeTool == CanvasTool.LASSO) {
+                                val nextMode = if (uiState.lassoMode == LassoMode.FREEDOM) LassoMode.BOXED else LassoMode.FREEDOM
+                                FreenotesCompactToolButton(
+                                    label = if (uiState.lassoMode == LassoMode.FREEDOM) "Free Lasso (tap for Box)" else "Box Lasso (tap for Free)",
+                                    selected = uiState.lassoMode == LassoMode.BOXED,
+                                    accentColor = Color(0xFF60A5FA),
+                                    onClick = { viewModel.setLassoMode(nextMode) },
+                                    testTag = "tool_lasso_mode_toggle"
+                                ) {
+                                    Icon(
+                                        if (uiState.lassoMode == LassoMode.BOXED) Icons.Outlined.CropFree else Icons.Outlined.Gesture,
+                                        contentDescription = "Toggle Box/Free Lasso",
+                                        tint = Color(0xFF60A5FA),
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }
-                    }
-                }
-
-                CompactToolIcon(Icons.Outlined.TextFields, "Text", uiState.activeTool == CanvasTool.TEXT, { viewModel.openNewTextBoxSheet() }, "tool_text")
-                CompactToolIcon(Icons.Outlined.Straighten, "Ruler", uiState.ruler.visible, viewModel::toggleRuler, "tool_ruler")
-
-                Spacer(Modifier.width(2.dp))
-                Box(modifier = Modifier.width(1.dp).height(28.dp).background(dividerColor))
-                Spacer(Modifier.width(2.dp))
-
-                // Full sharp-vector Pen Rack with per-pen settings popover on second tap!
-                val penEntries = listOf(
-                    Triple(IllustratedToolKind.FOUNTAIN, VlmPenStyle.FOUNTAIN, "pen_fountain"),
-                    Triple(IllustratedToolKind.BALLPOINT, VlmPenStyle.BALLPOINT, "pen_ballpoint"),
-                    Triple(IllustratedToolKind.PENCIL, VlmPenStyle.PENCIL, "pen_pencil"),
-                    Triple(IllustratedToolKind.CALLIGRAPHY, VlmPenStyle.CALLIGRAPHY, "pen_calligraphy"),
-                    Triple(IllustratedToolKind.BRUSH, VlmPenStyle.BRUSH, "pen_brush"),
-                    Triple(IllustratedToolKind.HIGHLIGHTER, VlmPenStyle.HIGHLIGHTER, "pen_highlighter"),
-                    Triple(IllustratedToolKind.MARKER, VlmPenStyle.MARKER, "pen_marker"),
-                    Triple(IllustratedToolKind.MAGIC, VlmPenStyle.MAGIC, "pen_magic")
-                )
-                penEntries.forEach { (kind, style, tag) ->
-                    val isSelected = if (style == VlmPenStyle.HIGHLIGHTER) {
-                        uiState.activeTool == CanvasTool.HIGHLIGHTER
-                    } else {
-                        uiState.activeTool == CanvasTool.PEN && uiState.penStyle == style
-                    }
-                    val toolColor = parseHexColorSafe(
-                        (uiState.toolSettings[style] ?: PerToolSettings.defaultFor(style)).colorHex,
-                        activeInkColor
-                    )
-                    Box {
-                        IllustratedPenToolButton(
-                            kind = kind,
-                            selected = isSelected,
-                            inkColor = toolColor,
-                            onClick = {
-                                showLassoPopover = false
-                                showColorPickerPopover = false
-                                if (isSelected) {
-                                    openPenPopoverStyle = if (openPenPopoverStyle == style) null else style
-                                } else {
-                                    openPenPopoverStyle = null
-                                    viewModel.selectPenStyleAndActivate(style)
-                                }
-                            },
-                            testTag = tag
-                        )
-                        if (openPenPopoverStyle == style) {
-                            PenToolSettingsPopover(
-                                style = style,
-                                label = kind.label,
-                                settings = uiState.toolSettings[style] ?: PerToolSettings.defaultFor(style),
-                                onUpdate = { updated ->
-                                    val nextMap = viewModel.updateActiveToolSettings(style, updated)
-                                    onSaveToolSettings(nextMap)
-                                },
-                                onDismiss = { openPenPopoverStyle = null },
-                                offset = IntOffset(0, 56)
-                            )
+                        ToolbarToolId.TAPE -> FreenotesCompactToolButton(
+                            label = "Tape",
+                            shortcut = "T",
+                            selected = uiState.activeTool == CanvasTool.TAPE,
+                            onClick = { switchToolSafe(CanvasTool.TAPE) },
+                            testTag = "tool_tape"
+                        ) {
+                            Icon(Icons.Outlined.VisibilityOff, "Tape", tint = if (uiState.activeTool == CanvasTool.TAPE) palette.sageActive else palette.secondaryInk, modifier = Modifier.size(17.dp))
                         }
+                        ToolbarToolId.SHAPES -> Box {
+                            FreenotesCompactToolButton(
+                                label = "Shapes",
+                                shortcut = "S",
+                                selected = uiState.activeTool == CanvasTool.SHAPE,
+                                onClick = {
+                                    if (uiState.activeInlineTextBoxId != null) viewModel.commitInlineTextBox()
+                                    openPenPopoverStyle = null
+                                    showLassoPopover = false
+                                    showShapePopover = !showShapePopover
+                                },
+                                testTag = "tool_shape"
+                            ) {
+                                Icon(Icons.Outlined.Category, "Shapes", tint = if (uiState.activeTool == CanvasTool.SHAPE) palette.sageActive else palette.secondaryInk, modifier = Modifier.size(17.dp))
+                            }
+                            if (showShapePopover) {
+                                FrostedAnchoredPopover(
+                                    onDismiss = { showShapePopover = false },
+                                    accentColor = palette.sageActive,
+                                    offset = IntOffset(0, 48),
+                                    widthDp = 228.dp
+                                ) {
+                                    Text("Insert Preset Shape", style = MaterialTheme.typography.labelLarge, color = palette.primaryInk)
+                                    Spacer(Modifier.height(6.dp))
+                                    listOf(
+                                        "LINE" to "Straight Line",
+                                        "ARROW" to "Arrow",
+                                        "RECT" to "Rectangle",
+                                        "CIRCLE" to "Circle / Ellipse",
+                                        "TRIANGLE" to "Triangle",
+                                        "DIAMOND" to "Diamond"
+                                    ).forEach { (key, label) ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (uiState.activeShapeKind == key && uiState.activeTool == CanvasTool.SHAPE) palette.sageChipBg else Color.Transparent)
+                                                .clickable {
+                                                    viewModel.setShapeKind(key)
+                                                    showShapePopover = false
+                                                }
+                                                .padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(label, style = MaterialTheme.typography.labelMedium, color = palette.primaryInk)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ToolbarToolId.IMAGE -> FreenotesCompactToolButton(
+                            label = "Insert Image",
+                            shortcut = "I",
+                            selected = false,
+                            onClick = { canvasImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            testTag = "tool_image"
+                        ) {
+                            Icon(Icons.Outlined.AddPhotoAlternate, "Insert image", tint = palette.secondaryInk, modifier = Modifier.size(17.dp))
+                        }
+                        ToolbarToolId.TEXT -> FreenotesCompactToolButton(
+                            label = "Text Box (tap canvas)",
+                            shortcut = "X",
+                            selected = uiState.activeTool == CanvasTool.TEXT,
+                            onClick = { switchToolSafe(CanvasTool.TEXT) },
+                            testTag = "tool_text"
+                        ) {
+                            Icon(Icons.Outlined.TextFields, "Text tool", tint = if (uiState.activeTool == CanvasTool.TEXT) palette.sageActive else palette.secondaryInk, modifier = Modifier.size(18.dp))
+                        }
+                        ToolbarToolId.RULER -> FreenotesCompactToolButton(
+                            label = "Ruler",
+                            shortcut = "U",
+                            selected = uiState.ruler.visible,
+                            onClick = viewModel::toggleRuler,
+                            testTag = "tool_ruler"
+                        ) {
+                            Icon(Icons.Outlined.Straighten, "Ruler", tint = if (uiState.ruler.visible) palette.sageActive else palette.secondaryInk, modifier = Modifier.size(18.dp))
+                        }
+                        ToolbarToolId.FOUNTAIN,
+                        ToolbarToolId.BALLPOINT,
+                        ToolbarToolId.PENCIL,
+                        ToolbarToolId.CALLIGRAPHY,
+                        ToolbarToolId.BRUSH,
+                        ToolbarToolId.HIGHLIGHTER,
+                        ToolbarToolId.MARKER,
+                        ToolbarToolId.MAGIC -> {
+                            val (kind, style, tag) = when (toolId) {
+                                ToolbarToolId.FOUNTAIN -> Triple(IllustratedToolKind.FOUNTAIN, VlmPenStyle.FOUNTAIN, "pen_fountain")
+                                ToolbarToolId.BALLPOINT -> Triple(IllustratedToolKind.BALLPOINT, VlmPenStyle.BALLPOINT, "pen_ballpoint")
+                                ToolbarToolId.PENCIL -> Triple(IllustratedToolKind.PENCIL, VlmPenStyle.PENCIL, "pen_pencil")
+                                ToolbarToolId.CALLIGRAPHY -> Triple(IllustratedToolKind.CALLIGRAPHY, VlmPenStyle.CALLIGRAPHY, "pen_calligraphy")
+                                ToolbarToolId.BRUSH -> Triple(IllustratedToolKind.BRUSH, VlmPenStyle.BRUSH, "pen_brush")
+                                ToolbarToolId.HIGHLIGHTER -> Triple(IllustratedToolKind.HIGHLIGHTER, VlmPenStyle.HIGHLIGHTER, "pen_highlighter")
+                                ToolbarToolId.MARKER -> Triple(IllustratedToolKind.MARKER, VlmPenStyle.MARKER, "pen_marker")
+                                else -> Triple(IllustratedToolKind.MAGIC, VlmPenStyle.MAGIC, "pen_magic")
+                            }
+                            val isSelected = if (style == VlmPenStyle.HIGHLIGHTER) {
+                                uiState.activeTool == CanvasTool.HIGHLIGHTER
+                            } else {
+                                uiState.activeTool == CanvasTool.PEN && uiState.penStyle == style
+                            }
+                            val toolColor = parseHexColorSafe(
+                                (uiState.toolSettings[style] ?: PerToolSettings.defaultFor(style)).colorHex,
+                                activeInkColor
+                            )
+                            Box {
+                                IllustratedPenToolButton(
+                                    kind = kind,
+                                    selected = isSelected,
+                                    inkColor = toolColor,
+                                    onClick = {
+                                        if (uiState.activeInlineTextBoxId != null) viewModel.commitInlineTextBox()
+                                        showLassoPopover = false
+                                        showColorPickerPopover = false
+                                        if (isSelected) {
+                                            openPenPopoverStyle = if (openPenPopoverStyle == style) null else style
+                                        } else {
+                                            openPenPopoverStyle = null
+                                            viewModel.selectPenStyleAndActivate(style)
+                                        }
+                                    },
+                                    testTag = tag
+                                )
+                                if (openPenPopoverStyle == style) {
+                                    PenToolSettingsPopover(
+                                        style = style,
+                                        label = kind.label,
+                                        settings = uiState.toolSettings[style] ?: PerToolSettings.defaultFor(style),
+                                        onUpdate = { updated ->
+                                            val nextMap = viewModel.updateActiveToolSettings(style, updated)
+                                            onSaveToolSettings(nextMap)
+                                        },
+                                        onDismiss = { openPenPopoverStyle = null },
+                                        offset = IntOffset(0, 48)
+                                    )
+                                }
+                            }
+                        }
+                        ToolbarToolId.ERASER -> IllustratedPenToolButton(
+                            kind = IllustratedToolKind.ERASER,
+                            selected = uiState.activeTool == CanvasTool.ERASER,
+                            inkColor = activeInkColor,
+                            onClick = { switchToolSafe(CanvasTool.ERASER) },
+                            testTag = "pen_eraser"
+                        )
                     }
                 }
-                IllustratedPenToolButton(
-                    kind = IllustratedToolKind.ERASER,
-                    selected = uiState.activeTool == CanvasTool.ERASER,
-                    inkColor = activeInkColor,
-                    onClick = {
-                        openPenPopoverStyle = null
-                        showLassoPopover = false
-                        viewModel.selectTool(CanvasTool.ERASER)
-                    },
-                    testTag = "pen_eraser"
-                )
 
                 Spacer(Modifier.width(2.dp))
-                Box(modifier = Modifier.width(1.dp).height(28.dp).background(dividerColor))
+                Box(modifier = Modifier.width(1.dp).height(24.dp).background(dividerColor))
                 Spacer(Modifier.width(2.dp))
 
-                listOf(3f to 5f, 6f to 8.5f, 12f to 12.5f).forEachIndexed { idx, (widthVal, dotDp) ->
+                listOf(3f to 4.5f, 6f to 7.5f, 12f to 11f).forEachIndexed { idx, (widthVal, dotDp) ->
                     StrokeSizeDotButton(
                         dotDiameterDp = dotDp,
-                        selected = kotlin.math.abs(uiState.strokeWidth - widthVal) < 2f,
+                        selected = abs(uiState.strokeWidth - widthVal) < 2f,
                         onClick = {
                             viewModel.setStrokeWidth(widthVal)
                             onSaveToolSettings(viewModel.uiState.value.toolSettings)
@@ -690,31 +872,38 @@ fun NoteCanvasScreen(
                     )
                 }
 
-                // Stylus / Palm Rejection quick dialog
-                IconButton(onClick = { showPenSettingsSheet = true }, modifier = Modifier.testTag("pen_settings_button")) {
+                FreenotesCompactToolButton(
+                    label = "Stylus & Palm Rejection",
+                    selected = settings.palmRejection,
+                    onClick = { showPenSettingsSheet = true },
+                    testTag = "pen_settings_button"
+                ) {
                     Icon(
                         Icons.Outlined.TouchApp,
                         "Stylus and palm rejection settings",
                         tint = if (settings.palmRejection) palette.sageActive else palette.secondaryInk,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
-                // Custom 2D Saturation/Brightness + Hue Color Picker Popover trigger
+                // Custom 2D Color Picker Popover trigger
                 Box {
-                    IconButton(
+                    FreenotesCompactToolButton(
+                        label = "Custom Color",
+                        selected = showColorPickerPopover,
+                        accentColor = activeInkColor,
                         onClick = {
                             openPenPopoverStyle = null
                             showLassoPopover = false
                             showColorPickerPopover = !showColorPickerPopover
                         },
-                        modifier = Modifier.testTag("color_picker_popover_button")
+                        testTag = "color_picker_popover_button"
                     ) {
                         Icon(
                             Icons.Outlined.Palette,
                             "Custom color picker",
                             tint = activeInkColor,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     if (showColorPickerPopover) {
@@ -727,7 +916,7 @@ fun NoteCanvasScreen(
                                 onSaveToolSettings(viewModel.uiState.value.toolSettings)
                             },
                             onDismiss = { showColorPickerPopover = false },
-                            offset = IntOffset(-180, 52)
+                            offset = IntOffset(-180, 48)
                         )
                     }
                 }
@@ -738,11 +927,11 @@ fun NoteCanvasScreen(
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(26.dp)
-                            .shadow(if (selected) 4.dp else 1.dp, CircleShape)
+                            .size(22.dp)
+                            .shadow(if (selected) 3.dp else 1.dp, CircleShape)
                             .clip(CircleShape)
-                            .border(if (selected) 2.2.dp else 1.dp, if (selected) palette.sageActive else palette.cardBorder, CircleShape)
-                            .padding(if (selected) 3.dp else 1.dp)
+                            .border(if (selected) 2.dp else 0.9.dp, if (selected) palette.sageActive else palette.cardBorder, CircleShape)
+                            .padding(if (selected) 2.5.dp else 1.dp)
                             .clip(CircleShape)
                             .background(color)
                             .clickable {
@@ -752,6 +941,20 @@ fun NoteCanvasScreen(
                             }
                             .testTag("swatch_${hex.removePrefix("#")}")
                     )
+                }
+
+                Spacer(Modifier.width(2.dp))
+                Box(modifier = Modifier.width(1.dp).height(24.dp).background(dividerColor))
+                Spacer(Modifier.width(2.dp))
+
+                FreenotesCompactToolButton(
+                    label = "Customize Toolbar",
+                    selected = showCustomizeToolbar,
+                    accentColor = Color(0xFF60A5FA),
+                    onClick = { showCustomizeToolbar = true },
+                    testTag = "customize_toolbar_button"
+                ) {
+                    Icon(Icons.Outlined.Tune, "Customize toolbar", tint = palette.secondaryInk, modifier = Modifier.size(17.dp))
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
@@ -780,13 +983,84 @@ fun NoteCanvasScreen(
             val totalW = maxWidth
             val totalWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             val totalHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-            val isSplit = uiState.browserMode == BrowserPresentationMode.SPLIT
+            val isSplit = uiState.browserMode == BrowserPresentationMode.SPLIT ||
+                uiState.browserMode == BrowserPresentationMode.SPLIT_NOTE
+            val swapped = isSplit && uiState.isSplitSwapped
 
             Row(modifier = Modifier.fillMaxSize()) {
-                // LEFT / FULL: Note Canvas Viewport (strictly clipped!)
+                val secondaryPaneContent: @Composable () -> Unit = {
+                    val secWeight = (1f - uiState.browserSplitRatio).coerceIn(0.22f, 0.78f)
+                    if (uiState.browserMode == BrowserPresentationMode.SPLIT_NOTE) {
+                        SecondaryNoteReadOnlyPane(
+                            title = uiState.secondaryNoteTitle.ifBlank { "Note" },
+                            pages = uiState.secondaryNotePages,
+                            loadedBitmaps = uiState.secondaryNoteBitmaps,
+                            onSwapSplit = viewModel::toggleSplitSwap,
+                            onClose = viewModel::closeSplitPane,
+                            modifier = Modifier.weight(secWeight).fillMaxHeight()
+                        )
+                    } else {
+                        VellumBrowserPane(
+                            initialUrl = uiState.browserUrl,
+                            isFloating = false,
+                            onToggleMode = { viewModel.setBrowserMode(BrowserPresentationMode.FLOATING) },
+                            onInsertWebClip = { t, u -> viewModel.insertWebClip(t, u) },
+                            onClose = viewModel::closeSplitPane,
+                            onSwapSplit = viewModel::toggleSplitSwap,
+                            modifier = Modifier.weight(secWeight).fillMaxHeight()
+                        )
+                    }
+                }
+
+                val splitDividerContent: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .fillMaxHeight()
+                            .background(if (palette.isDark) Color(0xFF131822) else Color(0xFFDDE4EE))
+                            .pointerInput(totalWPx, swapped) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    val deltaRatio = (if (swapped) -drag.x else drag.x) / totalWPx.coerceAtLeast(1f)
+                                    viewModel.setBrowserSplitRatio(uiState.browserSplitRatio + deltaRatio)
+                                }
+                            }
+                            .testTag("browser_split_divider"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF3B82F6).copy(alpha = 0.2f))
+                                    .border(0.8.dp, Color(0xFF60A5FA).copy(alpha = 0.65f), CircleShape)
+                                    .clickable(onClick = viewModel::toggleSplitSwap)
+                                    .testTag("split_swap_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.SwapHoriz, "Swap left and right panes", tint = Color(0xFF60A5FA), modifier = Modifier.size(13.dp))
+                            }
+                            repeat(3) {
+                                Box(modifier = Modifier.size(4.dp).clip(CircleShape).background(palette.secondaryInk.copy(alpha = 0.55f)))
+                            }
+                        }
+                    }
+                }
+
+                if (swapped) {
+                    secondaryPaneContent()
+                    splitDividerContent()
+                }
+
+                // Primary Note Canvas Viewport (strictly clipped!)
                 BoxWithConstraints(
                     modifier = Modifier
-                        .weight(if (isSplit) uiState.browserSplitRatio else 1f)
+                        .weight(if (isSplit) uiState.browserSplitRatio.coerceIn(0.22f, 0.78f) else 1f)
                         .fillMaxHeight()
                         .clipToBounds()
                         .background(canvasBackdrop)
@@ -887,12 +1161,18 @@ fun NoteCanvasScreen(
                                     var maxMovePx = 0f
                                     var isTransforming = false
                                     var didHoldSnap = false
+                                    var longPressFired = false
+                                    val downWallMs = System.currentTimeMillis()
+                                    val longPressSlopPx = with(density) { 10.dp.toPx() }
                                     var lastPos = down.position
                                     var lastMovedAt = System.currentTimeMillis()
                                     var prevCentroid = down.position
                                     var prevPinchDist = 0f
                                     var swipeAccumX = 0f
                                     var overscrollPullY = 0f
+
+                                    // Dismiss open context menu on any fresh canvas touch
+                                    canvasContextMenu = null
 
                                     if (canDraw && insideSheet && currentToolState != CanvasTool.TEXT) {
                                         viewModel.beginStrokeOrAction(
@@ -903,12 +1183,33 @@ fun NoteCanvasScreen(
                                             isStylus = isStylus,
                                             timeMs = down.uptimeMillis
                                         )
-                                    } else if (canDraw && insideSheet && currentToolState == CanvasTool.TEXT) {
-                                        viewModel.openNewTextBoxSheet()
                                     }
 
                                     while (true) {
-                                        val event = awaitPointerEvent()
+                                        val canFireLongPress = !longPressFired && canDraw && insideSheet &&
+                                            !isTransforming && maxMovePx < longPressSlopPx &&
+                                            currentToolState != CanvasTool.ERASER && currentToolState != CanvasTool.LASSO
+                                        val event = if (canFireLongPress) {
+                                            val waitMs = (480L - (System.currentTimeMillis() - downWallMs)).coerceAtLeast(1L)
+                                            withTimeoutOrNull(waitMs) { awaitPointerEvent() }
+                                        } else {
+                                            awaitPointerEvent()
+                                        }
+                                        if (event == null) {
+                                            // Stationary long-press fired -> open floating canvas context menu!
+                                            longPressFired = true
+                                            viewModel.cancelActiveStroke()
+                                            canvasContextMenu = down.position to Offset(startPageRaw.x, startPageRaw.y)
+                                            while (true) {
+                                                val ev2 = awaitPointerEvent()
+                                                if (ev2.changes.none { it.pressed }) {
+                                                    ev2.changes.forEach { it.consume() }
+                                                    break
+                                                }
+                                                ev2.changes.forEach { it.consume() }
+                                            }
+                                            break
+                                        }
                                         if (currentObjectGestureActive) {
                                             viewModel.cancelActiveStroke()
                                             overscrollActive = false
@@ -936,8 +1237,7 @@ fun NoteCanvasScreen(
                                                 prevPinchDist = dist
                                                 swipeAccumX = 0f
                                                 overscrollPullY = 0f
-                                            } else if (currentNavMode == PageNavMode.HORIZONTAL_SWIPE && zoomScale <= 1.08f && kotlin.math.abs(dist - prevPinchDist) < 18f) {
-                                                // Two-finger horizontal swipe flips pages cleanly (or holds on last page to add!)
+                                            } else if (currentNavMode == PageNavMode.HORIZONTAL_SWIPE && zoomScale <= 1.08f && abs(dist - prevPinchDist) < 18f) {
                                                 swipeAccumX += (centroid.x - prevCentroid.x)
                                                 if (currentPageIdx == currentPagesState.lastIndex && swipeAccumX < -58f) {
                                                     overscrollActive = true
@@ -983,9 +1283,11 @@ fun NoteCanvasScreen(
                                             continue
                                         }
 
-                                        // Single-finger pan when stylus-only mode is active
+                                        // Single-finger pan when stylus-only mode is active or Text tool is armed
                                         if (!canDraw || !insideSheet || currentToolState == CanvasTool.TEXT) {
                                             val c = pressed.first()
+                                            val mv = hypot(c.position.x - down.position.x, c.position.y - down.position.y)
+                                            if (mv > maxMovePx) maxMovePx = mv
                                             if (!currentZoomLocked && !canDraw) {
                                                 val delta = c.position - c.previousPosition
                                                 if (currentNavMode == PageNavMode.HORIZONTAL_SWIPE && zoomScale <= 1.05f) {
@@ -1061,8 +1363,10 @@ fun NoteCanvasScreen(
                                     val didAutoAdd = overscrollTriggered
                                     overscrollActive = false
 
+                                    if (longPressFired) return@awaitEachGesture
+
                                     // Check horizontal swipe flip on release (unless hold-to-add fired)
-                                    if (!didAutoAdd && currentNavMode == PageNavMode.HORIZONTAL_SWIPE && kotlin.math.abs(swipeAccumX) > 90f) {
+                                    if (!didAutoAdd && currentNavMode == PageNavMode.HORIZONTAL_SWIPE && abs(swipeAccumX) > 90f) {
                                         if (swipeAccumX < 0f && currentPageIdx < currentPagesState.lastIndex) {
                                             viewModel.switchPage(currentPageIdx + 1)
                                         } else if (swipeAccumX > 0f && currentPageIdx > 0) {
@@ -1070,15 +1374,22 @@ fun NoteCanvasScreen(
                                         }
                                     }
 
-                                    if (canDraw && insideSheet && !isTransforming && currentToolState != CanvasTool.TEXT) {
-                                        if (maxMovePx < with(density) { 8.dp.toPx() } && currentToolState != CanvasTool.ERASER && currentToolState != CanvasTool.PEN && currentToolState != CanvasTool.HIGHLIGHTER) {
-                                            // Single tap on Tape/Lasso/Shape triggers object/tape tap behavior
+                                    if (canDraw && insideSheet && !isTransforming) {
+                                        val isTap = maxMovePx < with(density) { 9.dp.toPx() }
+                                        if (currentToolState == CanvasTool.TEXT) {
+                                            if (isTap) {
+                                                viewModel.spawnInlineTextBoxAt(startSnapped.x, startSnapped.y)
+                                            }
+                                        } else if (isTap && currentToolState != CanvasTool.ERASER && currentToolState != CanvasTool.PEN && currentToolState != CanvasTool.HIGHLIGHTER) {
                                             viewModel.cancelActiveStroke()
+                                            if (currentActiveInlineTextId != null) viewModel.commitInlineTextBox()
                                             viewModel.onCanvasTap(startPageRaw.x, startPageRaw.y)
                                         } else {
-                                            // Pens/Highlighters explicitly commit single-tap dots (points.size == 1)!
+                                            if (isTap && currentActiveInlineTextId != null) viewModel.commitInlineTextBox()
                                             viewModel.endStrokeOrAction()
                                         }
+                                    } else if (currentActiveInlineTextId != null && maxMovePx < with(density) { 9.dp.toPx() }) {
+                                        viewModel.commitInlineTextBox()
                                     }
                                 }
                             }
@@ -1087,10 +1398,11 @@ fun NoteCanvasScreen(
                         val fitHDp = with(density) { fitHPx.toDp() }
 
                         if (uiState.pageNavMode == PageNavMode.PDF_VERTICAL) {
-                            // Continuous Vertical PDF Stack with 6-Zone Viewport Culling
+                            // Continuous Vertical PDF Stack — unbounded top-aligned height fixes sticky top / input offset!
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
+                                    .wrapContentHeight(align = Alignment.Top, unbounded = true)
                                     .padding(top = 16.dp)
                                     .graphicsLayer {
                                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
@@ -1134,10 +1446,19 @@ fun NoteCanvasScreen(
                                         onSelectSingleTextBox = viewModel::selectSingleTextBox,
                                         onMoveSelectionStart = viewModel::snapshotForSelectionDrag,
                                         onMoveSelection = viewModel::moveSelection,
+                                        isLassoResizeActive = isLassoResizeActive,
+                                        onScaleSelectionFromAnchor = viewModel::scaleSelectionFromAnchor,
                                         onMoveImage = viewModel::moveImageEmbed,
                                         onMoveTextBox = viewModel::moveTextBox,
+                                        onResizeTextBox = viewModel::resizeTextBox,
+                                        onUpdateInlineText = viewModel::updateInlineTextBoxText,
+                                        onStartInlineEditTextBox = viewModel::startInlineEditing,
+                                        onCommitInlineTextBox = viewModel::commitInlineTextBox,
+                                        onDeleteTextBox = viewModel::deleteTextBox,
+                                        onUpdateTextBoxStyle = { id, sz, bold -> viewModel.updateTextBoxStyle(id, fontSizeSp = sz, isBold = bold) },
                                         onEditTextBox = viewModel::openEditTextBox,
                                         onToggleAudio = { viewModel.playOrPauseAudio(it) },
+                                        onResizeAudio = viewModel::resizeAudioEmbed,
                                         onOpenWebClip = { url -> viewModel.openBrowserUrl(url, BrowserPresentationMode.FLOATING) },
                                         onMoveWebClip = viewModel::moveWebClip,
                                         onMoveGlb = viewModel::moveGlbEmbed,
@@ -1209,10 +1530,19 @@ fun NoteCanvasScreen(
                                             onSelectSingleTextBox = viewModel::selectSingleTextBox,
                                             onMoveSelectionStart = viewModel::snapshotForSelectionDrag,
                                             onMoveSelection = viewModel::moveSelection,
+                                            isLassoResizeActive = isLassoResizeActive,
+                                            onScaleSelectionFromAnchor = viewModel::scaleSelectionFromAnchor,
                                             onMoveImage = viewModel::moveImageEmbed,
                                             onMoveTextBox = viewModel::moveTextBox,
+                                            onResizeTextBox = viewModel::resizeTextBox,
+                                            onUpdateInlineText = viewModel::updateInlineTextBoxText,
+                                            onStartInlineEditTextBox = viewModel::startInlineEditing,
+                                            onCommitInlineTextBox = viewModel::commitInlineTextBox,
+                                            onDeleteTextBox = viewModel::deleteTextBox,
+                                            onUpdateTextBoxStyle = { id, sz, bold -> viewModel.updateTextBoxStyle(id, fontSizeSp = sz, isBold = bold) },
                                             onEditTextBox = viewModel::openEditTextBox,
                                             onToggleAudio = { viewModel.playOrPauseAudio(it) },
+                                            onResizeAudio = viewModel::resizeAudioEmbed,
                                             onOpenWebClip = { url -> viewModel.openBrowserUrl(url, BrowserPresentationMode.FLOATING) },
                                             onMoveWebClip = viewModel::moveWebClip,
                                             onMoveGlb = viewModel::moveGlbEmbed,
@@ -1374,13 +1704,58 @@ fun NoteCanvasScreen(
                         }
                     }
 
-                    // Full Working Frosted Lasso & Object Action Bar
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.hasSelection,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp, start = 12.dp, end = 12.dp)
-                    ) {
+                    // Long-Press Canvas Frosted Context Menu (pin Voice Note right here!)
+                    canvasContextMenu?.let { (screenPos, pagePos) ->
+                        val menuW = with(density) { 206.dp.toPx() }
+                        val menuH = with(density) { 188.dp.toPx() }
+                        val mx = screenPos.x.coerceIn(with(density) { 8.dp.toPx() }, (vpW - menuW - with(density) { 8.dp.toPx() }).coerceAtLeast(8f))
+                        val my = screenPos.y.coerceIn(with(density) { 52.dp.toPx() }, (vpH - menuH - with(density) { 8.dp.toPx() }).coerceAtLeast(52f))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { canvasContextMenu = null }
+                                )
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (palette.isDark) Color(0xFF141A24).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f),
+                                border = BorderStroke(1.dp, Color(0xFF60A5FA).copy(alpha = 0.42f)),
+                                shadowElevation = 18.dp,
+                                modifier = Modifier
+                                    .offset { IntOffset(mx.roundToInt(), my.roundToInt()) }
+                                    .width(206.dp)
+                                    .testTag("canvas_context_menu")
+                            ) {
+                                Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    SplitMenuRow(Icons.Outlined.Mic, "Record Voice Here", AccentTerracottaPrimary) {
+                                        canvasContextMenu = null
+                                        startVoiceRecordingWithPermission(pagePos.x to pagePos.y)
+                                    }
+                                    SplitMenuRow(Icons.Outlined.TextFields, "Add Text Box") {
+                                        canvasContextMenu = null
+                                        viewModel.spawnInlineTextBoxAt(pagePos.x, pagePos.y)
+                                    }
+                                    SplitMenuRow(Icons.Outlined.AddPhotoAlternate, "Insert Image") {
+                                        canvasContextMenu = null
+                                        canvasImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                    if (uiState.hasClipboard) {
+                                        SplitMenuRow(Icons.Outlined.ContentPaste, "Paste Here", palette.sageActive) {
+                                            canvasContextMenu = null
+                                            viewModel.pasteClipboard()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Lasso Floating Action Bar anchored directly ABOVE the selection bounding box!
+                    if (uiState.hasSelection) {
+                        val selBounds = computeSelectionBounds(page, uiState)
                         val selectedImageId = uiState.page.embeds
                             .filterIsInstance<VlmEmbed.ImageEmbed>()
                             .firstOrNull { it.id in uiState.selectedEmbedIds }?.id
@@ -1388,85 +1763,142 @@ fun NoteCanvasScreen(
                             uiState.page.textBoxes.firstOrNull { it.id in uiState.selectedTextBoxIds }
                         } else null
 
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFF141923).copy(alpha = 0.94f),
-                            border = BorderStroke(1.dp, palette.sageActive.copy(alpha = 0.55f)),
-                            shadowElevation = 16.dp
+                        val estBarW = with(density) { 360.dp.toPx().coerceAtMost((vpW - 20f).coerceAtLeast(180f)) }
+                        val barH = with(density) { 50.dp.toPx() }
+                        val padEdge = with(density) { 8.dp.toPx() }
+                        val topSafe = with(density) { 54.dp.toPx() }
+                        val barOffset = if (selBounds != null) {
+                            val sx = fitWPx / page.width.coerceAtLeast(1f)
+                            val sy = fitHPx / page.height.coerceAtLeast(1f)
+                            val centerScreenX: Float
+                            val topScreenY: Float
+                            if (uiState.pageNavMode == PageNavMode.PDF_VERTICAL) {
+                                val stride = fitHPx + pageGapPx
+                                val localX = selBounds.center.x * sx
+                                val localTopY = uiState.currentPageIndex * stride + selBounds.top * sy
+                                centerScreenX = vpW / 2f + panOffset.x + (localX - fitWPx / 2f) * zoomScale
+                                topScreenY = vertPadPx + panOffset.y + localTopY * zoomScale
+                            } else {
+                                val localX = selBounds.center.x * sx
+                                val localTopY = selBounds.top * sy
+                                centerScreenX = vpW / 2f + panOffset.x + (localX - fitWPx / 2f) * zoomScale
+                                topScreenY = vpH / 2f + panOffset.y + (localTopY - fitHPx / 2f) * zoomScale
+                            }
+                            IntOffset(
+                                x = (centerScreenX - estBarW / 2f).coerceIn(padEdge, (vpW - estBarW - padEdge).coerceAtLeast(padEdge)).roundToInt(),
+                                y = (topScreenY - barH - with(density) { 10.dp.toPx() }).coerceIn(topSafe, (vpH - barH - padEdge).coerceAtLeast(topSafe)).roundToInt()
+                            )
+                        } else {
+                            IntOffset(
+                                x = ((vpW - estBarW) / 2f).coerceAtLeast(padEdge).roundToInt(),
+                                y = (vpH - barH - with(density) { 16.dp.toPx() }).coerceAtLeast(topSafe).roundToInt()
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .offset { barOffset }
+                                .zIndex(15f)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color(0xFF141923).copy(alpha = 0.96f),
+                                border = BorderStroke(1.dp, palette.sageActive.copy(alpha = 0.62f)),
+                                shadowElevation = 18.dp,
+                                modifier = Modifier.testTag("lasso_floating_action_bar")
                             ) {
-                                Text(
-                                    "${uiState.selectionCount} sel",
-                                    color = palette.sageActive,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily),
-                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                )
-                                if (singleSelectedTextBox != null) {
-                                    IconButton(onClick = { viewModel.openEditTextBox(singleSelectedTextBox) }) {
-                                        Icon(Icons.Outlined.Edit, "Edit text", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                IconButton(onClick = { viewModel.scaleSelection(0.86f) }) {
-                                    Icon(Icons.Outlined.Remove, "Shrink", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { viewModel.scaleSelection(1.16f) }) {
-                                    Icon(Icons.Outlined.Add, "Enlarge", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                if (selectedImageId != null) {
-                                    IconButton(onClick = { viewModel.openCropImage(selectedImageId) }) {
-                                        Icon(Icons.Outlined.Crop, "Crop image", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                IconButton(onClick = viewModel::cutSelection) {
-                                    Icon(Icons.Outlined.ContentCut, "Cut", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = viewModel::duplicateSelection) {
-                                    Icon(Icons.Outlined.ContentCopy, "Duplicate", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                if (uiState.hasClipboard) {
-                                    IconButton(onClick = viewModel::pasteClipboard) {
-                                        Icon(Icons.Outlined.ContentPaste, "Paste", tint = palette.sageActive, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                if (uiState.selectionCount >= 2 || uiState.isSelectionGrouped) {
-                                    IconButton(onClick = {
-                                        if (uiState.isSelectionGrouped) viewModel.ungroupSelection() else viewModel.groupSelection()
-                                    }) {
+                                Row(
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        "${uiState.selectionCount} sel",
+                                        color = palette.sageActive,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily, fontSize = 11.sp),
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    )
+                                    // Direct Resize handle toggle (replaces old - / + buttons!)
+                                    IconButton(
+                                        onClick = { isLassoResizeActive = !isLassoResizeActive },
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (isLassoResizeActive) Color(0xFF3B82F6).copy(alpha = 0.35f) else Color.Transparent)
+                                            .testTag("lasso_resize_toggle")
+                                    ) {
                                         Icon(
-                                            Icons.Outlined.GroupWork,
-                                            if (uiState.isSelectionGrouped) "Ungroup" else "Group",
-                                            tint = if (uiState.isSelectionGrouped) Color(0xFFFDE047) else Color.White,
-                                            modifier = Modifier.size(18.dp)
+                                            Icons.Outlined.OpenInFull,
+                                            "Toggle resize corner handle",
+                                            tint = if (isLassoResizeActive) Color(0xFF60A5FA) else Color.White,
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
+                                    if (singleSelectedTextBox != null) {
+                                        IconButton(onClick = { viewModel.startInlineEditing(singleSelectedTextBox.id) }) {
+                                            Icon(Icons.Outlined.Edit, "Edit text inline", tint = Color(0xFF60A5FA), modifier = Modifier.size(17.dp))
+                                        }
+                                    }
+                                    if (selectedImageId != null) {
+                                        IconButton(onClick = { viewModel.openCropImage(selectedImageId) }) {
+                                            Icon(Icons.Outlined.Crop, "Crop or resize image", tint = Color(0xFF60A5FA), modifier = Modifier.size(17.dp))
+                                        }
+                                    }
+                                    IconButton(onClick = viewModel::copySelection) {
+                                        Icon(Icons.Outlined.ContentCopy, "Copy", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = viewModel::cutSelection) {
+                                        Icon(Icons.Outlined.ContentCut, "Cut", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = viewModel::duplicateSelection) {
+                                        Icon(Icons.Outlined.Add, "Duplicate", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
+                                    if (uiState.hasClipboard) {
+                                        IconButton(onClick = viewModel::pasteClipboard) {
+                                            Icon(Icons.Outlined.ContentPaste, "Paste", tint = palette.sageActive, modifier = Modifier.size(17.dp))
+                                        }
+                                    }
+                                    if (uiState.selectionCount >= 2 || uiState.isSelectionGrouped) {
+                                        IconButton(onClick = {
+                                            if (uiState.isSelectionGrouped) viewModel.ungroupSelection() else viewModel.groupSelection()
+                                        }) {
+                                            Icon(
+                                                Icons.Outlined.GroupWork,
+                                                if (uiState.isSelectionGrouped) "Ungroup" else "Group",
+                                                tint = if (uiState.isSelectionGrouped) Color(0xFFFDE047) else Color.White,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { showLassoColorPicker = !showLassoColorPicker }) {
+                                        Icon(Icons.Outlined.Palette, "Change color", tint = Color(0xFF93C5FD), modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = viewModel::bringSelectionForward) {
+                                        Icon(Icons.Outlined.FlipToFront, "Bring forward", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = viewModel::sendSelectionBackward) {
+                                        Icon(Icons.Outlined.FlipToBack, "Send back", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = viewModel::deleteSelection) {
+                                        Icon(Icons.Outlined.DeleteOutline, "Delete", tint = AccentTerracottaPrimary, modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = viewModel::clearSelection) {
+                                        Icon(Icons.Outlined.Close, "Done", tint = Color.White, modifier = Modifier.size(17.dp))
+                                    }
                                 }
-                                IconButton(onClick = viewModel::bringSelectionForward) {
-                                    Icon(Icons.Outlined.FlipToFront, "Bring forward", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = viewModel::sendSelectionBackward) {
-                                    Icon(Icons.Outlined.FlipToBack, "Send back", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                listOf("#1E2325", "#2C4D3E", "#4A6B8A", "#B06756", "#D99B52", "#6366F1").forEach { hex ->
-                                    Box(
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(parseHexColorSafe(hex, Color.Black))
-                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                                            .clickable { viewModel.recolorSelection(hex) }
-                                    )
-                                }
-                                IconButton(onClick = viewModel::deleteSelection) {
-                                    Icon(Icons.Outlined.DeleteOutline, "Delete", tint = AccentTerracottaPrimary, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = viewModel::clearSelection) {
-                                    Icon(Icons.Outlined.Close, "Done", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
+                            }
+                            if (showLassoColorPicker) {
+                                ColorGradientPickerPopover(
+                                    currentHex = uiState.penColorHex,
+                                    recentColors = settings.recentColors,
+                                    onColorSelected = { hex ->
+                                        viewModel.recolorSelection(hex)
+                                        recordRecentColor(hex)
+                                    },
+                                    onDismiss = { showLassoColorPicker = false },
+                                    offset = IntOffset(0, 52)
+                                )
                             }
                         }
                     }
@@ -1530,38 +1962,10 @@ fun NoteCanvasScreen(
                     }
                 }
 
-                // Variable Draggable Split Divider + Right Browser Pane in SPLIT mode
-                if (isSplit) {
-                    Box(
-                        modifier = Modifier
-                            .width(14.dp)
-                            .fillMaxHeight()
-                            .background(if (palette.isDark) Color(0xFF131822) else Color(0xFFDDE4EE))
-                            .pointerInput(totalWPx) {
-                                detectDragGestures { change, drag ->
-                                    change.consume()
-                                    val deltaRatio = drag.x / totalWPx.coerceAtLeast(1f)
-                                    viewModel.setBrowserSplitRatio(uiState.browserSplitRatio + deltaRatio)
-                                }
-                            }
-                            .testTag("browser_split_divider"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            repeat(3) {
-                                Box(modifier = Modifier.size(4.dp).clip(CircleShape).background(palette.secondaryInk.copy(alpha = 0.6f)))
-                            }
-                        }
-                    }
-
-                    VellumBrowserPane(
-                        initialUrl = uiState.browserUrl,
-                        isFloating = false,
-                        onToggleMode = { viewModel.setBrowserMode(BrowserPresentationMode.FLOATING) },
-                        onInsertWebClip = { t, u -> viewModel.insertWebClip(t, u) },
-                        onClose = { viewModel.setBrowserMode(BrowserPresentationMode.HIDDEN) },
-                        modifier = Modifier.weight(1f - uiState.browserSplitRatio).fillMaxHeight()
-                    )
+                // Variable Draggable Split Divider + Right Pane when NOT swapped
+                if (isSplit && !swapped) {
+                    splitDividerContent()
+                    secondaryPaneContent()
                 }
             }
 
@@ -1608,6 +2012,28 @@ fun NoteCanvasScreen(
         )
     }
 
+    if (showRecordingsManager) {
+        RecordingsManagerDialog(
+            pages = uiState.pages,
+            playingAudioId = uiState.playingAudioId,
+            isRecording = uiState.isRecording,
+            onStartRecording = { startVoiceRecordingWithPermission(null) },
+            onStopRecording = viewModel::stopRecording,
+            onTogglePlay = { viewModel.playOrPauseAudio(it) },
+            onJumpTo = viewModel::jumpToRecording,
+            onDelete = viewModel::deleteAudioById,
+            onDismiss = { showRecordingsManager = false }
+        )
+    }
+
+    if (showCustomizeToolbar) {
+        CustomizeToolbarDialog(
+            config = settings.toolbarConfig,
+            onSave = onSaveToolbarConfig,
+            onDismiss = { showCustomizeToolbar = false }
+        )
+    }
+
     if (showTemplateSheet) {
         TemplateBuilderBottomSheet(
             currentTitle = uiState.title,
@@ -1627,6 +2053,8 @@ fun NoteCanvasScreen(
                 templateBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             onClearBackgroundImage = viewModel::clearBackgroundImage,
+            onApplyPageSize = viewModel::applyPageDimensions,
+            onToggleOrientation = viewModel::togglePageOrientation,
             onDismiss = { showTemplateSheet = false }
         )
     }
@@ -1647,7 +2075,7 @@ fun NoteCanvasScreen(
             ImageCropFloatingDialog(
                 embed = imgEmbed,
                 bitmap = uiState.loadedBitmaps[imgEmbed.assetFile],
-                onApply = { l, t, r, b, rot -> viewModel.applyImageCrop(imgEmbed.id, l, t, r, b, rot) },
+                onApply = { l, t, r, b, rot, sf -> viewModel.applyImageCrop(imgEmbed.id, l, t, r, b, rot, sf) },
                 onDismiss = viewModel::closeCropImage
             )
         }
@@ -1746,6 +2174,125 @@ fun NoteCanvasScreen(
 }
 
 @Composable
+private fun SplitMenuRow(
+    icon: ImageVector,
+    label: String,
+    tintOverride: Color? = null,
+    onClick: () -> Unit
+) {
+    val palette = VellumTheme.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = tintOverride ?: palette.secondaryInk, modifier = Modifier.size(17.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = tintOverride ?: palette.primaryInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun SecondaryNoteReadOnlyPane(
+    title: String,
+    pages: List<VlmPageJson>,
+    loadedBitmaps: Map<String, android.graphics.Bitmap>,
+    onSwapSplit: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = VellumTheme.palette
+    Column(
+        modifier = modifier
+            .background(if (palette.isDark) Color(0xFF0A0D12) else Color(0xFFE5EAF2))
+            .testTag("secondary_note_split_pane")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .background(if (palette.isDark) Color(0xFF141A24) else Color(0xFFF8FAFC))
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.Outlined.Description, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(16.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = EditorialSerifFamily),
+                color = palette.primaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onSwapSplit) {
+                Icon(Icons.Outlined.SwapHoriz, "Swap panes", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = onClose) {
+                Icon(Icons.Outlined.Close, "Close split note", tint = palette.secondaryInk, modifier = Modifier.size(18.dp))
+            }
+        }
+        HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.5f))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            pages.forEach { pg ->
+                val aspect = (pg.width / pg.height.coerceAtLeast(1f)).coerceIn(0.4f, 2.5f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(aspect)
+                        .shadow(8.dp, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                ) {
+                    val bgBmp = pg.bgImageAsset?.let { loadedBitmaps[it] }
+                    if (bgBmp != null) {
+                        val cs = when (pg.templateConfig?.bgFitMode ?: VlmBgFitMode.COVER) {
+                            VlmBgFitMode.COVER -> ContentScale.Crop
+                            VlmBgFitMode.CONTAIN -> ContentScale.Fit
+                            VlmBgFitMode.STRETCH -> ContentScale.FillBounds
+                        }
+                        Image(
+                            bitmap = bgBmp.asImageBitmap(),
+                            contentDescription = "Split note background",
+                            contentScale = cs,
+                            alpha = (pg.templateConfig?.bgOpacity ?: 1f).coerceIn(0.15f, 1f),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val sx = size.width / pg.width.coerceAtLeast(1f)
+                        val sy = size.height / pg.height.coerceAtLeast(1f)
+                        if (bgBmp == null) {
+                            drawPageTemplateStyled(pg, sx, sy)
+                        }
+                        pg.strokes.forEach { stroke ->
+                            drawRealisticStroke(stroke, sx, sy)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExpressiveActionIcon(
     icon: ImageVector,
     label: String,
@@ -1761,7 +2308,7 @@ private fun ExpressiveActionIcon(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(bgColor)
             .testTag(testTag)
     ) {
@@ -1774,41 +2321,8 @@ private fun ExpressiveActionIcon(
                 selected -> palette.sageActive
                 else -> palette.secondaryInk
             },
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
-    }
-}
-
-@Composable
-private fun CompactToolIcon(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    val palette = VellumTheme.palette
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .size(38.dp)
-            .shadow(if (selected) 5.dp else 1.dp, RoundedCornerShape(11.dp))
-            .clip(RoundedCornerShape(11.dp))
-            .background(
-                if (selected) palette.sageActive.copy(alpha = 0.26f)
-                else if (palette.isDark) Color(0xFF1A202B).copy(alpha = 0.72f)
-                else Color.White.copy(alpha = 0.9f)
-            )
-            .border(
-                width = if (selected) 1.2.dp else 0.75.dp,
-                color = if (selected) palette.sageActive.copy(alpha = 0.7f) else palette.cardBorder,
-                shape = RoundedCornerShape(11.dp)
-            )
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = label, tint = if (selected) palette.sageActive else palette.secondaryInk, modifier = Modifier.size(19.dp))
     }
 }
 

@@ -555,6 +555,11 @@ private fun VellumRootHost(
                             onSetPalmRejection = libraryViewModel::setPalmRejection,
                             onSaveToolSettings = libraryViewModel::saveToolSettings,
                             onSaveRecentColors = libraryViewModel::saveRecentColors,
+                            onSaveToolbarConfig = libraryViewModel::saveToolbarConfig,
+                            availableNotes = (uiState.recentDocuments + uiState.documents)
+                                .distinctBy { it.id }
+                                .filter { it.id != editorState.documentId }
+                                .map { it.id to it.title },
                             onShareVlmFile = { file ->
                                 onShareFile(file, "Share ${editorState.title}.vlm")
                             },

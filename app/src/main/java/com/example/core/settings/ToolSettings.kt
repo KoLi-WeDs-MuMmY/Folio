@@ -47,59 +47,59 @@ data class PerToolSettings(
 
         fun defaultFor(style: VlmPenStyle): PerToolSettings = when (style) {
             VlmPenStyle.FOUNTAIN -> PerToolSettings(
-                size = 5.2f,
+                size = 5.4f,
                 opacity = 1f,
-                stabilization = 0.58f,
-                pressureSensitivity = 1.15f,
+                stabilization = 0f,
+                pressureSensitivity = 1.25f,
                 tipShape = TipShape.TAPERED,
                 colorHex = "#1E2325"
             )
             VlmPenStyle.BALLPOINT -> PerToolSettings(
                 size = 3.8f,
-                opacity = 0.96f,
-                stabilization = 0.52f,
-                pressureSensitivity = 0.8f,
+                opacity = 1f,
+                stabilization = 0f,
+                pressureSensitivity = 0.7f,
                 tipShape = TipShape.ROUND,
                 colorHex = "#1E2325"
             )
             VlmPenStyle.PENCIL -> PerToolSettings(
-                size = 5.6f,
-                opacity = 0.88f,
-                stabilization = 0.48f,
-                pressureSensitivity = 1.05f,
+                size = 6.4f,
+                opacity = 0.96f,
+                stabilization = 0f,
+                pressureSensitivity = 1.1f,
                 tipShape = TipShape.TAPERED,
-                colorHex = "#2E3440"
+                colorHex = "#E66A2C"
             )
             VlmPenStyle.CALLIGRAPHY -> PerToolSettings(
-                size = 7.5f,
+                size = 7.8f,
                 opacity = 1f,
-                stabilization = 0.62f,
-                pressureSensitivity = 1.1f,
+                stabilization = 0f,
+                pressureSensitivity = 1.15f,
                 nibAngleDeg = 42f,
                 tipShape = TipShape.CHISEL,
-                colorHex = "#2C4D3E"
+                colorHex = "#1E2325"
             )
             VlmPenStyle.BRUSH -> PerToolSettings(
-                size = 8.4f,
-                opacity = 0.96f,
-                stabilization = 0.65f,
-                pressureSensitivity = 1.28f,
+                size = 9.2f,
+                opacity = 0.95f,
+                stabilization = 0f,
+                pressureSensitivity = 1.32f,
                 tipShape = TipShape.TAPERED,
-                colorHex = "#4A6B8A"
+                colorHex = "#A26D7C"
             )
             VlmPenStyle.HIGHLIGHTER -> PerToolSettings(
-                size = 7.0f, // Multiplied by 3.4x on canvas
-                opacity = 0.35f,
-                stabilization = 0.72f,
-                pressureSensitivity = 0.4f,
+                size = 7.5f, // Multiplied by 3.4x on canvas
+                opacity = 0.34f,
+                stabilization = 0f,
+                pressureSensitivity = 0.35f,
                 tipShape = TipShape.CHISEL,
                 colorHex = "#FDE047",
                 colorPresets = listOf("#FDE047", "#86EFAC", "#93C5FD", "#F9A8D4", "#FDBA74", "#C4B5FD")
             )
             VlmPenStyle.MARKER -> PerToolSettings(
                 size = 8.5f,
-                opacity = 0.88f,
-                stabilization = 0.56f,
+                opacity = 0.92f,
+                stabilization = 0f,
                 pressureSensitivity = 0.7f,
                 tipShape = TipShape.CHISEL,
                 colorHex = "#B06756"
@@ -107,25 +107,25 @@ data class PerToolSettings(
             VlmPenStyle.MAGIC -> PerToolSettings(
                 size = 6.2f,
                 opacity = 1f,
-                stabilization = 0.60f,
+                stabilization = 0f,
                 pressureSensitivity = 1.0f,
                 tipShape = TipShape.ROUND,
                 colorHex = "#6366F1",
                 colorPresets = listOf("#6366F1", "#EC4899", "#38BDF8", "#34D399", "#FDE047", "#F97316")
             )
             VlmPenStyle.DASHED -> PerToolSettings(
-                size = 4.2f,
+                size = 3.8f,
                 opacity = 1f,
-                stabilization = 0.58f,
-                pressureSensitivity = 0.6f,
+                stabilization = 0f,
+                pressureSensitivity = 0.5f,
                 tipShape = TipShape.ROUND,
                 colorHex = "#4A6B8A"
             )
             VlmPenStyle.DOTTED -> PerToolSettings(
-                size = 4.6f,
+                size = 4.4f,
                 opacity = 1f,
-                stabilization = 0.58f,
-                pressureSensitivity = 0.6f,
+                stabilization = 0f,
+                pressureSensitivity = 0.5f,
                 tipShape = TipShape.ROUND,
                 colorHex = "#4A6B8A"
             )
@@ -136,7 +136,67 @@ data class PerToolSettings(
     }
 }
 
+/** Customizable toolbar item keys for Freenotes-style hide/show/reorder. */
+enum class ToolbarToolId(val label: String) {
+    LASSO("Lasso"),
+    TAPE("Tape"),
+    SHAPES("Shapes"),
+    IMAGE("Image"),
+    TEXT("Text Box"),
+    RULER("Ruler"),
+    FOUNTAIN("Fountain Pen"),
+    BALLPOINT("Ballpoint"),
+    PENCIL("Pencil / Crayon"),
+    CALLIGRAPHY("Calligraphy"),
+    BRUSH("Brush"),
+    HIGHLIGHTER("Highlighter"),
+    MARKER("Marker"),
+    MAGIC("Magic Pen"),
+    ERASER("Eraser");
+
+    companion object {
+        val DEFAULT_ORDER: List<ToolbarToolId> = entries.toList()
+    }
+}
+
+data class ToolbarConfig(
+    val order: List<ToolbarToolId> = ToolbarToolId.DEFAULT_ORDER,
+    val hidden: Set<ToolbarToolId> = emptySet()
+)
+
 object ToolSettingsCodec {
+    fun encodeToolbarConfig(config: ToolbarConfig): String {
+        val root = JSONObject()
+        root.put("order", JSONArray(config.order.map { it.name }))
+        root.put("hidden", JSONArray(config.hidden.map { it.name }))
+        return root.toString()
+    }
+
+    fun decodeToolbarConfig(raw: String?): ToolbarConfig {
+        if (raw.isNullOrBlank()) return ToolbarConfig()
+        return runCatching {
+            val root = JSONObject(raw)
+            val orderArr = root.optJSONArray("order")
+            val parsedOrder = if (orderArr != null) {
+                buildList {
+                    for (i in 0 until orderArr.length()) {
+                        ToolbarToolId.entries.find { it.name == orderArr.optString(i) }?.let { if (it !in this) add(it) }
+                    }
+                    ToolbarToolId.entries.forEach { if (it !in this) add(it) }
+                }
+            } else ToolbarToolId.DEFAULT_ORDER
+            val hiddenArr = root.optJSONArray("hidden")
+            val hidden = if (hiddenArr != null) {
+                buildSet {
+                    for (i in 0 until hiddenArr.length()) {
+                        ToolbarToolId.entries.find { it.name == hiddenArr.optString(i) }?.let { add(it) }
+                    }
+                }
+            } else emptySet()
+            ToolbarConfig(order = parsedOrder, hidden = hidden)
+        }.getOrElse { ToolbarConfig() }
+    }
+
     fun encodeMap(map: Map<VlmPenStyle, PerToolSettings>): String {
         val root = JSONObject()
         map.forEach { (style, s) ->

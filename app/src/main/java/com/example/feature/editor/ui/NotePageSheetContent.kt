@@ -21,13 +21,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +47,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,6 +60,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -142,10 +150,19 @@ fun NotePageSheetContent(
     onSelectSingleTextBox: (String) -> Unit,
     onMoveSelectionStart: () -> Unit,
     onMoveSelection: (dxPage: Float, dyPage: Float) -> Unit,
+    isLassoResizeActive: Boolean = false,
+    onScaleSelectionFromAnchor: (factor: Float, anchorX: Float, anchorY: Float) -> Unit = { _, _, _ -> },
     onMoveImage: (id: String, dxPage: Float, dyPage: Float) -> Unit,
     onMoveTextBox: (id: String, dxPage: Float, dyPage: Float) -> Unit,
+    onResizeTextBox: (id: String, dxPage: Float) -> Unit = { _, _ -> },
+    onUpdateInlineText: (id: String, text: String) -> Unit = { _, _ -> },
+    onStartInlineEditTextBox: (id: String) -> Unit = {},
+    onCommitInlineTextBox: () -> Unit = {},
+    onDeleteTextBox: (id: String) -> Unit = {},
+    onUpdateTextBoxStyle: (id: String, fontSizeSp: Float?, isBold: Boolean?) -> Unit = { _, _, _ -> },
     onEditTextBox: (VlmTextBox) -> Unit,
     onToggleAudio: (VlmEmbed.AudioWaveform) -> Unit,
+    onResizeAudio: (id: String, dxPage: Float) -> Unit = { _, _ -> },
     onOpenWebClip: (url: String) -> Unit,
     onMoveWebClip: (id: String, dxPage: Float, dyPage: Float) -> Unit,
     onMoveGlb: (id: String, dxPage: Float, dyPage: Float) -> Unit,
@@ -270,60 +287,251 @@ fun NotePageSheetContent(
             )
         }
 
-        // Layer 3: Text Boxes (Drag-isolated + Long-press selects + Tap edits)
+        // Layer 3: Text Boxes (Inline editing directly on canvas + antenna move handle + diagonal resize!)
         page.textBoxes.forEach { tb ->
             val bg = tb.bgTintHex?.let { parseHexColorSafe(it, Color.Transparent) } ?: Color.Transparent
             val selected = isActivePage && tb.id in uiState.selectedTextBoxIds
+            val isInlineEditing = isActivePage && uiState.activeInlineTextBoxId == tb.id
+            val minDpW = with(density) { (tb.fontSizeSp * 2.2f * sx).toDp() }.coerceAtLeast(52.dp)
+            val boxWidthDp = with(density) { (tb.width * sx).toDp() }.coerceAtLeast(minDpW)
+            val accent = Color(0xFF3B82F6)
+
             Box(
                 modifier = Modifier
                     .offset { IntOffset((tb.x * sx).roundToInt(), (tb.y * sy).roundToInt()) }
-                    .width(with(density) { (tb.width * sx).toDp() }.coerceAtLeast(100.dp))
+                    .width(boxWidthDp)
                     .graphicsLayer { rotationZ = tb.rotationDeg }
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(bg)
-                    .then(
-                        if (selected) Modifier.border(1.8.dp, palette.sageActive, RoundedCornerShape(6.dp))
-                        else Modifier
-                    )
-                    .pointerInput(tb.id, sx, sy) {
-                        detectDragGestures(
-                            onDragStart = { onObjectGestureActiveChanged(true) },
-                            onDragEnd = { onObjectGestureActiveChanged(false) },
-                            onDragCancel = { onObjectGestureActiveChanged(false) },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                onMoveTextBox(tb.id, drag.x / sx, drag.y / sy)
+            ) {
+                if (isInlineEditing) {
+                    // Sleek Antenna + Double-Bar Move Handle centered directly ABOVE the box!
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-34).dp)
+                            .minimumInteractiveComponentSize()
+                            .width(56.dp)
+                            .height(34.dp)
+                            .pointerInput(tb.id, sx, sy) {
+                                detectDragGestures(
+                                    onDragStart = { onObjectGestureActiveChanged(true) },
+                                    onDragEnd = { onObjectGestureActiveChanged(false) },
+                                    onDragCancel = { onObjectGestureActiveChanged(false) },
+                                    onDrag = { change, drag ->
+                                        change.consume()
+                                        onMoveTextBox(tb.id, drag.x / sx, drag.y / sy)
+                                    }
+                                )
+                            }
+                            .testTag("textbox_move_antenna_${tb.id}"),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Double-bar grip pill
+                            Box(
+                                modifier = Modifier
+                                    .shadow(6.dp, RoundedCornerShape(999.dp))
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (palette.isDark) Color(0xFF1A222E) else Color.White)
+                                    .border(1.2.dp, accent, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                    Box(Modifier.width(18.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(accent))
+                                    Box(Modifier.width(18.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(accent))
+                                }
+                            }
+                            // Antenna stem
+                            Box(Modifier.width(2.dp).height(11.dp).background(accent))
+                        }
+                    }
+                }
+
+                // Text box body (inline BasicTextField when editing, crisp static Text otherwise)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isInlineEditing && bg == Color.Transparent) (if (isDarkPaper) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.72f)) else bg)
+                        .then(
+                            when {
+                                isInlineEditing -> Modifier.border(1.6.dp, accent, RoundedCornerShape(8.dp))
+                                selected -> Modifier.border(1.6.dp, palette.sageActive, RoundedCornerShape(8.dp))
+                                else -> Modifier
                             }
                         )
+                        .then(
+                            if (!isInlineEditing) {
+                                Modifier
+                                    .pointerInput(tb.id, sx, sy) {
+                                        detectDragGestures(
+                                            onDragStart = { onObjectGestureActiveChanged(true) },
+                                            onDragEnd = { onObjectGestureActiveChanged(false) },
+                                            onDragCancel = { onObjectGestureActiveChanged(false) },
+                                            onDrag = { change, drag ->
+                                                change.consume()
+                                                onMoveTextBox(tb.id, drag.x / sx, drag.y / sy)
+                                            }
+                                        )
+                                    }
+                                    .combinedClickable(
+                                        onClick = { onStartInlineEditTextBox(tb.id) },
+                                        onLongClick = { onSelectSingleTextBox(tb.id) }
+                                    )
+                            } else Modifier
+                        )
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    if (isInlineEditing) {
+                        BasicTextField(
+                            value = tb.text,
+                            onValueChange = { onUpdateInlineText(tb.id, it) },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = parseHexColorSafe(tb.colorHex, if (isDarkPaper) Color(0xFFF3F4F6) else Color(0xFF1E2325)),
+                                fontSize = (tb.fontSizeSp * sx).coerceIn(11f, 44f).sp,
+                                fontWeight = if (tb.isBold) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            cursorBrush = SolidColor(accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("inline_textbox_input_${tb.id}"),
+                            decorationBox = { inner ->
+                                Box {
+                                    if (tb.text.isEmpty()) {
+                                        Text(
+                                            text = "Type here…",
+                                            color = palette.secondaryInk.copy(alpha = 0.55f),
+                                            fontSize = (tb.fontSizeSp * sx).coerceIn(11f, 44f).sp
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                    } else {
+                        Text(
+                            text = tb.text.ifBlank { "Text" },
+                            color = parseHexColorSafe(tb.colorHex, Color(0xFF1E2325)),
+                            fontSize = (tb.fontSizeSp * sx).coerceIn(10f, 44f).sp,
+                            fontWeight = if (tb.isBold) FontWeight.Bold else FontWeight.Normal
+                        )
                     }
-                    .combinedClickable(
-                        onClick = { onEditTextBox(tb) },
-                        onLongClick = { onSelectSingleTextBox(tb.id) }
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = tb.text,
-                    color = parseHexColorSafe(tb.colorHex, Color(0xFF1E2325)),
-                    fontSize = (tb.fontSizeSp * sx).coerceIn(10f, 36f).sp,
-                    fontWeight = if (tb.isBold) FontWeight.Bold else FontWeight.Normal
-                )
+                }
+
+                if (isInlineEditing) {
+                    // Bottom-right diagonal resize corner handle (works outside Lasso!)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 12.dp, y = 12.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (palette.isDark) Color(0xFF1A222E) else Color.White)
+                            .border(1.4.dp, accent, CircleShape)
+                            .pointerInput(tb.id, sx) {
+                                detectDragGestures(
+                                    onDragStart = { onObjectGestureActiveChanged(true) },
+                                    onDragEnd = { onObjectGestureActiveChanged(false) },
+                                    onDragCancel = { onObjectGestureActiveChanged(false) },
+                                    onDrag = { change, drag ->
+                                        change.consume()
+                                        onResizeTextBox(tb.id, drag.x / sx)
+                                    }
+                                )
+                            }
+                            .testTag("textbox_resize_handle_${tb.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(11.dp)) {
+                            drawLine(accent, Offset(1f, size.height - 1f), Offset(size.width - 1f, 1f), 2.2f, StrokeCap.Round)
+                            drawLine(accent, Offset(size.width * 0.45f, size.height - 1f), Offset(size.width - 1f, size.height * 0.45f), 2f, StrokeCap.Round)
+                        }
+                    }
+
+                    // Compact quick formatting bar directly beneath active inline text box
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (palette.isDark) Color(0xFF1A222E).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.98f),
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(0.8.dp, accent.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(y = 38.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "A-",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.primaryInk,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onUpdateTextBoxStyle(tb.id, tb.fontSizeSp - 2f, null) }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                            )
+                            Text(
+                                text = "A+",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.primaryInk,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onUpdateTextBoxStyle(tb.id, tb.fontSizeSp + 2f, null) }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.FormatBold,
+                                contentDescription = "Bold",
+                                tint = if (tb.isBold) accent else palette.secondaryInk,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onUpdateTextBoxStyle(tb.id, null, !tb.isBold) }
+                                    .padding(5.dp)
+                                    .size(16.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete text box",
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onDeleteTextBox(tb.id) }
+                                    .padding(5.dp)
+                                    .size(16.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = "Done editing",
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onCommitInlineTextBox)
+                                    .padding(5.dp)
+                                    .size(17.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Layer 4: Clean Persistent Inline Voice Note Cards (Tap plays directly; Long-press/Lasso selects!)
+        // Layer 4: Clean Persistent Inline Voice Note Cards (Tap plays directly; Long-press/Lasso selects + resizes!)
         page.embeds.filterIsInstance<VlmEmbed.AudioWaveform>().forEach { audio ->
-            val cardW = with(density) { (audio.width * sx).toDp() }.coerceIn(210.dp, 360.dp)
+            val cardW = with(density) { (audio.width * sx).toDp() }.coerceIn(190.dp, 420.dp)
             val clampedX = audio.x.coerceIn(12f, (page.width - audio.width - 12f).coerceAtLeast(12f))
             val clampedY = audio.y.coerceIn(12f, (page.height - 96f).coerceAtLeast(12f))
             val isPlaying = uiState.playingAudioId == audio.id
+            val isAudioSelected = isActivePage && audio.id in uiState.selectedEmbedIds
             PersistentCanvasAudioCard(
                 embed = audio,
                 isPlaying = isPlaying,
-                isSelected = isActivePage && audio.id in uiState.selectedEmbedIds,
+                isSelected = isAudioSelected,
                 playbackPosMs = if (isPlaying) uiState.playbackPositionMs else 0L,
                 onTogglePlay = { onToggleAudio(audio) },
                 onLongPressSelect = { onSelectSingleEmbed(audio.id) },
+                onResizeDelta = if (isAudioSelected) { dxPx -> onResizeAudio(audio.id, dxPx / sx) } else null,
                 modifier = Modifier
                     .offset { IntOffset((clampedX * sx).roundToInt(), (clampedY * sy).roundToInt()) }
                     .width(cardW)
@@ -561,8 +769,8 @@ fun NotePageSheetContent(
             }
         }
 
-        // Layer 8: Multi-object free dragging handle directly over selection box
-        if (isActivePage && uiState.hasSelection) {
+        // Layer 8: Multi-object free dragging box + live diagonal Resize corner handle!
+        if (isActivePage && uiState.hasSelection && uiState.activeInlineTextBoxId == null) {
             val bounds = remember(page, uiState.selectedStrokeIds, uiState.selectedEmbedIds, uiState.selectedTextBoxIds, uiState.selectedTapeIds) {
                 computeSelectionBounds(page, uiState)
             }
@@ -588,7 +796,46 @@ fun NotePageSheetContent(
                                 }
                             )
                         }
-                )
+                ) {
+                    if (isLassoResizeActive) {
+                        // Diagonal corner drag resize handle anchored at bottom-right of selection box
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 14.dp, y = 14.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(34.dp)
+                                .shadow(6.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(Color(0xFF3B82F6))
+                                .border(2.dp, Color.White, CircleShape)
+                                .pointerInput(sx, sy, bounds.left, bounds.top) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            onObjectGestureActiveChanged(true)
+                                            onMoveSelectionStart()
+                                        },
+                                        onDragEnd = { onObjectGestureActiveChanged(false) },
+                                        onDragCancel = { onObjectGestureActiveChanged(false) },
+                                        onDrag = { change, drag ->
+                                            change.consume()
+                                            val curDiag = kotlin.math.hypot(bounds.width.coerceAtLeast(40f), bounds.height.coerceAtLeast(40f))
+                                            val dDiag = (drag.x / sx * 0.72f + drag.y / sy * 0.72f)
+                                            val factor = ((curDiag + dDiag) / curDiag).coerceIn(0.90f, 1.12f)
+                                            onScaleSelectionFromAnchor(factor, bounds.left, bounds.top)
+                                        }
+                                    )
+                                }
+                                .testTag("lasso_resize_corner_handle"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.size(13.dp)) {
+                                drawLine(Color.White, Offset(1f, size.height - 1f), Offset(size.width - 1f, 1f), 2.4f, StrokeCap.Round)
+                                drawLine(Color.White, Offset(size.width * 0.45f, size.height - 1f), Offset(size.width - 1f, size.height * 0.45f), 2.2f, StrokeCap.Round)
+                            }
+                        }
+                    }
+                }
             }
         }
 

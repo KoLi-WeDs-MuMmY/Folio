@@ -41,9 +41,9 @@ class PageZoneCache(
     private val zoneWPage = (pageWidth / COLS).coerceAtLeast(1f)
     private val zoneHPage = (pageHeight / ROWS).coerceAtLeast(1f)
 
-    // Capped tile bitmap size for crisp ink without excessive tablet VRAM
-    private val tileW = (zoneWPage * renderScale).toInt().coerceIn(256, 768)
-    private val tileH = (zoneHPage * renderScale).toInt().coerceIn(256, 680)
+    // High-DPI tile bitmap cap for razor-sharp tablet ink with zero upscaling blur
+    private val tileW = (zoneWPage * renderScale.coerceAtLeast(2.2f)).toInt().coerceIn(512, 1360)
+    private val tileH = (zoneHPage * renderScale.coerceAtLeast(2.2f)).toInt().coerceIn(512, 1280)
     private val sx = tileW / zoneWPage
     private val sy = tileH / zoneHPage
 
@@ -205,7 +205,10 @@ class PageZoneCache(
     }
 
     /**
-     * Draws ONLY the zones intersecting [visiblePageRect] onto [targetCanvas].
+     * Hybrid crisp renderer:
+     * - Draws razor-sharp direct vectors when stroke count <= 180 OR when zoomed/high-DPI
+     *   so lifting the stylus NEVER causes instant blur or low-quality pixelation!
+     * - Falls back to high-DPI (2.2x+ / up to 1360x1280 per zone) cached bitmaps for very dense pages.
      */
     fun drawVisibleZones(
         targetCanvas: AndroidCanvas,
@@ -218,6 +221,47 @@ class PageZoneCache(
         playbackPosMs: Long,
         isDarkPaper: Boolean
     ) {
+        val scaleX = destWidthPx / pageWidth.coerceAtLeast(1f)
+        val scaleY = destHeightPx / pageHeight.coerceAtLeast(1f)
+
+        // Direct vector path = 100% razor-sharp ink at all densities, zero bitmap blur!
+        val useDirectVector = page.strokes.size <= 180 || scaleX >= 1.55f
+        if (useDirectVector) {
+            val layerMap = page.layers.associateBy { it.id }
+            for (layer in page.layers) {
+                if (!layer.visible) continue
+                for (stroke in page.strokes) {
+                    if (stroke.layerId != layer.id) continue
+                    if (visiblePageRect != null && !RectF.intersects(computeStrokeBounds(stroke), visiblePageRect)) continue
+                    drawStrokeToAndroidCanvas(
+                        canvas = targetCanvas,
+                        stroke = stroke,
+                        sx = scaleX,
+                        sy = scaleY,
+                        layerOpacity = layer.opacity,
+                        isSelected = stroke.id in selectedIds,
+                        isDarkPaper = isDarkPaper,
+                        isActivePlaybackMatch = playingAudioId != null &&
+                            stroke.audioRefId == playingAudioId &&
+                            (stroke.audioOffsetMs ?: 0L) <= playbackPosMs + 400L
+                    )
+                }
+            }
+            for (stroke in page.strokes) {
+                if (stroke.layerId in layerMap) continue
+                if (visiblePageRect != null && !RectF.intersects(computeStrokeBounds(stroke), visiblePageRect)) continue
+                drawStrokeToAndroidCanvas(
+                    canvas = targetCanvas,
+                    stroke = stroke,
+                    sx = scaleX,
+                    sy = scaleY,
+                    isSelected = stroke.id in selectedIds,
+                    isDarkPaper = isDarkPaper
+                )
+            }
+            return
+        }
+
         val strokeHash = computeQuickStrokeHash(page)
         val selHash = selectedIds.hashCode()
         if (strokeHash != lastBakedStrokeHash ||
@@ -226,7 +270,6 @@ class PageZoneCache(
             playingAudioId != lastBakedPlaybackId ||
             isDarkPaper != lastBakedDarkPaper
         ) {
-            // If exactly one stroke was appended at the end (no selection/layer change), bake ONLY its zones!
             if (page.strokes.size == lastBakedStrokeCount + 1 &&
                 selHash == lastBakedSelectionHash &&
                 playingAudioId == lastBakedPlaybackId &&
@@ -245,9 +288,8 @@ class PageZoneCache(
             }
         }
 
-        val scaleX = destWidthPx / pageWidth.coerceAtLeast(1f)
-        val scaleY = destHeightPx / pageHeight.coerceAtLeast(1f)
         val srcRect = Rect(0, 0, tileW, tileH)
+        val blitPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
         for (z in 0 until ZONE_COUNT) {
             val zr = zoneRectPage(z)
@@ -260,7 +302,7 @@ class PageZoneCache(
                 bitmaps[z]!!
             }
             val dst = RectF(zr.left * scaleX, zr.top * scaleY, zr.right * scaleX, zr.bottom * scaleY)
-            targetCanvas.drawBitmap(bmp, srcRect, dst, null)
+            targetCanvas.drawBitmap(bmp, srcRect, dst, blitPaint)
         }
     }
 
