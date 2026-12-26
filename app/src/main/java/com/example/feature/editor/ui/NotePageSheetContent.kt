@@ -35,7 +35,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -673,7 +676,7 @@ fun NotePageSheetContent(
                 val totalSec = (vid.durationMs / 1000L).coerceAtLeast(0L)
                 "%d:%02d".format(totalSec / 60L, totalSec % 60L)
             }
-            var showPlayerDialog by androidx.compose.runtime.remember(vid.id) { androidx.compose.runtime.mutableStateOf(false) }
+            var showPlayerDialog by remember(vid.id) { mutableStateOf(false) }
 
             Surface(
                 shape = RoundedCornerShape(12.dp),

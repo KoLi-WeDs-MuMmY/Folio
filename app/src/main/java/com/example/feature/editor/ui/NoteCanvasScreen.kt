@@ -644,22 +644,22 @@ fun NoteCanvasScreen(
                 // Infinite Canvas one-tap toggle pill
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (page.canvasMode == VlmCanvasMode.INFINITE) palette.sageChipBg else Color.Transparent,
+                    color = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) palette.sageChipBg else Color.Transparent,
                     border = BorderStroke(
                         1.dp,
-                        if (page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.cardBorder.copy(alpha = 0.6f)
+                        if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.cardBorder.copy(alpha = 0.6f)
                     ),
                     modifier = Modifier
                         .clickable {
-                            val nextMode = if (page.canvasMode == VlmCanvasMode.INFINITE) VlmCanvasMode.PAGED else VlmCanvasMode.INFINITE
+                            val nextMode = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) VlmCanvasMode.PAGED else VlmCanvasMode.INFINITE
                             viewModel.setCanvasMode(nextMode)
                         }
                         .testTag("editor_infinite_toggle_button")
                 ) {
                     Text(
-                        text = if (page.canvasMode == VlmCanvasMode.INFINITE) "∞ On" else "∞",
+                        text = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) "∞ On" else "∞",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.secondaryInk,
+                        color = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.secondaryInk,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
                     )
                 }

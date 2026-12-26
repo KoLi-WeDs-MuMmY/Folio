@@ -827,7 +827,7 @@ fun drawStrokeToAndroidCanvas(
                             TipShape.ROUND -> if (total > 4) ((total - 1 - i) / 2.8f).coerceIn(0.45f, 1f) else 1f
                             TipShape.CHISEL -> 1f
                         }
-                        baseW * 0.55f * (0.22f + 1.02f * pNorm) * velFactor * min(entryTaper, exitTaper)
+                        return baseW * 0.55f * (0.22f + 1.02f * pNorm) * velFactor * min(entryTaper, exitTaper)
                     }
                     val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> fountainHalf(i, s) }
                     fill.color = baseArgb
@@ -898,7 +898,7 @@ fun drawStrokeToAndroidCanvas(
                     } else {
                         1f
                     }
-                    baseW * 0.82f * (0.24f + 0.92f * p) * velScale * min(tStart, tEnd) * edgeTaper
+                    return baseW * 0.82f * (0.24f + 0.92f * p) * velScale * min(tStart, tEnd) * edgeTaper
                 }
                 if (tipShape == TipShape.CHISEL) {
                     val outer = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.02f, stroke.nibAngleDeg)
