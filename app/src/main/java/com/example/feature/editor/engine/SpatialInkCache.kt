@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.runtime.mutableIntStateOf
 import com.example.core.settings.LassoMode
+import com.example.core.settings.TipShape
 import com.example.core.vlm.VlmPageJson
 import com.example.core.vlm.VlmPenStyle
 import com.example.core.vlm.VlmStroke
@@ -334,6 +335,7 @@ class LiveInkController {
     var draftWidth: Float = 5.2f
     var draftOpacity: Float = 1f
     var draftNibAngleDeg: Float = 42f
+    var draftTipShape: TipShape = TipShape.TAPERED
     var draftIsHighlighter: Boolean = false
     var isLineHoldMode: Boolean = false
 

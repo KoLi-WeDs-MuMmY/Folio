@@ -109,8 +109,13 @@ fun LargeFileCoverCard(
         label = "file_rest_angle"
     )
     val liftY by animateDpAsState(
-        targetValue = if (isPressed) 1.dp else if (isHovered) (-5).dp else 0.dp,
-        animationSpec = tween(durationMillis = 240, easing = FileCardSpringEasing),
+        targetValue = when {
+            isPressed -> 1.dp
+            isHovered && palette.isLiquidGlass -> (-10).dp
+            isHovered -> (-6).dp
+            else -> 0.dp
+        },
+        animationSpec = if (palette.isLiquidGlass) com.example.ui.theme.LiquidMotion.expandSizeSpring else tween(durationMillis = 240, easing = FileCardSpringEasing),
         label = "file_hover_lift"
     )
     val stackSpread by animateFloatAsState(
@@ -119,8 +124,13 @@ fun LargeFileCoverCard(
         label = "file_stack_spread"
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = tween(durationMillis = 200, easing = FileCardSpringEasing),
+        targetValue = when {
+            isPressed -> 0.965f
+            isHovered && palette.isLiquidGlass -> 1.075f
+            isHovered -> 1.035f
+            else -> 1f
+        },
+        animationSpec = if (palette.isLiquidGlass) com.example.ui.theme.LiquidMotion.expandSpring else tween(durationMillis = 200, easing = FileCardSpringEasing),
         label = "file_press_scale"
     )
     val animTiltX by animateFloatAsState(

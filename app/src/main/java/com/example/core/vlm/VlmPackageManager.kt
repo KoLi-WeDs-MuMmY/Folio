@@ -1,6 +1,8 @@
 package com.example.core.vlm
 
 import com.example.core.database.PageTemplate
+import com.example.core.settings.NoteFont
+import com.example.core.settings.TipShape
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -317,6 +319,7 @@ object VlmPackageManager {
                     put("penStyle", stroke.penStyle.name)
                     put("layerId", stroke.layerId)
                     put("nibAngleDeg", stroke.nibAngleDeg.toDouble())
+                    if (stroke.tipShape != TipShape.ROUND) put("tipShape", stroke.tipShape.name)
                     if (stroke.opacity < 0.999f) put("opacity", stroke.opacity.toDouble())
                     if (stroke.groupId != null) put("groupId", stroke.groupId)
                     if (stroke.audioRefId != null) put("audioRefId", stroke.audioRefId)
@@ -428,6 +431,18 @@ object VlmPackageManager {
                         put("width", embed.width.toDouble())
                         if (embed.groupId != null) put("groupId", embed.groupId)
                     })
+                    is VlmEmbed.VideoEmbed -> put(JSONObject().apply {
+                        put("type", "VIDEO")
+                        put("id", embed.id)
+                        put("assetFile", embed.assetFile)
+                        put("title", embed.title)
+                        put("durationMs", embed.durationMs)
+                        put("x", embed.x.toDouble())
+                        put("y", embed.y.toDouble())
+                        put("width", embed.width.toDouble())
+                        put("height", embed.height.toDouble())
+                        if (embed.groupId != null) put("groupId", embed.groupId)
+                    })
                     is VlmEmbed.Unknown -> put(JSONObject(embed.rawJson))
                 }
             }
@@ -452,6 +467,8 @@ object VlmPackageManager {
             put("textBoxes", textBoxesArr)
             put("tapeMasks", tapesArr)
             put("embeds", embedsArr)
+            if (page.canvasMode != VlmCanvasMode.PAGED) put("canvasMode", page.canvasMode.name)
+            if (page.noteFont != NoteFont.SANS) put("noteFont", page.noteFont.name)
         }.toString(2)
     }
 
@@ -472,6 +489,7 @@ object VlmPackageManager {
         put("accentColorHex", cfg.accentColorHex)
         put("bgFitMode", cfg.bgFitMode.name)
         put("bgOpacity", cfg.bgOpacity.toDouble())
+        put("paperGrain", cfg.paperGrain.toDouble())
     }.toString()
 
     fun parseTemplateConfig(json: String?): VlmTemplateConfig? {
@@ -494,7 +512,8 @@ object VlmPackageManager {
                 accentEveryN = o.optInt("accentEveryN", 0).coerceIn(0, 20),
                 accentColorHex = o.optString("accentColorHex", "#5B7E6C").ifBlank { "#5B7E6C" },
                 bgFitMode = VlmBgFitMode.entries.find { it.name == o.optString("bgFitMode") } ?: VlmBgFitMode.COVER,
-                bgOpacity = o.optDouble("bgOpacity", 1.0).toFloat().coerceIn(0.1f, 1f)
+                bgOpacity = o.optDouble("bgOpacity", 1.0).toFloat().coerceIn(0.1f, 1f),
+                paperGrain = o.optDouble("paperGrain", 0.55).toFloat().coerceIn(0f, 1f)
             )
         }.getOrNull()
     }
@@ -529,6 +548,7 @@ object VlmPackageManager {
                     ?: if (sObj.optBoolean("isHighlighter", false)) VlmPenStyle.HIGHLIGHTER else VlmPenStyle.FOUNTAIN,
                 layerId = sObj.optString("layerId").takeIf { it.isNotBlank() && it != "null" } ?: VlmLayer.DEFAULT_LAYER_ID,
                 nibAngleDeg = sObj.optDouble("nibAngleDeg", 40.0).toFloat().coerceIn(0f, 90f),
+                tipShape = TipShape.entries.find { it.name == sObj.optString("tipShape") } ?: TipShape.ROUND,
                 opacity = sObj.optDouble("opacity", 1.0).toFloat().coerceIn(0.08f, 1f),
                 groupId = sObj.optString("groupId").takeIf { it.isNotBlank() && it != "null" },
                 audioRefId = sObj.optString("audioRefId").takeIf { it.isNotBlank() && it != "null" },
@@ -647,6 +667,17 @@ object VlmPackageManager {
                     width = eObj.optDouble("width", 340.0).toFloat(),
                     groupId = eObj.optString("groupId").takeIf { it.isNotBlank() && it != "null" }
                 )
+                "VIDEO" -> VlmEmbed.VideoEmbed(
+                    id = eObj.optString("id"),
+                    assetFile = eObj.optString("assetFile"),
+                    title = eObj.optString("title", "Video").ifBlank { "Video" },
+                    durationMs = eObj.optLong("durationMs", 0L),
+                    x = eObj.optDouble("x", 120.0).toFloat(),
+                    y = eObj.optDouble("y", 220.0).toFloat(),
+                    width = eObj.optDouble("width", 380.0).toFloat(),
+                    height = eObj.optDouble("height", 240.0).toFloat(),
+                    groupId = eObj.optString("groupId").takeIf { it.isNotBlank() && it != "null" }
+                )
                 else -> VlmEmbed.Unknown(
                     id = eObj.optString("id", "unknown_$idx"),
                     type = type,
@@ -674,7 +705,9 @@ object VlmPackageManager {
             strokes = strokes,
             textBoxes = textBoxes,
             tapeMasks = tapeMasks,
-            embeds = embeds
+            embeds = embeds,
+            canvasMode = VlmCanvasMode.entries.find { it.name == obj.optString("canvasMode") } ?: VlmCanvasMode.PAGED,
+            noteFont = NoteFont.entries.find { it.name == obj.optString("noteFont") } ?: NoteFont.SANS
         )
     }
 }

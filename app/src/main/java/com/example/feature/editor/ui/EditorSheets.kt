@@ -388,6 +388,7 @@ fun TemplateBuilderBottomSheet(
     onClearBackgroundImage: () -> Unit,
     onApplyPageSize: (Float, Float) -> Unit = { _, _ -> },
     onToggleOrientation: () -> Unit = {},
+    onSetCanvasMode: (com.example.core.vlm.VlmCanvasMode) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
@@ -707,6 +708,31 @@ fun TemplateBuilderBottomSheet(
                     }
 
                     TemplateStudioTab.SIZE -> {
+                        val isInfinite = currentPage.canvasMode == com.example.core.vlm.VlmCanvasMode.INFINITE
+                        Text("Canvas Mode", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { onSetCanvasMode(com.example.core.vlm.VlmCanvasMode.PAGED) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (!isInfinite) palette.sageChipBg else Color.Transparent
+                                ),
+                                modifier = Modifier.weight(1f).height(44.dp).testTag("template_mode_paged_button")
+                            ) {
+                                Text("Paged Sheet", color = if (!isInfinite) palette.sageActive else palette.secondaryInk)
+                            }
+                            OutlinedButton(
+                                onClick = { onSetCanvasMode(com.example.core.vlm.VlmCanvasMode.INFINITE) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (isInfinite) palette.sageChipBg else Color.Transparent
+                                ),
+                                modifier = Modifier.weight(1f).height(44.dp).testTag("template_mode_infinite_button")
+                            ) {
+                                Text("∞ Infinite Canvas", color = if (isInfinite) palette.sageActive else palette.secondaryInk)
+                            }
+                        }
+
                         val isLandscape = currentPage.width > currentPage.height
                         OutlinedButton(
                             onClick = {

@@ -18,11 +18,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.VellumTheme
+import com.example.ui.theme.liquidGlassSurface
 
 /**
  * Detached 3D-lit floating rounded container with theme-differentiated depth:
  * - AMOLED: deep obsidian shadow, smoked vertical gradient, crisp top specular lip & subtle rim.
  * - Light: multi-layer ambient slate shadow, pure white top highlight bevel & bottom depth lip.
+ * - Liquid Glass: chromatic iridescent frosted glass shell with larger morphic corners and aurora rim.
  */
 @Composable
 fun FloatingIslandSurface(
@@ -32,6 +34,19 @@ fun FloatingIslandSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = VellumTheme.palette
+    if (palette.isLiquidGlass) {
+        val liquidCorner = (cornerRadius + 10.dp).coerceAtMost(38.dp)
+        Box(
+            modifier = modifier.liquidGlassSurface(
+                shape = RoundedCornerShape(liquidCorner),
+                tintAlpha = 0.24f,
+                borderAlpha = 0.46f,
+                elevation = shadowElevation + 8.dp
+            ),
+            content = content
+        )
+        return
+    }
     val shape = RoundedCornerShape(cornerRadius)
     val effectiveElevation = if (palette.isDark) shadowElevation else (shadowElevation + 2.dp)
 

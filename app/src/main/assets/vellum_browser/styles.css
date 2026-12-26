@@ -85,6 +85,84 @@ html, body {
   overflow: hidden;
 }
 
+/* =========================================================
+   STYLUS & POINTER HOVER ANIMATIONS EVERYWHERE
+   ========================================================= */
+@media (hover: hover) and (pointer: fine) {
+  .vellum-folder-card,
+  .vellum-file-card,
+  .vellum-list-row,
+  .vellum-btn,
+  .vellum-chip,
+  .vellum-icon-btn,
+  button {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 220ms ease,
+                background-color 220ms ease;
+    will-change: transform;
+  }
+  .vellum-folder-card:hover {
+    transform: translateY(-6px) scale(1.045);
+    box-shadow: 0 22px 42px -12px rgba(96, 165, 250, 0.32), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+  }
+  .vellum-file-card:hover {
+    transform: translateY(-6px) scale(1.04);
+    box-shadow: 0 20px 38px -12px rgba(124, 232, 255, 0.28), 0 8px 18px -6px rgba(0, 0, 0, 0.52);
+  }
+  .vellum-list-row:hover {
+    transform: translateX(6px) scale(1.012);
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+  button:hover,
+  .vellum-btn:hover,
+  .vellum-chip:hover,
+  .vellum-icon-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+  }
+}
+
+/* =========================================================
+   LIQUID GLASS THEME MODE (distinct spatial UI/UX)
+   ========================================================= */
+html.vellum-liquid,
+body.vellum-liquid {
+  --bg-backdrop: transparent;
+  --surface: rgba(20, 28, 56, 0.58);
+  --surface-elevated: rgba(34, 48, 92, 0.62);
+  --surface-well: rgba(12, 18, 38, 0.52);
+  --on-surface: #F4F7FF;
+  --on-surface-secondary: #C4D0EA;
+  --on-surface-muted: #8E9DC0;
+  --outline-subtle: rgba(169, 198, 255, 0.28);
+  --outline-top: rgba(255, 255, 255, 0.42);
+  --sage: #76E6FF;
+  --sage-active: #B6F4FF;
+  --sage-chip-bg: rgba(89, 200, 255, 0.20);
+  --sage-border: rgba(156, 235, 255, 0.48);
+  background: transparent !important;
+  color: #F4F7FF !important;
+}
+
+body.vellum-liquid .vellum-folder-card,
+body.vellum-liquid .vellum-file-card {
+  border-radius: 30px !important;
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(173, 224, 255, 0.34);
+  box-shadow: 0 22px 46px -14px rgba(59, 108, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1),
+              border-radius 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 320ms ease;
+}
+
+body.vellum-liquid .vellum-folder-card:hover,
+body.vellum-liquid .vellum-file-card:hover {
+  transform: translateY(-9px) scale(1.075);
+  border-radius: 36px !important;
+  box-shadow: 0 28px 54px -12px rgba(118, 230, 255, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.6);
+}
+
 html.vellum-light,
 body.vellum-light {
   background-color: #F5F7FA !important;

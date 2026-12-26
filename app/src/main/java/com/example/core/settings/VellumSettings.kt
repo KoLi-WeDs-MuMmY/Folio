@@ -38,6 +38,12 @@ enum class AccentPreset(val label: String, val hex: String) {
     }
 }
 
+enum class AppThemeStyle(val label: String, val description: String) {
+    AMOLED("AMOLED Black", "Deep true-black dark canvas"),
+    LIGHT("Cool Slate", "Bright airy daylight surfaces"),
+    LIQUID_GLASS("Liquid Glass", "Iridescent glass with liquid motion")
+}
+
 enum class CardSizeMode(
     val label: String,
     val shortLabel: String,
@@ -104,6 +110,7 @@ enum class SettingsCategory(val label: String) {
 
 data class VellumSettingsState(
     val isAmoledDark: Boolean = true,
+    val themeStyle: AppThemeStyle = AppThemeStyle.AMOLED,
     val accentPreset: AccentPreset = AccentPreset.SAGE,
     val frostedBlurEnabled: Boolean = true,
     val frostedGlassIntensity: Float = 0.72f,
@@ -138,6 +145,7 @@ class SettingsRepository(private val appContext: Context) {
 
     private object Keys {
         val IS_AMOLED_DARK = booleanPreferencesKey("is_amoled_dark")
+        val THEME_STYLE = stringPreferencesKey("theme_style")
         val ACCENT_COLOR_HEX = stringPreferencesKey("accent_color_hex")
         val FROSTED_BLUR_ENABLED = booleanPreferencesKey("frosted_blur_enabled")
         val FROSTED_GLASS_INTENSITY = floatPreferencesKey("frosted_glass_intensity")
@@ -161,6 +169,9 @@ class SettingsRepository(private val appContext: Context) {
     val settingsFlow: Flow<VellumSettingsState> = appContext.vellumSettingsDataStore.data.map { prefs ->
         VellumSettingsState(
             isAmoledDark = prefs[Keys.IS_AMOLED_DARK] ?: true,
+            themeStyle = prefs[Keys.THEME_STYLE]?.let { name ->
+                AppThemeStyle.entries.firstOrNull { it.name == name }
+            } ?: AppThemeStyle.AMOLED,
             accentPreset = AccentPreset.fromHex(prefs[Keys.ACCENT_COLOR_HEX]),
             frostedBlurEnabled = prefs[Keys.FROSTED_BLUR_ENABLED] ?: true,
             frostedGlassIntensity = (prefs[Keys.FROSTED_GLASS_INTENSITY] ?: 0.72f).coerceIn(0.25f, 1f),
@@ -194,6 +205,10 @@ class SettingsRepository(private val appContext: Context) {
 
     suspend fun setAmoledDark(enabled: Boolean) {
         appContext.vellumSettingsDataStore.edit { it[Keys.IS_AMOLED_DARK] = enabled }
+    }
+
+    suspend fun setThemeStyle(style: AppThemeStyle) {
+        appContext.vellumSettingsDataStore.edit { it[Keys.THEME_STYLE] = style.name }
     }
 
     suspend fun setAccentPreset(preset: AccentPreset) {

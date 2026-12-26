@@ -2,10 +2,14 @@ package com.example.feature.editor.ui
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -125,15 +129,36 @@ fun VellumBrowserPane(
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var isDesktopMode by remember { mutableStateOf(false) }
+    var textZoomPercent by remember { mutableIntStateOf(100) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val isGeminiActive = currentUrl.contains("gemini.google.com", ignoreCase = true)
 
     val quickBookmarks = remember {
         listOf(
+            "✦ Gemini" to "https://gemini.google.com/app",
             "Wikipedia" to "https://en.wikipedia.org",
             "Scholar" to "https://scholar.google.com",
             "Khan Academy" to "https://www.khanacademy.org",
             "Google" to "https://www.google.com"
         )
+    }
+
+    val geminiPrompts = remember {
+        listOf(
+            "Summarize" to "Summarize the key points clearly in bullet form: ",
+            "Explain simply" to "Explain this concept step-by-step in simple terms: ",
+            "Quiz me" to "Create 5 practice questions with answers about: ",
+            "Formulas" to "List the important formulas and when to use them for: ",
+            "Examples" to "Give 3 worked examples with solutions for: "
+        )
+    }
+
+    val mobileUserAgent = remember {
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    }
+    val desktopUserAgent = remember {
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 
     DisposableEffect(Unit) {
@@ -342,11 +367,75 @@ fun VellumBrowserPane(
                     )
                 }
                 CompactBrowserIconButton(
-                    onClick = { onInsertWebClip(pageTitle.ifBlank { currentUrl }, currentUrl) },
-                    description = "Insert link into note",
+                    onClick = {
+                        val next = !isDesktopMode
+                        isDesktopMode = next
+                        webViewRef?.apply {
+                            settings.userAgentString = if (next) desktopUserAgent else mobileUserAgent
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            reload()
+                        }
+                    },
+                    description = if (isDesktopMode) "Mobile view" else "Desktop view",
+                    testTag = "browser_desktop_toggle_button"
+                ) {
+                    Text(
+                        text = if (isDesktopMode) "PC" else "MB",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontFamily = VellumMonoFamily
+                        ),
+                        color = if (isDesktopMode) Color(0xFF60A5FA) else palette.secondaryInk
+                    )
+                }
+                CompactBrowserIconButton(
+                    onClick = {
+                        val next = (textZoomPercent - 10).coerceIn(70, 160)
+                        textZoomPercent = next
+                        webViewRef?.settings?.textZoom = next
+                    },
+                    description = "Zoom out text",
+                    testTag = "browser_zoom_out_button"
+                ) {
+                    Text("A-", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.secondaryInk)
+                }
+                CompactBrowserIconButton(
+                    onClick = {
+                        val next = (textZoomPercent + 10).coerceIn(70, 160)
+                        textZoomPercent = next
+                        webViewRef?.settings?.textZoom = next
+                    },
+                    description = "Zoom in text",
+                    testTag = "browser_zoom_in_button"
+                ) {
+                    Text("A+", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.secondaryInk)
+                }
+                CompactBrowserIconButton(
+                    onClick = {
+                        val wv = webViewRef
+                        if (wv != null) {
+                            wv.evaluateJavascript("(function(){ return (window.getSelection ? window.getSelection().toString() : '').trim(); })();") { raw ->
+                                val cleaned = raw
+                                    ?.trim('"')
+                                    ?.replace("\\n", "\n")
+                                    ?.replace("\\\"", "\"")
+                                    ?.trim()
+                                    .orEmpty()
+                                if (cleaned.isNotBlank() && cleaned != "null") {
+                                    onInsertWebClip(cleaned, currentUrl)
+                                } else {
+                                    onInsertWebClip(pageTitle.ifBlank { currentUrl }, currentUrl)
+                                }
+                            }
+                        } else {
+                            onInsertWebClip(pageTitle.ifBlank { currentUrl }, currentUrl)
+                        }
+                    },
+                    description = "Insert selected text or link into note",
                     testTag = "browser_insert_clip_button"
                 ) {
-                    Icon(Icons.Outlined.AddLink, "Insert link into note", tint = palette.sageActive, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.AddLink, "Insert into note", tint = palette.sageActive, modifier = Modifier.size(16.dp))
                 }
                 if (onSwapSplit != null) {
                     CompactBrowserIconButton(
@@ -404,10 +493,70 @@ fun VellumBrowserPane(
             )
         }
 
+        if (isGeminiActive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFF1D2B53).copy(alpha = if (palette.isDark) 0.92f else 0.14f),
+                                Color(0xFF2B1D53).copy(alpha = if (palette.isDark) 0.92f else 0.14f)
+                            )
+                        )
+                    )
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "✦ Gemini",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = Color(0xFF93C5FD),
+                    modifier = Modifier.padding(end = 2.dp)
+                )
+                geminiPrompts.forEach { (label, promptText) ->
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier
+                            .border(0.75.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .clickable {
+                                val escaped = promptText.replace("\\", "\\\\").replace("'", "\\'")
+                                val js = """
+                                    (function() {
+                                      var el = document.querySelector('rich-textarea .ql-editor, textarea, [contenteditable="true"]');
+                                      if (!el) return;
+                                      el.focus();
+                                      if (el.tagName === 'TEXTAREA') {
+                                        el.value = '$escaped';
+                                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                                      } else {
+                                        el.innerText = '$escaped';
+                                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                                      }
+                                    })();
+                                """.trimIndent()
+                                webViewRef?.evaluateJavascript(js, null)
+                            }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = palette.primaryInk,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         if (showBookmarks) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .background(if (palette.isDark) Color(0xFF131923) else Color(0xFFEEF3FA))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -453,12 +602,22 @@ fun VellumBrowserPane(
                 factory = {
                     WebView(context).apply {
                         webViewRef = this
+                        // Enable persistent cookies & sessions so your Google / Gemini account stays connected automatically.
+                        val cookieManager = CookieManager.getInstance()
+                        cookieManager.setAcceptCookie(true)
+                        cookieManager.setAcceptThirdPartyCookies(this, true)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
+                        settings.textZoom = textZoomPercent
+                        settings.userAgentString = if (isDesktopMode) desktopUserAgent else mobileUserAgent
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(false)
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val u = request?.url?.toString() ?: return false

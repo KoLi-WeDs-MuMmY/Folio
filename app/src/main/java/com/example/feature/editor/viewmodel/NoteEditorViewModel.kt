@@ -16,10 +16,12 @@ import com.example.core.settings.LassoMode
 import com.example.core.settings.LassoTypeFilters
 import com.example.core.settings.PerToolSettings
 import com.example.core.settings.PressureCurve
+import com.example.core.settings.TipShape
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
 import com.example.core.vlm.GlbMeshLoader
 import com.example.core.vlm.VlmBackgroundType
+import com.example.core.vlm.VlmCanvasMode
 import com.example.core.vlm.VlmEmbed
 import com.example.core.vlm.VlmLayer
 import com.example.core.vlm.VlmManifest
@@ -169,6 +171,7 @@ private fun VlmEmbed.groupIdOrNull(): String? = when (this) {
     is VlmEmbed.ImageEmbed -> groupId
     is VlmEmbed.Model3dGlb -> groupId
     is VlmEmbed.WebClip -> groupId
+    is VlmEmbed.VideoEmbed -> groupId
     is VlmEmbed.Unknown -> null
 }
 
@@ -999,6 +1002,7 @@ class NoteEditorViewModel(
                 liveInk.draftWidth = state.strokeWidth
                 liveInk.draftOpacity = state.strokeOpacity
                 liveInk.draftNibAngleDeg = state.nibAngleDeg
+                liveInk.draftTipShape = toolSet.tipShape
                 liveInk.draftIsHighlighter = isHL
                 liveInk.isLineHoldMode = false
                 liveInk.predictedTip = null
@@ -1014,6 +1018,7 @@ class NoteEditorViewModel(
                 liveInk.draftColorHex = state.penColorHex
                 liveInk.draftWidth = state.strokeWidth
                 liveInk.draftOpacity = state.strokeOpacity
+                liveInk.draftTipShape = TipShape.ROUND
                 liveInk.draftIsHighlighter = false
                 liveInk.isLineHoldMode = false
                 liveInk.predictedTip = null
@@ -1168,6 +1173,8 @@ class NoteEditorViewModel(
                         current.penStyle
                     }
                     val isHighlighter = effectiveStyle == VlmPenStyle.HIGHLIGHTER
+                    val styleSettings = current.toolSettings[effectiveStyle]
+                        ?: PerToolSettings.defaultFor(effectiveStyle)
                     val stroke = VlmStroke(
                         id = UUID.randomUUID().toString(),
                         points = pts,
@@ -1178,6 +1185,11 @@ class NoteEditorViewModel(
                         layerId = current.activeLayerId,
                         nibAngleDeg = current.nibAngleDeg,
                         opacity = current.strokeOpacity,
+                        tipShape = if (effectiveStyle == VlmPenStyle.BALLPOINT && current.activeTool == CanvasTool.SHAPE) {
+                            TipShape.ROUND
+                        } else {
+                            styleSettings.tipShape
+                        },
                         audioRefId = if (current.isRecording) current.recordingEmbedId else null,
                         audioOffsetMs = if (current.isRecording) current.recordingElapsedMs else null
                     )
@@ -1237,6 +1249,7 @@ class NoteEditorViewModel(
                                     is VlmEmbed.AudioWaveform -> filters.voiceNote && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + 92f))
                                     is VlmEmbed.Model3dGlb -> filters.image && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + e.height))
                                     is VlmEmbed.WebClip -> filters.text && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + 72f))
+                                    is VlmEmbed.VideoEmbed -> filters.image && RectF.intersects(box, RectF(e.x, e.y, e.x + e.width, e.y + e.height))
                                     is VlmEmbed.Unknown -> false
                                 }
                             }.map { it.id }.toSet()
@@ -1264,6 +1277,7 @@ class NoteEditorViewModel(
                                 is VlmEmbed.AudioWaveform -> filters.voiceNote && isPointInPolygon(e.x + e.width * 0.5f, e.y + 42f, offsets)
                                 is VlmEmbed.Model3dGlb -> filters.image && isPointInPolygon(e.x + e.width * 0.5f, e.y + e.height * 0.5f, offsets)
                                 is VlmEmbed.WebClip -> filters.text && isPointInPolygon(e.x + e.width * 0.5f, e.y + 34f, offsets)
+                                is VlmEmbed.VideoEmbed -> filters.image && isPointInPolygon(e.x + e.width * 0.5f, e.y + e.height * 0.5f, offsets)
                                 is VlmEmbed.Unknown -> false
                             }
                         }.map { it.id }.toSet()
@@ -1399,6 +1413,7 @@ class NoteEditorViewModel(
                         is VlmEmbed.AudioWaveform -> e.copy(x = e.x + dx, y = e.y + dy)
                         is VlmEmbed.Model3dGlb -> e.copy(x = e.x + dx, y = e.y + dy)
                         is VlmEmbed.WebClip -> e.copy(x = e.x + dx, y = e.y + dy)
+                        is VlmEmbed.VideoEmbed -> e.copy(x = e.x + dx, y = e.y + dy)
                         is VlmEmbed.Unknown -> e
                     }
                 }
@@ -1421,6 +1436,7 @@ class NoteEditorViewModel(
                 is VlmEmbed.AudioWaveform -> { xs.add(e.x + e.width * 0.5f); ys.add(e.y + 42f) }
                 is VlmEmbed.Model3dGlb -> { xs.add(e.x + e.width * 0.5f); ys.add(e.y + e.height * 0.5f) }
                 is VlmEmbed.WebClip -> { xs.add(e.x + e.width * 0.5f); ys.add(e.y + 34f) }
+                is VlmEmbed.VideoEmbed -> { xs.add(e.x + e.width * 0.5f); ys.add(e.y + e.height * 0.5f) }
                 is VlmEmbed.Unknown -> Unit
             }
         }
@@ -1474,6 +1490,12 @@ class NoteEditorViewModel(
                             height = (e.height * factor).coerceIn(120f, 480f)
                         )
                         is VlmEmbed.WebClip -> e.copy(width = (e.width * factor).coerceIn(220f, 640f))
+                        is VlmEmbed.VideoEmbed -> e.copy(
+                            x = cx + (e.x - cx) * factor,
+                            y = cy + (e.y - cy) * factor,
+                            width = (e.width * factor).coerceIn(180f, 760f),
+                            height = (e.height * factor).coerceIn(120f, 520f)
+                        )
                         is VlmEmbed.Unknown -> e
                     }
                 }
@@ -1511,6 +1533,7 @@ class NoteEditorViewModel(
                 is VlmEmbed.AudioWaveform -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 28f, y = e.y + 28f)
                 is VlmEmbed.Model3dGlb -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 28f, y = e.y + 28f)
                 is VlmEmbed.WebClip -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 28f, y = e.y + 28f)
+                is VlmEmbed.VideoEmbed -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 28f, y = e.y + 28f)
                 is VlmEmbed.Unknown -> e
             }
         }
@@ -1549,6 +1572,7 @@ class NoteEditorViewModel(
                         is VlmEmbed.AudioWaveform -> e.copy(groupId = newGroup)
                         is VlmEmbed.Model3dGlb -> e.copy(groupId = newGroup)
                         is VlmEmbed.WebClip -> e.copy(groupId = newGroup)
+                        is VlmEmbed.VideoEmbed -> e.copy(groupId = newGroup)
                         is VlmEmbed.Unknown -> e
                     }
                 }
@@ -1572,6 +1596,7 @@ class NoteEditorViewModel(
                         is VlmEmbed.AudioWaveform -> e.copy(groupId = null)
                         is VlmEmbed.Model3dGlb -> e.copy(groupId = null)
                         is VlmEmbed.WebClip -> e.copy(groupId = null)
+                        is VlmEmbed.VideoEmbed -> e.copy(groupId = null)
                         is VlmEmbed.Unknown -> e
                     }
                 }
@@ -1695,6 +1720,12 @@ class NoteEditorViewModel(
                             y = anchorY + (e.y - anchorY) * f,
                             width = (e.width * f).coerceIn(180f, 640f)
                         )
+                        is VlmEmbed.VideoEmbed -> e.copy(
+                            x = anchorX + (e.x - anchorX) * f,
+                            y = anchorY + (e.y - anchorY) * f,
+                            width = (e.width * f).coerceIn(160f, 780f),
+                            height = (e.height * f).coerceIn(110f, 540f)
+                        )
                         is VlmEmbed.Unknown -> e
                     }
                 }
@@ -1720,6 +1751,7 @@ class NoteEditorViewModel(
                 is VlmEmbed.AudioWaveform -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
                 is VlmEmbed.Model3dGlb -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
                 is VlmEmbed.WebClip -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
+                is VlmEmbed.VideoEmbed -> e.copy(id = UUID.randomUUID().toString(), groupId = null, x = e.x + 36f, y = e.y + 36f)
                 is VlmEmbed.Unknown -> e
             }
         }
@@ -2246,6 +2278,206 @@ class NoteEditorViewModel(
     fun removeGlbEmbed(embedId: String) {
         updateCurrentPage(recordUndo = true) { pg -> pg.copy(embeds = pg.embeds.filterNot { it.id == embedId }) }
         _uiState.update { it.copy(selectedGlbEmbed = if (it.selectedGlbEmbed?.id == embedId) null else it.selectedGlbEmbed) }
+        saveNote()
+    }
+
+    fun resizeGlbEmbed(embedId: String, dxPage: Float, dyPage: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(embeds = pg.embeds.map { embed ->
+                if (embed is VlmEmbed.Model3dGlb && embed.id == embedId) {
+                    embed.copy(
+                        width = (embed.width + dxPage).coerceIn(140f, 640f),
+                        height = (embed.height + dyPage).coerceIn(120f, 560f)
+                    )
+                } else embed
+            })
+        }
+    }
+
+    // ---- Video Embeds (structured import, drag, resize, playback, delete) ----
+    fun resolveVideoFile(assetFile: String): File? {
+        val ws = workspaceDir ?: return null
+        val file = File(ws, "assets/$assetFile")
+        return if (file.exists()) file else null
+    }
+
+    fun importVideoEmbed(context: Context, uri: Uri, displayName: String, pageX: Float? = null, pageY: Float? = null) {
+        val ws = workspaceDir ?: return
+        viewModelScope.launch {
+            runCatching {
+                val safeName = "video_${UUID.randomUUID().toString().take(8)}.mp4"
+                val dest = File(ws, "assets/$safeName")
+                dest.parentFile?.mkdirs()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Cannot open video stream")
+                }
+                val durationMs = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val retriever = android.media.MediaMetadataRetriever()
+                        retriever.setDataSource(dest.absolutePath)
+                        val dur = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        retriever.release()
+                        dur
+                    }.getOrDefault(0L)
+                }
+                val pg = _uiState.value.page
+                val embed = VlmEmbed.VideoEmbed(
+                    id = UUID.randomUUID().toString(),
+                    assetFile = safeName,
+                    title = displayName.substringBeforeLast('.').ifBlank { "Video Clip" },
+                    durationMs = durationMs,
+                    x = (pageX ?: (pg.width * 0.25f)).coerceIn(24f, (pg.width - 380f).coerceAtLeast(24f)),
+                    y = (pageY ?: (pg.height * 0.28f)).coerceIn(24f, (pg.height - 240f).coerceAtLeast(24f)),
+                    width = 380f,
+                    height = 240f
+                )
+                updateCurrentPage(recordUndo = true) { it.copy(embeds = it.embeds + embed) }
+                _uiState.update { it.copy(statusMessage = "Video added — drag or resize freely") }
+                saveNote()
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusMessage = "Could not import video: ${err.message}") }
+            }
+        }
+    }
+
+    fun moveVideoEmbed(embedId: String, dxPage: Float, dyPage: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            val maxX = if (pg.canvasMode == VlmCanvasMode.INFINITE) Float.MAX_VALUE else (pg.width - 120f).coerceAtLeast(16f)
+            val maxY = if (pg.canvasMode == VlmCanvasMode.INFINITE) Float.MAX_VALUE else (pg.height - 100f).coerceAtLeast(16f)
+            pg.copy(embeds = pg.embeds.map { embed ->
+                if (embed is VlmEmbed.VideoEmbed && embed.id == embedId) {
+                    embed.copy(
+                        x = if (pg.canvasMode == VlmCanvasMode.INFINITE) embed.x + dxPage else (embed.x + dxPage).coerceIn(16f, maxX),
+                        y = if (pg.canvasMode == VlmCanvasMode.INFINITE) embed.y + dyPage else (embed.y + dyPage).coerceIn(16f, maxY)
+                    )
+                } else embed
+            })
+        }
+    }
+
+    fun resizeVideoEmbed(embedId: String, dxPage: Float, dyPage: Float) {
+        updateCurrentPage(recordUndo = false) { pg ->
+            pg.copy(embeds = pg.embeds.map { embed ->
+                if (embed is VlmEmbed.VideoEmbed && embed.id == embedId) {
+                    embed.copy(
+                        width = (embed.width + dxPage).coerceIn(180f, 820f),
+                        height = (embed.height + dyPage).coerceIn(120f, 560f)
+                    )
+                } else embed
+            })
+        }
+    }
+
+    fun removeVideoEmbed(embedId: String) {
+        updateCurrentPage(recordUndo = true) { pg -> pg.copy(embeds = pg.embeds.filterNot { it.id == embedId }) }
+        saveNote()
+    }
+
+    // ---- Place Recording from Library Record Section onto Note ----
+    fun placeLibraryVoiceOnNote(sourceFile: File, title: String, durationMs: Long, pageX: Float? = null, pageY: Float? = null) {
+        val ws = workspaceDir ?: return
+        viewModelScope.launch {
+            runCatching {
+                val safeName = "voice_lib_${UUID.randomUUID().toString().take(8)}.${sourceFile.extension.ifBlank { "m4a" }}"
+                val dest = File(ws, "assets/$safeName")
+                dest.parentFile?.mkdirs()
+                withContext(Dispatchers.IO) {
+                    sourceFile.copyTo(dest, overwrite = true)
+                }
+                val peaks = List(36) { idx ->
+                    (0.22f + 0.58f * kotlin.math.abs(kotlin.math.sin(idx * 0.62)).toFloat()).coerceIn(0.15f, 0.95f)
+                }
+                val pg = _uiState.value.page
+                val embed = VlmEmbed.AudioWaveform(
+                    id = UUID.randomUUID().toString(),
+                    assetFile = safeName,
+                    durationMs = durationMs.coerceAtLeast(1000L),
+                    waveformPeaks = peaks,
+                    createdAt = System.currentTimeMillis(),
+                    x = (pageX ?: 80f).coerceIn(24f, (pg.width - 360f).coerceAtLeast(24f)),
+                    y = (pageY ?: 120f).coerceIn(24f, (pg.height - 110f).coerceAtLeast(24f)),
+                    width = 360f,
+                    title = title.ifBlank { "Voice Note" }
+                )
+                updateCurrentPage(recordUndo = true) { it.copy(embeds = it.embeds + embed) }
+                _uiState.update { it.copy(statusMessage = "Placed \"$title\" on note — drag & resize") }
+                saveNote()
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusMessage = "Could not place recording: ${err.message}") }
+            }
+        }
+    }
+
+    // ---- Infinite Canvas, Pixel-by-Pixel Dimensions & Landscape ↔ Portrait Conversion ----
+    fun setCanvasMode(mode: VlmCanvasMode) {
+        updateCurrentPage(recordUndo = true) { it.copy(canvasMode = mode) }
+        _uiState.update {
+            it.copy(statusMessage = if (mode == VlmCanvasMode.INFINITE) "Infinite Canvas enabled" else "Paged Canvas enabled")
+        }
+        saveNote()
+    }
+
+    fun setPageDimensionsPx(widthPx: Float, heightPx: Float) {
+        val safeW = widthPx.coerceIn(320f, 6000f)
+        val safeH = heightPx.coerceIn(320f, 8000f)
+        updateCurrentPage(recordUndo = true) { it.copy(width = safeW, height = safeH) }
+        _uiState.update { it.copy(statusMessage = "Page resized to ${safeW.toInt()}×${safeH.toInt()} px") }
+        saveNote()
+    }
+
+    fun flipPageOrientation() {
+        val pg = _uiState.value.page
+        val newW = pg.height
+        val newH = pg.width
+        val sx = if (pg.width > 0f) newW / pg.width else 1f
+        val sy = if (pg.height > 0f) newH / pg.height else 1f
+        val scale = minOf(sx, sy).coerceIn(0.45f, 1.85f)
+        val cxOld = pg.width * 0.5f
+        val cyOld = pg.height * 0.5f
+        val cxNew = newW * 0.5f
+        val cyNew = newH * 0.5f
+        updateCurrentPage(recordUndo = true) { page ->
+            page.copy(
+                width = newW,
+                height = newH,
+                strokes = page.strokes.map { s ->
+                    s.copy(points = s.points.map { p ->
+                        p.copy(
+                            x = cxNew + (p.x - cxOld) * scale,
+                            y = cyNew + (p.y - cyOld) * scale
+                        )
+                    })
+                },
+                textBoxes = page.textBoxes.map { tb ->
+                    tb.copy(
+                        x = cxNew + (tb.x - cxOld) * scale,
+                        y = cyNew + (tb.y - cyOld) * scale
+                    )
+                },
+                tapeMasks = page.tapeMasks.map { m ->
+                    m.copy(
+                        x = cxNew + (m.x - cxOld) * scale,
+                        y = cyNew + (m.y - cyOld) * scale,
+                        width = m.width * scale,
+                        height = m.height * scale
+                    )
+                },
+                embeds = page.embeds.map { e ->
+                    when (e) {
+                        is VlmEmbed.AudioWaveform -> e.copy(x = cxNew + (e.x - cxOld) * scale, y = cyNew + (e.y - cyOld) * scale)
+                        is VlmEmbed.WebClip -> e.copy(x = cxNew + (e.x - cxOld) * scale, y = cyNew + (e.y - cyOld) * scale)
+                        is VlmEmbed.ImageEmbed -> e.copy(x = cxNew + (e.x - cxOld) * scale, y = cyNew + (e.y - cyOld) * scale, width = e.width * scale, height = e.height * scale)
+                        is VlmEmbed.Model3dGlb -> e.copy(x = cxNew + (e.x - cxOld) * scale, y = cyNew + (e.y - cyOld) * scale, width = e.width * scale, height = e.height * scale)
+                        is VlmEmbed.VideoEmbed -> e.copy(x = cxNew + (e.x - cxOld) * scale, y = cyNew + (e.y - cyOld) * scale, width = e.width * scale, height = e.height * scale)
+                        is VlmEmbed.Unknown -> e
+                    }
+                }
+            )
+        }
+        val label = if (newW > newH) "Landscape" else "Portrait"
+        _uiState.update { it.copy(statusMessage = "Converted to $label (${newW.toInt()}×${newH.toInt()} px)") }
         saveNote()
     }
 

@@ -159,6 +159,7 @@ import com.example.core.settings.VellumSettingsState
 import com.example.core.vlm.BundledGlbPreset
 import com.example.core.vlm.GlbMeshData
 import com.example.core.vlm.VlmBgFitMode
+import com.example.core.vlm.VlmCanvasMode
 import com.example.core.vlm.VlmEmbed
 import com.example.core.vlm.VlmPageJson
 import com.example.core.vlm.VlmPenStyle
@@ -381,6 +382,15 @@ fun NoteCanvasScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) viewModel.insertImageEmbed(context, uri)
+    }
+
+    val canvasVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val name = resolveDisplayName(context, uri) ?: "Video Clip"
+            viewModel.importVideoEmbed(context, uri, name)
+        }
     }
 
     val templateBgPicker = rememberLauncherForActivityResult(
@@ -607,6 +617,52 @@ fun NoteCanvasScreen(
                     },
                     testTag = "editor_browser_button"
                 )
+                // Direct Gemini Chat floating window shortcut (connects automatically to your Google/Gemini session)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (uiState.browserUrl.contains("gemini.google.com", ignoreCase = true) && uiState.browserMode != BrowserPresentationMode.HIDDEN) {
+                        Color(0xFF4F7CFF).copy(alpha = 0.28f)
+                    } else if (palette.isDark) {
+                        Color(0xFF1F2B52).copy(alpha = 0.85f)
+                    } else {
+                        Color(0xFFE8EEFF)
+                    },
+                    border = BorderStroke(1.dp, Color(0xFF7CA7FF).copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .clickable {
+                            viewModel.openBrowserUrl("https://gemini.google.com/app", BrowserPresentationMode.FLOATING)
+                        }
+                        .testTag("editor_gemini_chat_button")
+                ) {
+                    Text(
+                        text = "✦ Gemini",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (palette.isDark) Color(0xFFBBD4FF) else Color(0xFF1E3A8A),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+                // Infinite Canvas one-tap toggle pill
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (page.canvasMode == VlmCanvasMode.INFINITE) palette.sageChipBg else Color.Transparent,
+                    border = BorderStroke(
+                        1.dp,
+                        if (page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.cardBorder.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier
+                        .clickable {
+                            val nextMode = if (page.canvasMode == VlmCanvasMode.INFINITE) VlmCanvasMode.PAGED else VlmCanvasMode.INFINITE
+                            viewModel.setCanvasMode(nextMode)
+                        }
+                        .testTag("editor_infinite_toggle_button")
+                ) {
+                    Text(
+                        text = if (page.canvasMode == VlmCanvasMode.INFINITE) "∞ On" else "∞",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.secondaryInk,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                    )
+                }
                 ExpressiveActionIcon(Icons.Outlined.AutoAwesomeMosaic, "Template Studio", false, { showTemplateSheet = true }, "editor_templates_button")
                 ExpressiveActionIcon(
                     Icons.Outlined.Share, "Share note", false,
@@ -793,7 +849,9 @@ fun NoteCanvasScreen(
                         ToolbarToolId.BRUSH,
                         ToolbarToolId.HIGHLIGHTER,
                         ToolbarToolId.MARKER,
-                        ToolbarToolId.MAGIC -> {
+                        ToolbarToolId.MAGIC,
+                        ToolbarToolId.DASHED,
+                        ToolbarToolId.DOTTED -> {
                             val (kind, style, tag) = when (toolId) {
                                 ToolbarToolId.FOUNTAIN -> Triple(IllustratedToolKind.FOUNTAIN, VlmPenStyle.FOUNTAIN, "pen_fountain")
                                 ToolbarToolId.BALLPOINT -> Triple(IllustratedToolKind.BALLPOINT, VlmPenStyle.BALLPOINT, "pen_ballpoint")
@@ -802,6 +860,8 @@ fun NoteCanvasScreen(
                                 ToolbarToolId.BRUSH -> Triple(IllustratedToolKind.BRUSH, VlmPenStyle.BRUSH, "pen_brush")
                                 ToolbarToolId.HIGHLIGHTER -> Triple(IllustratedToolKind.HIGHLIGHTER, VlmPenStyle.HIGHLIGHTER, "pen_highlighter")
                                 ToolbarToolId.MARKER -> Triple(IllustratedToolKind.MARKER, VlmPenStyle.MARKER, "pen_marker")
+                                ToolbarToolId.DASHED -> Triple(IllustratedToolKind.DASHED, VlmPenStyle.DASHED, "pen_dashed")
+                                ToolbarToolId.DOTTED -> Triple(IllustratedToolKind.DOTTED, VlmPenStyle.DOTTED, "pen_dotted")
                                 else -> Triple(IllustratedToolKind.MAGIC, VlmPenStyle.MAGIC, "pen_magic")
                             }
                             val isSelected = if (style == VlmPenStyle.HIGHLIGHTER) {
@@ -1328,6 +1388,8 @@ fun NoteCanvasScreen(
                                             viewModel.moveStrokeOrAction(
                                                 pageX = hSnapped.x,
                                                 pageY = hSnapped.y,
+                                                // Compose 1.7 HistoricalChange exposes only time + position,
+                                                // so pressure/device type come from the enclosing event.
                                                 pressure = change.pressure,
                                                 pressureCurve = currentPressureCurve,
                                                 isStylus = change.type == PointerType.Stylus,
@@ -1462,7 +1524,12 @@ fun NoteCanvasScreen(
                                         onOpenWebClip = { url -> viewModel.openBrowserUrl(url, BrowserPresentationMode.FLOATING) },
                                         onMoveWebClip = viewModel::moveWebClip,
                                         onMoveGlb = viewModel::moveGlbEmbed,
+                                        onResizeGlb = viewModel::resizeGlbEmbed,
                                         onInspectGlb = viewModel::openGlbInspect,
+                                        resolveVideoFile = viewModel::resolveVideoFile,
+                                        onMoveVideo = viewModel::moveVideoEmbed,
+                                        onResizeVideo = viewModel::resizeVideoEmbed,
+                                        onDeleteVideo = viewModel::removeVideoEmbed,
                                         onMoveRuler = viewModel::moveRuler,
                                         onRotateRuler = viewModel::rotateRuler,
                                         onCloseRuler = viewModel::toggleRuler,
@@ -1546,7 +1613,12 @@ fun NoteCanvasScreen(
                                             onOpenWebClip = { url -> viewModel.openBrowserUrl(url, BrowserPresentationMode.FLOATING) },
                                             onMoveWebClip = viewModel::moveWebClip,
                                             onMoveGlb = viewModel::moveGlbEmbed,
+                                            onResizeGlb = viewModel::resizeGlbEmbed,
                                             onInspectGlb = viewModel::openGlbInspect,
+                                            resolveVideoFile = viewModel::resolveVideoFile,
+                                            onMoveVideo = viewModel::moveVideoEmbed,
+                                            onResizeVideo = viewModel::resizeVideoEmbed,
+                                            onDeleteVideo = viewModel::removeVideoEmbed,
                                             onMoveRuler = viewModel::moveRuler,
                                             onRotateRuler = viewModel::rotateRuler,
                                             onCloseRuler = viewModel::toggleRuler,
@@ -1741,6 +1813,10 @@ fun NoteCanvasScreen(
                                     SplitMenuRow(Icons.Outlined.AddPhotoAlternate, "Insert Image") {
                                         canvasContextMenu = null
                                         canvasImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                    SplitMenuRow(Icons.Outlined.ViewAgenda, "Insert Video") {
+                                        canvasContextMenu = null
+                                        canvasVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                                     }
                                     if (uiState.hasClipboard) {
                                         SplitMenuRow(Icons.Outlined.ContentPaste, "Paste Here", palette.sageActive) {
@@ -2055,6 +2131,7 @@ fun NoteCanvasScreen(
             onClearBackgroundImage = viewModel::clearBackgroundImage,
             onApplyPageSize = viewModel::applyPageDimensions,
             onToggleOrientation = viewModel::togglePageOrientation,
+            onSetCanvasMode = viewModel::setCanvasMode,
             onDismiss = { showTemplateSheet = false }
         )
     }

@@ -1,5 +1,8 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -7,8 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.example.core.settings.AccentPreset
+import com.example.core.settings.AppThemeStyle
 
 @Immutable
 data class VellumPalette(
@@ -39,10 +44,16 @@ data class VellumPalette(
     val fileStack2Bottom: Color,
     val specularTop: Color,
     val specularBottom: Color,
-    val shadowColor: Color
+    val shadowColor: Color,
+    val isLiquidGlass: Boolean = false,
+    val liquidPrimary: Color = Color(0xFF4F7CFF),
+    val liquidSecondary: Color = Color(0xFF20D6C7),
+    val liquidTertiary: Color = Color(0xFFB85CFF),
+    val glassHighlight: Color = Color.White.copy(alpha = 0.28f),
+    val glassTint: Color = Color.White.copy(alpha = 0.10f)
 )
 
-private fun buildPalette(isDark: Boolean, accentPreset: AccentPreset): VellumPalette {
+private fun buildPalette(isDark: Boolean, accentPreset: AccentPreset, themeStyle: AppThemeStyle = AppThemeStyle.AMOLED): VellumPalette {
     val (accent, active, chip, onChip) = when (accentPreset) {
         AccentPreset.SAGE -> listOf(
             AccentSagePrimary,
@@ -70,7 +81,7 @@ private fun buildPalette(isDark: Boolean, accentPreset: AccentPreset): VellumPal
         )
     }
 
-    return if (isDark) {
+    val base = if (isDark) {
         VellumPalette(
             isDark = true,
             rootBackdrop = AmoledPureBlack,
@@ -133,9 +144,39 @@ private fun buildPalette(isDark: Boolean, accentPreset: AccentPreset): VellumPal
             shadowColor = Color(0xFF0F172A).copy(alpha = 0.14f)
         )
     }
+    if (themeStyle != AppThemeStyle.LIQUID_GLASS) return base
+    return base.copy(
+        isDark = true,
+        isLiquidGlass = true,
+        rootBackdrop = Color.Transparent,
+        islandTop = Color(0xFF1B2340).copy(alpha = 0.86f),
+        islandBottom = Color(0xFF0B1020).copy(alpha = 0.84f),
+        bottomSheetSurface = Color(0xFF101628).copy(alpha = 0.92f),
+        cardSurface = Color(0xFF161E35).copy(alpha = 0.82f),
+        cardBorder = Color(0xFFA9C6FF).copy(alpha = 0.30f),
+        recessedWell = Color(0xFF0B1020).copy(alpha = 0.70f),
+        selectedRowSurface = Color(0xFF33467A).copy(alpha = 0.52f),
+        primaryInk = Color(0xFFF4F7FF),
+        secondaryInk = Color(0xFFC4D0EA),
+        mutedInk = Color(0xFF8E9DC0),
+        sageAccent = Color(0xFF76E6FF),
+        sageActive = Color(0xFFB6F4FF),
+        sageChipBg = Color(0xFF59C8FF).copy(alpha = 0.20f),
+        sageBorder = Color(0xFF9CEBFF).copy(alpha = 0.48f),
+        onPrimaryContainer = Color(0xFFF2FCFF),
+        fileSheetTop = Color(0xFF1B2442).copy(alpha = 0.92f),
+        fileSheetBottom = Color(0xFF0C1224).copy(alpha = 0.92f),
+        fileStack1Top = Color(0xFF1A2240).copy(alpha = 0.88f),
+        fileStack1Bottom = Color(0xFF0D1326).copy(alpha = 0.88f),
+        fileStack2Top = Color(0xFF141C34).copy(alpha = 0.84f),
+        fileStack2Bottom = Color(0xFF090E1C).copy(alpha = 0.84f),
+        specularTop = Color.White.copy(alpha = 0.36f),
+        specularBottom = Color.White.copy(alpha = 0.06f),
+        shadowColor = Color(0xFF02030A).copy(alpha = 0.85f)
+    )
 }
 
-val LocalVellumPalette = staticCompositionLocalOf { buildPalette(isDark = true, accentPreset = AccentPreset.SAGE) }
+val LocalVellumPalette = staticCompositionLocalOf { buildPalette(isDark = true, accentPreset = AccentPreset.SAGE, themeStyle = AppThemeStyle.AMOLED) }
 
 object VellumTheme {
     val palette: VellumPalette
@@ -147,10 +188,12 @@ object VellumTheme {
 fun VellumAppTheme(
     darkTheme: Boolean = true,
     accentPreset: AccentPreset = AccentPreset.SAGE,
+    themeStyle: AppThemeStyle = AppThemeStyle.AMOLED,
     content: @Composable () -> Unit
 ) {
-    val vellumPalette = buildPalette(isDark = darkTheme, accentPreset = accentPreset)
-    val colorScheme = if (darkTheme) {
+    val vellumPalette = buildPalette(isDark = darkTheme, accentPreset = accentPreset, themeStyle = themeStyle)
+    val effectiveDark = themeStyle == AppThemeStyle.LIQUID_GLASS || darkTheme
+    val colorScheme = if (effectiveDark) {
         darkColorScheme(
             primary = vellumPalette.sageAccent,
             onPrimary = AmoledPureBlack,
@@ -201,8 +244,14 @@ fun VellumAppTheme(
     CompositionLocalProvider(LocalVellumPalette provides vellumPalette) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = VellumTypography,
-            content = content
-        )
+            typography = VellumTypography
+        ) {
+            Box(modifier = Modifier.fillMaxSize().background(vellumPalette.rootBackdrop)) {
+                if (vellumPalette.isLiquidGlass) {
+                    LiquidGlassBackdrop()
+                }
+                content()
+            }
+        }
     }
 }

@@ -152,6 +152,8 @@ enum class ToolbarToolId(val label: String) {
     HIGHLIGHTER("Highlighter"),
     MARKER("Marker"),
     MAGIC("Magic Pen"),
+    DASHED("Dashed Pen"),
+    DOTTED("Dotted Pen"),
     ERASER("Eraser");
 
     companion object {

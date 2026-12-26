@@ -152,7 +152,15 @@ fun VellumLibraryWebViewPane(
         )
     }
 
-    val initialThemeParam = remember { if (isAmoledDark) "amoled" else "light" }
+    val palette = com.example.ui.theme.VellumTheme.palette
+    val isLiquid = palette.isLiquidGlass
+    val initialThemeParam = remember {
+        when {
+            isLiquid -> "liquid"
+            isAmoledDark -> "amoled"
+            else -> "light"
+        }
+    }
 
     val webView = remember(context) {
         WebView(context).apply {
@@ -165,7 +173,13 @@ fun VellumLibraryWebViewPane(
             isVerticalScrollBarEnabled = true
             isLongClickable = true
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            setBackgroundColor(if (isAmoledDark) AndroidColor.BLACK else 0xFFEEF1F5.toInt())
+            setBackgroundColor(
+                when {
+                    isLiquid -> AndroidColor.TRANSPARENT
+                    isAmoledDark -> AndroidColor.BLACK
+                    else -> 0xFFEEF1F5.toInt()
+                }
+            )
 
             settings.apply {
                 javaScriptEnabled = true
@@ -222,12 +236,23 @@ fun VellumLibraryWebViewPane(
         }
     }
 
-    LaunchedEffect(isPageLoaded, isAmoledDark) {
-        val bg = if (isAmoledDark) AndroidColor.BLACK else 0xFFEEF1F5.toInt()
+    LaunchedEffect(isPageLoaded, isAmoledDark, isLiquid) {
+        val bg = when {
+            isLiquid -> AndroidColor.TRANSPARENT
+            isAmoledDark -> AndroidColor.BLACK
+            else -> 0xFFEEF1F5.toInt()
+        }
         webView.setBackgroundColor(bg)
         if (isPageLoaded) {
-            val mode = if (isAmoledDark) "amoled" else "light"
-            webView.evaluateJavascript("if (window.setTheme) window.setTheme('$mode');", null)
+            val mode = when {
+                isLiquid -> "liquid"
+                isAmoledDark -> "amoled"
+                else -> "light"
+            }
+            webView.evaluateJavascript(
+                "if (window.setTheme) window.setTheme('$mode'); document.documentElement.classList.toggle('vellum-liquid', ${isLiquid}); document.body.classList.toggle('vellum-liquid', ${isLiquid});",
+                null
+            )
         }
     }
 

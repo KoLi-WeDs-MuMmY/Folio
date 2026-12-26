@@ -27,9 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -40,11 +40,16 @@ import com.example.core.settings.LassoTypeFilters
 import com.example.core.settings.PerToolSettings
 import com.example.core.settings.TipShape
 import com.example.core.vlm.VlmPenStyle
+import com.example.core.vlm.VlmStroke
+import com.example.core.vlm.VlmStrokePoint
+import com.example.feature.editor.engine.drawStrokeToAndroidCanvas
 import com.example.feature.editor.engine.parseHexColorSafe
 import com.example.ui.components.FrostedAnchoredPopover
 import com.example.ui.theme.VellumMonoFamily
 import com.example.ui.theme.VellumTheme
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Anchored per-pen configuration popover opened by tapping an already-selected pen icon.
@@ -61,7 +66,6 @@ fun PenToolSettingsPopover(
     offset: IntOffset = IntOffset(0, 52)
 ) {
     val palette = VellumTheme.palette
-    val previewColor = parseHexColorSafe(settings.colorHex, palette.primaryInk)
 
     FrostedAnchoredPopover(
         onDismiss = onDismiss,
@@ -98,24 +102,42 @@ fun PenToolSettingsPopover(
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxWidth().height(40.dp)) {
-                    val cy = size.height / 2f
-                    if (style == VlmPenStyle.CALLIGRAPHY) {
-                        val cx = size.width / 2f
-                        rotate(degrees = -settings.nibAngleDeg, pivot = Offset(cx, cy)) {
-                            drawOval(
-                                color = previewColor.copy(alpha = settings.opacity),
-                                topLeft = Offset(cx - settings.size * 2.2f, cy - 4f),
-                                size = androidx.compose.ui.geometry.Size(settings.size * 4.4f, 8f)
-                            )
-                        }
-                    } else {
-                        val h = (settings.size * if (style == VlmPenStyle.HIGHLIGHTER) 1.8f else 1f).coerceIn(2f, 22f)
-                        drawLine(
-                            color = previewColor.copy(alpha = settings.opacity),
-                            start = Offset(24f, cy),
-                            end = Offset(size.width - 24f, cy),
-                            strokeWidth = h,
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    // Render a real sample S-curve through the production ink engine so size, tip shape,
+                    // nib angle, pressure taper, texture and colour match the actual page stroke.
+                    val w = size.width
+                    val h = size.height
+                    val pad = w * 0.08f
+                    val cy = h * 0.5f
+                    val amp = h * 0.24f
+                    val stepCount = 18
+                    val pts = List(stepCount + 1) { i ->
+                        val t = i.toFloat() / stepCount
+                        val pressure = (0.22f + 0.86f * sin(t * PI.toFloat()).coerceAtLeast(0f)).coerceIn(0.18f, 1.15f)
+                        VlmStrokePoint(
+                            x = pad + (w - pad * 2f) * t,
+                            y = cy + sin(t * PI.toFloat() * 2.1f) * amp,
+                            pressure = pressure,
+                            timeMs = (t * 420f).toLong()
+                        )
+                    }
+                    val previewStroke = VlmStroke(
+                        id = "preview",
+                        points = pts,
+                        colorHex = settings.colorHex,
+                        strokeWidth = if (style == VlmPenStyle.HIGHLIGHTER) settings.size * 3.4f else settings.size,
+                        isHighlighter = style == VlmPenStyle.HIGHLIGHTER,
+                        penStyle = style,
+                        nibAngleDeg = settings.nibAngleDeg,
+                        opacity = settings.opacity,
+                        tipShape = settings.tipShape
+                    )
+                    drawIntoCanvas { canvas ->
+                        drawStrokeToAndroidCanvas(
+                            canvas = canvas.nativeCanvas,
+                            stroke = previewStroke,
+                            sx = 1f,
+                            sy = 1f,
+                            isDarkPaper = palette.isDark
                         )
                     }
                 }

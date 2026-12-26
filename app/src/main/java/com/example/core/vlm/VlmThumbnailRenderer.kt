@@ -220,6 +220,22 @@ object VlmThumbnailRenderer {
                     val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E3EDF7") }
                     canvas.drawRoundRect(rect, 8f, 8f, clipPaint)
                 }
+                is VlmEmbed.VideoEmbed -> {
+                    val rect = RectF(embed.x * scaleX, embed.y * scaleY, (embed.x + embed.width) * scaleX, (embed.y + embed.height) * scaleY)
+                    val vidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E293B") }
+                    canvas.drawRoundRect(rect, 10f, 10f, vidPaint)
+                    val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                    val cx = rect.centerX()
+                    val cy = rect.centerY()
+                    val triR = (rect.height().coerceAtMost(rect.width()) * 0.16f).coerceAtLeast(6f)
+                    val tri = android.graphics.Path().apply {
+                        moveTo(cx - triR * 0.5f, cy - triR)
+                        lineTo(cx + triR, cy)
+                        lineTo(cx - triR * 0.5f, cy + triR)
+                        close()
+                    }
+                    canvas.drawPath(tri, playPaint)
+                }
                 is VlmEmbed.Unknown -> Unit
             }
         }

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
 import com.example.core.database.PageTemplate
+import com.example.core.settings.TipShape
 import com.example.core.vlm.VlmLineStyle
 import com.example.core.vlm.VlmPageJson
 import com.example.core.vlm.VlmPenStyle
@@ -87,10 +88,18 @@ object BrushTextureCache {
     private var grainShader: BitmapShader? = null
     private val pencilDabCache = HashMap<Int, Bitmap>()
 
-    // Reusable scratch layer for alpha-flat highlighter/marker compositing
-    private var scratchBitmap: Bitmap? = null
-    private var scratchCanvas: AndroidCanvas? = null
+    // Per-thread reusable scratch layer for alpha-flat highlighter/marker compositing.
+    // Thread-local so UI rendering and background thumbnail rendering never race on the same bitmap.
+    private class ScratchBuffer {
+        var bitmap: Bitmap? = null
+        var canvas: AndroidCanvas? = null
+    }
 
+    private val scratchLocal = object : ThreadLocal<ScratchBuffer>() {
+        override fun initialValue(): ScratchBuffer = ScratchBuffer()
+    }
+
+    @Synchronized
     fun getPaperGrainBitmap(): Bitmap {
         grainBitmap?.let { return it }
         val rng = Random(42071)
@@ -115,6 +124,7 @@ object BrushTextureCache {
         return bmp
     }
 
+    @Synchronized
     fun getPaperGrainShader(): BitmapShader {
         grainShader?.let { return it }
         val shader = BitmapShader(
@@ -127,6 +137,7 @@ object BrushTextureCache {
     }
 
     /** Hard-edged speckled graphite dab per color (eliminates blurry airbrush feel). */
+    @Synchronized
     fun getPencilDabBitmap(argbColor: Int): Bitmap {
         val key = argbColor or (0xFF shl 24)
         pencilDabCache[key]?.let { return it }
@@ -161,9 +172,10 @@ object BrushTextureCache {
     fun acquireScratchCanvas(width: Int, height: Int): Pair<Bitmap, AndroidCanvas> {
         val safeW = width.coerceIn(16, 2048)
         val safeH = height.coerceIn(16, 2048)
-        val existing = scratchBitmap
+        val slot = scratchLocal.get()
+        val existing = slot.bitmap
         if (existing != null && !existing.isRecycled && existing.width >= safeW && existing.height >= safeH) {
-            val c = scratchCanvas ?: AndroidCanvas(existing).also { scratchCanvas = it }
+            val c = slot.canvas ?: AndroidCanvas(existing).also { slot.canvas = it }
             c.save()
             c.clipRect(0, 0, safeW, safeH)
             c.drawColor(AndroidColor.TRANSPARENT, PorterDuff.Mode.CLEAR)
@@ -172,8 +184,8 @@ object BrushTextureCache {
         }
         val bmp = Bitmap.createBitmap(max(safeW, 256), max(safeH, 256), Bitmap.Config.ARGB_8888)
         val c = AndroidCanvas(bmp)
-        scratchBitmap = bmp
-        scratchCanvas = c
+        slot.bitmap = bmp
+        slot.canvas = c
         return bmp to c
     }
 }
@@ -250,6 +262,7 @@ class AdaptiveStrokeFilter {
     private var lastSmoothX = 0f
     private var lastSmoothY = 0f
     private var smoothedVelocity = 0f
+    private var lastSmoothedPressure = 0.8f
 
     fun reset() {
         xFilter.reset()
@@ -258,6 +271,7 @@ class AdaptiveStrokeFilter {
         velocityFilter.reset()
         hasLastRaw = false
         smoothedVelocity = 0f
+        lastSmoothedPressure = 0.8f
     }
 
     fun filter(
@@ -294,6 +308,7 @@ class AdaptiveStrokeFilter {
             smoothedVelocity = rawVel.coerceIn(0f, 4.5f)
             lastSmoothX = x
             lastSmoothY = y
+            lastSmoothedPressure = shapedPressure
             return VlmStrokePoint(
                 x = x,
                 y = y,
@@ -317,6 +332,7 @@ class AdaptiveStrokeFilter {
         val sy = yFilter.filter(y, timeMs)
         lastSmoothX = sx
         lastSmoothY = sy
+        lastSmoothedPressure = smoothP
 
         return VlmStrokePoint(
             x = sx,
@@ -339,7 +355,7 @@ class AdaptiveStrokeFilter {
         return VlmStrokePoint(
             x = lastRawX + dx * 0.45f * lead,
             y = lastRawY + dy * 0.45f * lead,
-            pressure = 0.8f,
+            pressure = lastSmoothedPressure,
             timeMs = lastRawTimeMs + horizonMs.toLong()
         )
     }
@@ -488,10 +504,33 @@ private fun buildVariableWidthRibbonPath(
     }
 
     return AndroidPath().apply {
+        val last = n - 1
+        // Smooth semicircular start cap
+        val startCx = samples[0].x * sx
+        val startCy = samples[0].y * sy
+        val startDx = leftX[0] - startCx
+        val startDy = leftY[0] - startCy
+        val startAng = atan2(startDy.toDouble(), startDx.toDouble()).toFloat()
+        val startR = hypot(startDx, startDy)
         moveTo(leftX[0], leftY[0])
         for (i in 1 until n) lineTo(leftX[i], leftY[i])
-        // Clean round end cap
-        for (i in n - 1 downTo 0) lineTo(rightX[i], rightY[i])
+        // Smooth semicircular end cap
+        val endCx = samples[last].x * sx
+        val endCy = samples[last].y * sy
+        val endDx = leftX[last] - endCx
+        val endDy = leftY[last] - endCy
+        val endAng = atan2(endDy.toDouble(), endDx.toDouble()).toFloat()
+        val endR = hypot(endDx, endDy)
+        val capSteps = 5
+        for (s in 1 until capSteps) {
+            val a = endAng - (PI.toFloat() * s / capSteps)
+            lineTo(endCx + cos(a) * endR, endCy + sin(a) * endR)
+        }
+        for (i in last downTo 0) lineTo(rightX[i], rightY[i])
+        for (s in 1 until capSteps) {
+            val a = startAng + PI.toFloat() + (PI.toFloat() * s / capSteps)
+            lineTo(startCx + cos(a) * startR, startCy + sin(a) * startR)
+        }
         close()
     }
 }
@@ -518,7 +557,9 @@ private fun buildCalligraphyRibbonPath(
 
     for (i in 0 until n) {
         val p = samples[i]
-        val halfNib = (baseW * (0.68f + 0.44f * p.pressure.coerceIn(0.22f, 1.2f))).coerceAtLeast(1.2f)
+        val tiltMag = hypot(p.tiltX, p.tiltY).coerceIn(0f, 1.2f)
+        val tiltFactor = 1f + tiltMag * 0.28f
+        val halfNib = (baseW * (0.68f + 0.44f * p.pressure.coerceIn(0.22f, 1.2f)) * tiltFactor).coerceAtLeast(1.2f)
         val cx = p.x * sx
         val cy = p.y * sy
         leftX[i] = cx + ux * halfNib
@@ -535,14 +576,78 @@ private fun buildCalligraphyRibbonPath(
     }
 }
 
-private val sharedFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.FILL
+/**
+ * Draws one bristle streak inside a variable-width ribbon: the streak follows the stroke
+ * tangent, is shifted sideways by [offsetFactor] of the local half-width, and occupies
+ * [widthFactor] of that half-width. Used by the realistic Brush pen for dry-brush texture.
+ */
+private fun buildBristleStreakPath(
+    samples: List<DenseSample>,
+    sx: Float,
+    sy: Float,
+    offsetFactor: Float,
+    widthFactor: Float,
+    halfWidthAt: (index: Int, sample: DenseSample) -> Float
+): AndroidPath {
+    val n = samples.size
+    val leftX = FloatArray(n)
+    val leftY = FloatArray(n)
+    val rightX = FloatArray(n)
+    val rightY = FloatArray(n)
+    var prevNx = 0f
+    var prevNy = -1f
+    for (i in 0 until n) {
+        val p = samples[i]
+        val prev = samples[max(0, i - 1)]
+        val next = samples[min(n - 1, i + 1)]
+        val dx = (next.x - prev.x) * sx
+        val dy = (next.y - prev.y) * sy
+        val len = hypot(dx, dy)
+        val nx: Float
+        val ny: Float
+        if (len > 0.001f) {
+            nx = -dy / len
+            ny = dx / len
+            prevNx = nx
+            prevNy = ny
+        } else {
+            nx = prevNx
+            ny = prevNy
+        }
+        val hw = halfWidthAt(i, p).coerceAtLeast(0.45f)
+        val cx = p.x * sx + nx * (hw * offsetFactor)
+        val cy = p.y * sy + ny * (hw * offsetFactor)
+        val streakHalf = max(0.30f, hw * widthFactor)
+        leftX[i] = cx + nx * streakHalf
+        leftY[i] = cy + ny * streakHalf
+        rightX[i] = cx - nx * streakHalf
+        rightY[i] = cy - ny * streakHalf
+    }
+    return AndroidPath().apply {
+        moveTo(leftX[0], leftY[0])
+        for (i in 1 until n) lineTo(leftX[i], leftY[i])
+        for (i in n - 1 downTo 0) lineTo(rightX[i], rightY[i])
+        close()
+    }
 }
 
-private val sharedStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.STROKE
-    strokeJoin = Paint.Join.ROUND
-    strokeCap = Paint.Cap.ROUND
+private fun scaledAlpha(baseAlpha: Float, alphaMul: Float): Int =
+    (baseAlpha * alphaMul).toInt().coerceIn(1, 255)
+
+// Per-thread paints: dry tile baking, live rendering and background thumbnail rendering
+// run on different threads, so shared mutable Paint instances would cause visual glitches.
+private val fillPaintLocal = object : ThreadLocal<Paint>() {
+    override fun initialValue(): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+}
+
+private val strokePaintLocal = object : ThreadLocal<Paint>() {
+    override fun initialValue(): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
 }
 
 /**
@@ -574,6 +679,19 @@ fun drawStrokeToAndroidCanvas(
     val effectiveStyle = if (stroke.isHighlighter) VlmPenStyle.HIGHLIGHTER else stroke.penStyle
     val alphaMul = (layerOpacity * stroke.opacity).coerceIn(0.04f, 1f)
     val baseW = (stroke.strokeWidth * sx).coerceAtLeast(1.1f)
+    val tipShape = stroke.tipShape
+    val fill = fillPaintLocal.get().apply {
+        shader = null
+        xfermode = null
+        pathEffect = null
+    }
+    val strokeP = strokePaintLocal.get().apply {
+        shader = null
+        xfermode = null
+        pathEffect = null
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
 
     val savedCount = if (offsetX != 0f || offsetY != 0f) {
         canvas.save().also { canvas.translate(offsetX, offsetY) }
@@ -585,46 +703,98 @@ fun drawStrokeToAndroidCanvas(
             val pt = pts[0]
             val cx = pt.x * sx
             val cy = pt.y * sy
+            val p = pt.pressure.coerceIn(0.2f, 1.25f)
             when (effectiveStyle) {
                 VlmPenStyle.CALLIGRAPHY -> {
-                    val nibW = baseW * (1.28f + 0.65f * pt.pressure.coerceIn(0.25f, 1.2f))
-                    val nibH = max(1.4f, baseW * 0.24f)
-                    canvas.save()
-                    canvas.rotate(-stroke.nibAngleDeg.coerceIn(0f, 90f), cx, cy)
-                    sharedFillPaint.color = baseArgb
-                    sharedFillPaint.alpha = (248 * alphaMul).toInt().coerceIn(1, 255)
-                    canvas.drawOval(RectF(cx - nibW * 0.5f, cy - nibH * 0.5f, cx + nibW * 0.5f, cy + nibH * 0.5f), sharedFillPaint)
-                    canvas.restore()
+                    if (tipShape == TipShape.ROUND) {
+                        val r = max(1.2f, baseW * 0.42f * (0.55f + 0.55f * p))
+                        fill.color = baseArgb
+                        fill.alpha = scaledAlpha(252f, alphaMul)
+                        canvas.drawCircle(cx, cy, r, fill)
+                    } else {
+                        val nibW = baseW * (1.28f + 0.65f * p)
+                        val nibH = max(1.4f, baseW * 0.26f)
+                        canvas.save()
+                        canvas.rotate(-stroke.nibAngleDeg.coerceIn(0f, 90f), cx, cy)
+                        fill.color = baseArgb
+                        fill.alpha = scaledAlpha(248f, alphaMul)
+                        canvas.drawOval(RectF(cx - nibW * 0.5f, cy - nibH * 0.5f, cx + nibW * 0.5f, cy + nibH * 0.5f), fill)
+                        canvas.restore()
+                    }
                 }
                 VlmPenStyle.PENCIL -> {
                     val dab = BrushTextureCache.getPencilDabBitmap(baseArgb)
-                    val d = max(4f, baseW * (1.05f + 0.45f * pt.pressure.coerceIn(0.2f, 1.2f)))
-                    sharedFillPaint.alpha = (180 * alphaMul).toInt().coerceIn(1, 255)
+                    val d = max(4f, baseW * (1.05f + 0.45f * p))
+                    fill.alpha = scaledAlpha(180f, alphaMul)
                     canvas.drawBitmap(
                         dab,
                         null,
                         RectF(cx - d * 0.5f, cy - d * 0.5f, cx + d * 0.5f, cy + d * 0.5f),
-                        sharedFillPaint
+                        fill
                     )
                 }
                 VlmPenStyle.MAGIC -> {
-                    sharedFillPaint.color = baseArgb
-                    sharedFillPaint.alpha = (64 * alphaMul).toInt()
-                    canvas.drawCircle(cx, cy, baseW * 1.45f, sharedFillPaint)
-                    sharedFillPaint.color = AndroidColor.WHITE
-                    sharedFillPaint.alpha = (238 * alphaMul).toInt()
-                    canvas.drawCircle(cx, cy, max(1.5f, baseW * 0.4f), sharedFillPaint)
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(64f, alphaMul)
+                    canvas.drawCircle(cx, cy, baseW * 1.45f, fill)
+                    fill.color = AndroidColor.WHITE
+                    fill.alpha = scaledAlpha(238f, alphaMul)
+                    canvas.drawCircle(cx, cy, max(1.5f, baseW * 0.4f), fill)
                 }
                 VlmPenStyle.HIGHLIGHTER -> {
-                    sharedFillPaint.color = baseArgb
-                    sharedFillPaint.alpha = (92 * alphaMul).toInt().coerceIn(1, 255)
-                    canvas.drawCircle(cx, cy, baseW * 0.54f, sharedFillPaint)
+                    fill.color = baseArgb
+                    if (tipShape == TipShape.CHISEL) {
+                        val nibW = baseW * 1.08f
+                        val nibH = baseW * 0.92f
+                        canvas.save()
+                        canvas.rotate(-stroke.nibAngleDeg.coerceIn(0f, 90f), cx, cy)
+                        fill.alpha = scaledAlpha(255f, alphaMul * 0.42f)
+                        canvas.drawOval(RectF(cx - nibW * 0.5f, cy - nibH * 0.5f, cx + nibW * 0.5f, cy + nibH * 0.5f), fill)
+                        canvas.restore()
+                    } else {
+                        fill.alpha = scaledAlpha(92f, alphaMul)
+                        canvas.drawCircle(cx, cy, baseW * 0.54f, fill)
+                    }
+                }
+                VlmPenStyle.MARKER -> {
+                    fill.color = baseArgb
+                    if (tipShape == TipShape.CHISEL) {
+                        val nibW = baseW * 1.12f
+                        val nibH = baseW * 0.72f
+                        canvas.save()
+                        canvas.rotate(-stroke.nibAngleDeg.coerceIn(0f, 90f), cx, cy)
+                        fill.alpha = scaledAlpha(224f, alphaMul)
+                        canvas.drawOval(RectF(cx - nibW * 0.5f, cy - nibH * 0.5f, cx + nibW * 0.5f, cy + nibH * 0.5f), fill)
+                        canvas.restore()
+                    } else {
+                        val r = max(1.4f, baseW * 0.48f * (0.62f + 0.50f * p))
+                        fill.alpha = scaledAlpha(216f, alphaMul)
+                        canvas.drawCircle(cx, cy, r, fill)
+                    }
+                }
+                VlmPenStyle.BRUSH -> {
+                    val r = max(1.6f, baseW * 0.84f * (0.48f + 0.52f * p))
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(78f, alphaMul)
+                    canvas.drawCircle(cx, cy, r * 1.12f, fill)
+                    fill.alpha = scaledAlpha(206f, alphaMul)
+                    canvas.drawCircle(cx, cy, r, fill)
+                    if (tipShape == TipShape.TAPERED) {
+                        fill.alpha = scaledAlpha(120f, alphaMul)
+                        canvas.drawCircle(cx, cy, r * 0.45f, fill)
+                    }
+                }
+                VlmPenStyle.FOUNTAIN -> {
+                    val r = max(1.0f, baseW * 0.50f * (0.34f + 0.74f * p))
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(238f, alphaMul)
+                    canvas.drawCircle(cx, cy, r, fill)
                 }
                 else -> {
-                    val r = max(1.1f, baseW * 0.5f * (0.55f + 0.55f * pt.pressure.coerceIn(0.2f, 1.2f)))
-                    sharedFillPaint.color = baseArgb
-                    sharedFillPaint.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
-                    canvas.drawCircle(cx, cy, r, sharedFillPaint)
+                    val r = max(1.1f, baseW * 0.5f * (0.55f + 0.55f * p))
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(255f, alphaMul)
+                    canvas.drawCircle(cx, cy, r, fill)
                 }
             }
             return
@@ -632,89 +802,181 @@ fun drawStrokeToAndroidCanvas(
 
         when (effectiveStyle) {
             VlmPenStyle.FOUNTAIN -> {
-                // Freenotes-matched expressive fountain pen: ultra-thin hairline flicks + lush swells + fine tapered tail!
-                val samples = buildSmoothSamples(pts, max(1.8f, stroke.strokeWidth * 0.36f))
+                // Expressive fountain pen: thin hairlines, pressure swells, fast flicks and a tapered lift-off.
+                val samples = buildSmoothSamples(pts, max(1.4f, stroke.strokeWidth * 0.26f))
                 val total = samples.size
-                val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
-                    val entryTaper = if (total > 6) (i / 3.5f).coerceIn(0.24f, 1f) else 1f
-                    val exitTaper = if (total > 8) ((total - 1 - i) / 7.5f).coerceIn(0.14f, 1f) else 1f
-                    val velFactor = (1.18f - (s.velocity / 1.85f).coerceIn(0f, 0.82f)).coerceIn(0.22f, 1.18f)
-                    val pNorm = s.pressure.coerceIn(0.15f, 1.3f)
-                    baseW * 0.58f * (0.20f + 1.18f * pNorm) * velFactor * min(entryTaper, exitTaper)
+                if (tipShape == TipShape.CHISEL) {
+                    val nibRibbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.72f, stroke.nibAngleDeg)
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(236f, alphaMul)
+                    canvas.drawPath(nibRibbon, fill)
+                    val feed = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.24f, stroke.nibAngleDeg)
+                    fill.alpha = scaledAlpha(96f, alphaMul)
+                    canvas.drawPath(feed, fill)
+                } else {
+                    fun fountainHalf(i: Int, s: DenseSample): Float {
+                        val pNorm = s.pressure.coerceIn(0.15f, 1.3f)
+                        val velFactor = (1.20f - (s.velocity / 1.8f).coerceIn(0f, 0.86f)).coerceIn(0.20f, 1.20f)
+                        val entryTaper = when (tipShape) {
+                            TipShape.TAPERED -> if (total > 5) (i / 5f).coerceIn(0.08f, 1f) else 1f
+                            TipShape.ROUND -> if (total > 4) (i / 2.4f).coerceIn(0.55f, 1f) else 1f
+                            TipShape.CHISEL -> 1f
+                        }
+                        val exitTaper = when (tipShape) {
+                            TipShape.TAPERED -> if (total > 6) ((total - 1 - i) / 8.5f).coerceIn(0.05f, 1f) else 1f
+                            TipShape.ROUND -> if (total > 4) ((total - 1 - i) / 2.8f).coerceIn(0.45f, 1f) else 1f
+                            TipShape.CHISEL -> 1f
+                        }
+                        baseW * 0.55f * (0.22f + 1.02f * pNorm) * velFactor * min(entryTaper, exitTaper)
+                    }
+                    val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> fountainHalf(i, s) }
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(226f, alphaMul)
+                    canvas.drawPath(ribbon, fill)
+                    // Slightly denser wet ink core for a rich ink-shading edge.
+                    val core = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> fountainHalf(i, s) * 0.48f }
+                    fill.alpha = scaledAlpha(104f, alphaMul)
+                    canvas.drawPath(core, fill)
+                    // Subtle ink pooling dot where writing slows/stops like real fountain ink on paper.
+                    val endPt = samples.last()
+                    if (endPt.velocity < 0.28f) {
+                        val poolR = fountainHalf(total - 1, endPt) * 1.16f
+                        fill.alpha = scaledAlpha(52f, alphaMul)
+                        canvas.drawCircle(endPt.x * sx, endPt.y * sy, max(1.0f, poolR), fill)
+                    }
                 }
-                sharedFillPaint.color = baseArgb
-                sharedFillPaint.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
-                sharedFillPaint.shader = null
-                canvas.drawPath(ribbon, sharedFillPaint)
-                val first = samples.first()
-                val last = samples.last()
-                canvas.drawCircle(first.x * sx, first.y * sy, max(0.6f, baseW * 0.14f), sharedFillPaint)
-                canvas.drawCircle(last.x * sx, last.y * sy, max(0.5f, baseW * 0.10f), sharedFillPaint)
             }
 
             VlmPenStyle.CALLIGRAPHY -> {
-                // Sharp chisel-nib contrast: thin hairline diagonals, bold vertical strokes
-                val samples = buildSmoothSamples(pts, max(1.6f, stroke.strokeWidth * 0.30f))
-                val ribbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.14f, stroke.nibAngleDeg)
-                sharedFillPaint.color = baseArgb
-                sharedFillPaint.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
-                sharedFillPaint.shader = null
-                canvas.drawPath(ribbon, sharedFillPaint)
-                val first = samples.first()
-                val last = samples.last()
-                val r = max(0.6f, baseW * 0.11f)
-                canvas.drawCircle(first.x * sx, first.y * sy, r, sharedFillPaint)
-                canvas.drawCircle(last.x * sx, last.y * sy, r, sharedFillPaint)
+                // True angled chisel nib with thin up-strokes and bold down-strokes; tip shape switches nib style.
+                val samples = buildSmoothSamples(pts, max(1.4f, stroke.strokeWidth * 0.26f))
+                val total = samples.size
+                when (tipShape) {
+                    TipShape.CHISEL -> {
+                        val nibRibbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.12f, stroke.nibAngleDeg)
+                        fill.color = baseArgb
+                        fill.alpha = scaledAlpha(250f, alphaMul)
+                        canvas.drawPath(nibRibbon, fill)
+                        val core = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.34f, stroke.nibAngleDeg)
+                        fill.alpha = scaledAlpha(86f, alphaMul)
+                        canvas.drawPath(core, fill)
+                    }
+                    TipShape.ROUND -> {
+                        val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { _, s ->
+                            val pNorm = s.pressure.coerceIn(0.22f, 1.25f)
+                            baseW * 0.52f * (0.62f + 0.46f * pNorm)
+                        }
+                        fill.color = baseArgb
+                        fill.alpha = scaledAlpha(248f, alphaMul)
+                        canvas.drawPath(ribbon, fill)
+                    }
+                    TipShape.TAPERED -> {
+                        val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
+                            val pNorm = s.pressure.coerceIn(0.22f, 1.25f)
+                            val entry = if (total > 5) (i / 5f).coerceIn(0.12f, 1f) else 1f
+                            val exit = if (total > 6) ((total - 1 - i) / 7f).coerceIn(0.08f, 1f) else 1f
+                            baseW * 0.80f * (0.26f + 0.98f * pNorm) * min(entry, exit)
+                        }
+                        fill.color = baseArgb
+                        fill.alpha = scaledAlpha(248f, alphaMul)
+                        canvas.drawPath(ribbon, fill)
+                    }
+                }
             }
 
             VlmPenStyle.BRUSH -> {
-                // Broad wet organic brush with expressive pressure & soft feathered edges (Freenotes "no shut!" feel)
-                val samples = buildSmoothSamples(pts, max(1.8f, stroke.strokeWidth * 0.36f))
+                // Layered wet-brush renderer: soft bleed, body wash, dense core and individual bristle streaks.
+                val samples = buildSmoothSamples(pts, max(1.4f, stroke.strokeWidth * 0.26f))
                 val total = samples.size
-                val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
-                    val velScale = (1.22f - (s.velocity * 0.38f).coerceIn(0f, 0.58f))
-                    val tStart = if (total > 6) (i / 4f).coerceIn(0.32f, 1f) else 1f
-                    val tEnd = if (total > 6) ((total - 1 - i) / 5.5f).coerceIn(0.20f, 1f) else 1f
-                    baseW * 0.92f * s.pressure.coerceIn(0.32f, 1.45f) * velScale * min(tStart, tEnd)
+                fun brushHalf(i: Int, s: DenseSample): Float {
+                    val p = s.pressure.coerceIn(0.20f, 1.32f)
+                    val velScale = (1.24f - (s.velocity * 0.42f).coerceIn(0f, 0.66f)).coerceIn(0.48f, 1.24f)
+                    val tStart = if (total > 5) (i / 4.5f).coerceIn(0.28f, 1f) else 1f
+                    val tEnd = if (total > 5) ((total - 1 - i) / 6.5f).coerceIn(0.16f, 1f) else 1f
+                    val edgeTaper = if (tipShape == TipShape.TAPERED) {
+                        min((i / 5f).coerceIn(0.10f, 1f), ((total - 1 - i) / 8f).coerceIn(0.05f, 1f))
+                    } else {
+                        1f
+                    }
+                    baseW * 0.82f * (0.24f + 0.92f * p) * velScale * min(tStart, tEnd) * edgeTaper
                 }
-                // Soft outer bleed pass for realistic wet watercolor/marker rim
-                sharedFillPaint.color = baseArgb
-                sharedFillPaint.alpha = (46 * alphaMul).toInt().coerceIn(1, 255)
-                sharedFillPaint.shader = null
-                canvas.drawPath(ribbon, sharedFillPaint)
-                sharedStrokePaint.color = baseArgb
-                sharedStrokePaint.alpha = (54 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = max(1.2f, baseW * 0.24f)
-                sharedStrokePaint.pathEffect = null
-                sharedStrokePaint.xfermode = null
-                canvas.drawPath(ribbon, sharedStrokePaint)
-                sharedFillPaint.alpha = (232 * alphaMul).toInt().coerceIn(1, 255)
-                canvas.drawPath(ribbon, sharedFillPaint)
+                if (tipShape == TipShape.CHISEL) {
+                    val outer = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.02f, stroke.nibAngleDeg)
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(66f, alphaMul)
+                    canvas.drawPath(outer, fill)
+                    val body = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.78f, stroke.nibAngleDeg)
+                    fill.alpha = scaledAlpha(184f, alphaMul)
+                    canvas.drawPath(body, fill)
+                    val core = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.38f, stroke.nibAngleDeg)
+                    fill.alpha = scaledAlpha(82f, alphaMul)
+                    canvas.drawPath(core, fill)
+                } else {
+                    val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> brushHalf(i, s) }
+                    fill.color = baseArgb
+                    // 1. Feathered wet bleed outside the body.
+                    fill.alpha = scaledAlpha(44f, alphaMul)
+                    canvas.drawPath(ribbon, fill)
+                    // 2. Semi-translucent body wash.
+                    fill.alpha = scaledAlpha(176f, alphaMul)
+                    canvas.drawPath(ribbon, fill)
+                    // 3. Denser pressure core.
+                    val core = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> brushHalf(i, s) * 0.70f }
+                    fill.alpha = scaledAlpha(64f, alphaMul)
+                    canvas.drawPath(core, fill)
+                    // 4. Dry bristle splits that follow the stroke and slightly fade with speed.
+                    val offsets = floatArrayOf(-0.78f, -0.52f, -0.25f, 0.04f, 0.31f, 0.56f, 0.80f)
+                    val widths = floatArrayOf(0.10f, 0.13f, 0.09f, 0.16f, 0.09f, 0.12f, 0.10f)
+                    val streakAlphas = floatArrayOf(54f, 78f, 62f, 42f, 60f, 82f, 52f)
+                    for (k in offsets.indices) {
+                        val streak = buildBristleStreakPath(samples, sx, sy, offsets[k], widths[k]) { i, s -> brushHalf(i, s) }
+                        val dryFade = (1f - (samples[k * samples.size / offsets.size].velocity * 0.10f).coerceIn(0f, 0.35f))
+                        fill.alpha = scaledAlpha(streakAlphas[k] * dryFade, alphaMul)
+                        canvas.drawPath(streak, fill)
+                    }
+                }
             }
 
             VlmPenStyle.BALLPOINT -> {
-                // Razor-sharp dense uniform gel/ballpoint ink (faithful raw polyline, zero curve bloat!)
-                sharedStrokePaint.color = baseArgb
-                sharedStrokePaint.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = baseW
-                sharedStrokePaint.strokeCap = Paint.Cap.ROUND
-                sharedStrokePaint.strokeJoin = Paint.Join.ROUND
-                sharedStrokePaint.pathEffect = null
-                sharedStrokePaint.xfermode = null
-                val path = AndroidPath().apply {
-                    moveTo(pts[0].x * sx, pts[0].y * sy)
-                    for (i in 1 until pts.size) {
-                        lineTo(pts[i].x * sx, pts[i].y * sy)
+                // Crisp dense ballpoint ink with subtle pressure response and clean start/stop tapers.
+                val samples = buildSmoothSamples(pts, max(1.15f, stroke.strokeWidth * 0.26f))
+                val total = samples.size
+                if (tipShape == TipShape.CHISEL) {
+                    val nibRibbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.62f, stroke.nibAngleDeg)
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(252f, alphaMul)
+                    canvas.drawPath(nibRibbon, fill)
+                } else {
+                    val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
+                        val pNorm = s.pressure.coerceIn(0.25f, 1.2f)
+                        val entry = if (total > 4) ((i + 1) / 2.5f).coerceIn(0.62f, 1f) else 1f
+                        val exit = if (total > 4) ((total - i) / 2.5f).coerceIn(0.50f, 1f) else 1f
+                        val tipTaper = if (tipShape == TipShape.TAPERED) {
+                            min((i / 4f).coerceIn(0.22f, 1f), ((total - 1 - i) / 5f).coerceIn(0.16f, 1f))
+                        } else {
+                            1f
+                        }
+                        baseW * 0.50f * (0.78f + 0.30f * pNorm) * min(entry, exit) * tipTaper
                     }
+                    fill.color = baseArgb
+                    fill.alpha = scaledAlpha(252f, alphaMul)
+                    canvas.drawPath(ribbon, fill)
                 }
-                canvas.drawPath(path, sharedStrokePaint)
             }
 
             VlmPenStyle.PENCIL -> {
-                // Vibrant grainy crayon/charcoal texture with fuzzy organic edge bleed (matches Freenotes orange "Hi"!)
+                // Grainy graphite/crayon with pressure-sensitive core, tapered ends and paper-tooth masking.
                 val dab = BrushTextureCache.getPencilDabBitmap(baseArgb)
                 val spacing = max(1.4f, stroke.strokeWidth * 0.22f)
                 val samples = buildSmoothSamples(pts, spacing)
+                val total = samples.size
+                fun pencilTipScale(i: Int): Float = when (tipShape) {
+                    TipShape.ROUND -> 1f
+                    TipShape.CHISEL -> 1f
+                    TipShape.TAPERED -> if (total > 5) {
+                        min((i / 4.5f).coerceIn(0.22f, 1f), ((total - 1 - i) / 6f).coerceIn(0.16f, 1f))
+                    } else 1f
+                }
                 val bounds = computeStrokeBounds(stroke, pad = stroke.strokeWidth * 3.0f + 22f)
                 val layerL = (bounds.left * sx).coerceAtLeast(-24f)
                 val layerT = (bounds.top * sy).coerceAtLeast(-24f)
@@ -730,32 +992,42 @@ fun drawStrokeToAndroidCanvas(
                     val tiltBoost = if (isShading) 1f + (tiltMag - 20f) / 38f else 1f
                     val jitterX = (((i * 73) % 19) - 9) * 0.08f * baseW
                     val jitterY = (((i * 41) % 17) - 8) * 0.08f * baseW
-                    val diameter = max(4.2f, baseW * (1.28f + 0.55f * p.pressure.coerceIn(0.3f, 1.25f)) * tiltBoost)
-                    val alpha = ((0.52f + 0.42f * p.pressure.coerceIn(0.25f, 1f)).coerceIn(0.42f, 0.96f) * alphaMul * 255f).toInt()
+                    val tipScale = pencilTipScale(i)
+                    val diameter = max(3.2f, baseW * (1.26f + 0.50f * p.pressure.coerceIn(0.3f, 1.25f)) * tiltBoost * tipScale)
+                    val speedFade = 1f - (p.velocity * 0.10f).coerceIn(0f, 0.35f)
+                    val alpha = ((0.52f + 0.42f * p.pressure.coerceIn(0.25f, 1f)).coerceIn(0.42f, 0.96f) * speedFade * alphaMul * 255f).toInt()
                     dabPaint.alpha = alpha.coerceIn(1, 255)
                     val cx = p.x * sx + jitterX
                     val cy = p.y * sy + jitterY
-                    val rotDeg = if (isShading) {
-                        Math.toDegrees(atan2(p.tiltY.toDouble(), p.tiltX.toDouble())).toFloat()
-                    } else {
-                        ((i * 57.3f) % 360f)
+                    val isChiselDab = tipShape == TipShape.CHISEL && !isShading
+                    val rotDeg = when {
+                        isShading -> Math.toDegrees(atan2(p.tiltY.toDouble(), p.tiltX.toDouble())).toFloat()
+                        isChiselDab -> -stroke.nibAngleDeg.coerceIn(0f, 90f)
+                        else -> ((i * 57.3f) % 360f)
                     }
-                    val dw = if (isShading) diameter * 1.55f else diameter
-                    val dh = if (isShading) diameter * 0.84f else diameter
+                    val dw = when {
+                        isShading -> diameter * 1.55f
+                        isChiselDab -> diameter * 1.30f
+                        else -> diameter
+                    }
+                    val dh = when {
+                        isShading -> diameter * 0.84f
+                        isChiselDab -> diameter * 0.68f
+                        else -> diameter
+                    }
                     canvas.save()
                     canvas.rotate(rotDeg, cx, cy)
                     canvas.drawBitmap(dab, null, RectF(cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f), dabPaint)
                     canvas.restore()
                 }
-                // Soft saturated core pass so strokes feel vivid & bold rather than faint grey
-                sharedStrokePaint.color = baseArgb
-                sharedStrokePaint.alpha = (178 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = max(2f, baseW * 0.72f)
-                sharedStrokePaint.strokeCap = Paint.Cap.ROUND
-                sharedStrokePaint.strokeJoin = Paint.Join.ROUND
-                sharedStrokePaint.pathEffect = null
-                sharedStrokePaint.xfermode = null
-                canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), sharedStrokePaint)
+                // Pressure-sensitive graphite core (replaces uniform line so taper is visible).
+                val corePath = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
+                    val p = s.pressure.coerceIn(0.28f, 1.15f)
+                    baseW * 0.35f * (0.50f + 0.50f * p) * pencilTipScale(i)
+                }
+                fill.color = baseArgb
+                fill.alpha = scaledAlpha(150f, alphaMul)
+                canvas.drawPath(corePath, fill)
 
                 // Mask gently through paper-grain tile via DST_IN for real toothy chalk edges
                 val grainPaint = Paint().apply {
@@ -768,32 +1040,95 @@ fun drawStrokeToAndroidCanvas(
             }
 
             VlmPenStyle.HIGHLIGHTER, VlmPenStyle.MARKER -> {
-                // Draw entire stroke at alpha = 1.0 onto temporary scratch layer, composite ONCE
-                // at translucent alpha so overlapping curves NEVER form dark rings!
+                // Draw entire stroke at alpha = 1.0 onto a thread-local scratch layer, then composite
+                // ONCE at translucent alpha so overlaps never create dark rings.
                 val isHL = effectiveStyle == VlmPenStyle.HIGHLIGHTER
                 val targetAlpha = if (isHL) {
                     (if (isDarkPaper) 0.34f else 0.35f) * alphaMul
                 } else {
                     0.82f * alphaMul
                 }
-                val pad = stroke.strokeWidth * 2.2f + 16f
+                val pad = stroke.strokeWidth * 2.4f + 18f
                 val b = computeStrokeBounds(stroke, pad = pad)
-                val localL = (b.left * sx)
-                val localT = (b.top * sy)
+                val localL = b.left * sx
+                val localT = b.top * sy
                 val localW = ((b.width() * sx).toInt() + 8).coerceIn(16, 1800)
                 val localH = ((b.height() * sy).toInt() + 8).coerceIn(16, 1800)
 
+                val samples = buildSmoothSamples(pts, max(1.4f, stroke.strokeWidth * 0.28f))
+                val total = samples.size
                 val (scratchBmp, scratchC) = BrushTextureCache.acquireScratchCanvas(localW, localH)
                 scratchC.save()
                 scratchC.translate(-localL + 4f, -localT + 4f)
-                sharedStrokePaint.color = baseArgb or (0xFF shl 24)
-                sharedStrokePaint.alpha = 255 // FULL opacity on scratch layer!
-                sharedStrokePaint.strokeWidth = baseW * (if (isHL) 1.08f else 1.18f)
-                sharedStrokePaint.strokeCap = Paint.Cap.SQUARE
-                sharedStrokePaint.strokeJoin = Paint.Join.ROUND
-                sharedStrokePaint.pathEffect = null
-                sharedStrokePaint.xfermode = null
-                scratchC.drawPath(buildSmoothAndroidPath(pts, sx, sy), sharedStrokePaint)
+                fill.color = baseArgb or (0xFF shl 24)
+                fill.alpha = 255 // FULL opacity on scratch layer!
+                fill.shader = null
+                fill.xfermode = null
+                fill.pathEffect = null
+                strokeP.color = baseArgb or (0xFF shl 24)
+                strokeP.alpha = 255
+                strokeP.pathEffect = null
+                strokeP.xfermode = null
+                strokeP.strokeCap = Paint.Cap.SQUARE
+                strokeP.strokeJoin = Paint.Join.ROUND
+
+                if (isHL) {
+                    when (tipShape) {
+                        TipShape.CHISEL -> {
+                            // Chisel highlighter: flat angled tip matching the nib angle (width kept equivalent to size*3.4).
+                            val ribbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.54f, stroke.nibAngleDeg)
+                            scratchC.drawPath(ribbon, fill)
+                        }
+                        TipShape.ROUND, TipShape.TAPERED -> {
+                            val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
+                                val p = s.pressure.coerceIn(0.3f, 1.2f)
+                                val taper = if (tipShape == TipShape.TAPERED && total > 5) {
+                                    min((i / 4f).coerceIn(0.18f, 1f), ((total - 1 - i) / 5f).coerceIn(0.12f, 1f))
+                                } else 1f
+                                baseW * 0.53f * (0.84f + 0.22f * p) * taper
+                            }
+                            scratchC.drawPath(ribbon, fill)
+                            if (tipShape == TipShape.ROUND) {
+                                val f = samples.first()
+                                val l = samples.last()
+                                val r = baseW * 0.53f
+                                scratchC.drawCircle(f.x * sx, f.y * sy, r, fill)
+                                scratchC.drawCircle(l.x * sx, l.y * sy, r, fill)
+                            }
+                        }
+                    }
+                } else {
+                    when (tipShape) {
+                        TipShape.CHISEL -> {
+                            // Angled chisel marker: broad diagonal body with crisp edges.
+                            val ribbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.54f, stroke.nibAngleDeg)
+                            scratchC.drawPath(ribbon, fill)
+                        }
+                        TipShape.ROUND -> {
+                            val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { _, s ->
+                                val p = s.pressure.coerceIn(0.3f, 1.2f)
+                                baseW * 0.50f * (0.74f + 0.28f * p)
+                            }
+                            scratchC.drawPath(ribbon, fill)
+                            val f = samples.first()
+                            val l = samples.last()
+                            val rF = baseW * 0.50f * (0.74f + 0.28f * f.pressure.coerceIn(0.3f, 1.2f))
+                            val rL = baseW * 0.50f * (0.74f + 0.28f * l.pressure.coerceIn(0.3f, 1.2f))
+                            scratchC.drawCircle(f.x * sx, f.y * sy, rF, fill)
+                            scratchC.drawCircle(l.x * sx, l.y * sy, rL, fill)
+                        }
+                        TipShape.TAPERED -> {
+                            val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
+                                val p = s.pressure.coerceIn(0.3f, 1.2f)
+                                val taper = if (total > 5) {
+                                    min((i / 4.5f).coerceIn(0.22f, 1f), ((total - 1 - i) / 5.5f).coerceIn(0.16f, 1f))
+                                } else 1f
+                                baseW * 0.52f * (0.46f + 0.64f * p) * taper
+                            }
+                            scratchC.drawPath(ribbon, fill)
+                        }
+                    }
+                }
                 scratchC.restore()
 
                 val compositePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -809,66 +1144,66 @@ fun drawStrokeToAndroidCanvas(
 
             VlmPenStyle.MAGIC -> {
                 val path = buildSmoothAndroidPath(pts, sx, sy)
-                sharedStrokePaint.pathEffect = null
-                sharedStrokePaint.xfermode = null
-                sharedStrokePaint.strokeCap = Paint.Cap.ROUND
-                sharedStrokePaint.strokeJoin = Paint.Join.ROUND
+                strokeP.pathEffect = null
+                strokeP.xfermode = null
+                strokeP.strokeCap = Paint.Cap.ROUND
+                strokeP.strokeJoin = Paint.Join.ROUND
 
-                sharedStrokePaint.color = baseArgb
-                sharedStrokePaint.alpha = (62 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = baseW * 2.35f
-                canvas.drawPath(path, sharedStrokePaint)
+                strokeP.color = baseArgb
+                strokeP.alpha = (62 * alphaMul).toInt().coerceIn(1, 255)
+                strokeP.strokeWidth = baseW * 2.35f
+                canvas.drawPath(path, strokeP)
 
-                sharedStrokePaint.alpha = (142 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = baseW * 1.45f
-                canvas.drawPath(path, sharedStrokePaint)
+                strokeP.alpha = (142 * alphaMul).toInt().coerceIn(1, 255)
+                strokeP.strokeWidth = baseW * 1.45f
+                canvas.drawPath(path, strokeP)
 
-                sharedStrokePaint.color = AndroidColor.WHITE
-                sharedStrokePaint.alpha = (238 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = max(1.4f, baseW * 0.42f)
-                canvas.drawPath(path, sharedStrokePaint)
+                strokeP.color = AndroidColor.WHITE
+                strokeP.alpha = (238 * alphaMul).toInt().coerceIn(1, 255)
+                strokeP.strokeWidth = max(1.4f, baseW * 0.42f)
+                canvas.drawPath(path, strokeP)
             }
 
             VlmPenStyle.DASHED -> {
-                sharedStrokePaint.color = baseArgb
-                sharedStrokePaint.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = baseW
-                sharedStrokePaint.strokeCap = Paint.Cap.ROUND
-                sharedStrokePaint.strokeJoin = Paint.Join.ROUND
-                sharedStrokePaint.pathEffect = DashPathEffect(floatArrayOf(baseW * 2.5f, baseW * 1.7f), 0f)
-                sharedStrokePaint.xfermode = null
-                canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), sharedStrokePaint)
-                sharedStrokePaint.pathEffect = null
+                strokeP.color = baseArgb
+                strokeP.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
+                strokeP.strokeWidth = baseW
+                strokeP.strokeCap = Paint.Cap.ROUND
+                strokeP.strokeJoin = Paint.Join.ROUND
+                strokeP.pathEffect = DashPathEffect(floatArrayOf(baseW * 2.5f, baseW * 1.7f), 0f)
+                strokeP.xfermode = null
+                canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), strokeP)
+                strokeP.pathEffect = null
             }
 
             VlmPenStyle.DOTTED -> {
-                sharedStrokePaint.color = baseArgb
-                sharedStrokePaint.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
-                sharedStrokePaint.strokeWidth = baseW
-                sharedStrokePaint.strokeCap = Paint.Cap.ROUND
-                sharedStrokePaint.strokeJoin = Paint.Join.ROUND
-                sharedStrokePaint.pathEffect = DashPathEffect(floatArrayOf(0.2f, baseW * 2.0f), 0f)
-                sharedStrokePaint.xfermode = null
-                canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), sharedStrokePaint)
-                sharedStrokePaint.pathEffect = null
+                strokeP.color = baseArgb
+                strokeP.alpha = (255 * alphaMul).toInt().coerceIn(1, 255)
+                strokeP.strokeWidth = baseW
+                strokeP.strokeCap = Paint.Cap.ROUND
+                strokeP.strokeJoin = Paint.Join.ROUND
+                strokeP.pathEffect = DashPathEffect(floatArrayOf(0.2f, baseW * 2.0f), 0f)
+                strokeP.xfermode = null
+                canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), strokeP)
+                strokeP.pathEffect = null
             }
         }
 
         if (isSelected) {
-            sharedStrokePaint.color = AccentSagePrimary.toArgb()
-            sharedStrokePaint.alpha = 128
-            sharedStrokePaint.strokeWidth = baseW + 7f * sx
-            sharedStrokePaint.strokeCap = Paint.Cap.ROUND
-            sharedStrokePaint.pathEffect = null
-            canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), sharedStrokePaint)
+            strokeP.color = AccentSagePrimary.toArgb()
+            strokeP.alpha = 128
+            strokeP.strokeWidth = baseW + 7f * sx
+            strokeP.strokeCap = Paint.Cap.ROUND
+            strokeP.pathEffect = null
+            canvas.drawPath(buildSmoothAndroidPath(pts, sx, sy), strokeP)
         }
 
         if (stroke.audioRefId != null) {
             val start = pts.first()
-            sharedFillPaint.color = AccentTerracottaPrimary.toArgb()
-            sharedFillPaint.alpha = (230 * alphaMul).toInt().coerceIn(1, 255)
-            sharedFillPaint.shader = null
-            canvas.drawCircle(start.x * sx, start.y * sy, (3.8f * sx).coerceAtLeast(3f), sharedFillPaint)
+            fill.color = AccentTerracottaPrimary.toArgb()
+            fill.alpha = (230 * alphaMul).toInt().coerceIn(1, 255)
+            fill.shader = null
+            canvas.drawCircle(start.x * sx, start.y * sy, (3.8f * sx).coerceAtLeast(3f), fill)
         }
     } finally {
         if (savedCount >= 0) canvas.restoreToCount(savedCount)
@@ -941,6 +1276,17 @@ fun DrawScope.drawPageTemplateStyled(
         color = if (isDarkSheet) Color.White.copy(alpha = 0.02f) else Color(0xFF6B5A3E).copy(alpha = 0.016f),
         size = size
     )
+    // Tactile cotton/vellum paper grain texture so pages look like real stationery.
+    val grainAmount = (page.templateConfig?.paperGrain ?: 0.55f).coerceIn(0f, 1f)
+    if (grainAmount > 0.02f) {
+        drawIntoCanvas { canvas ->
+            val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = BrushTextureCache.getPaperGrainShader()
+                alpha = (if (isDarkSheet) 14f else 18f * grainAmount).toInt().coerceIn(0, 32)
+            }
+            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, grainPaint)
+        }
+    }
 
     val cfg = page.templateConfig ?: VlmTemplateConfig(
         spacingX = page.templateSpacing,

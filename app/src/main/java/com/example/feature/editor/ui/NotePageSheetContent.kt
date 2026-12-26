@@ -116,6 +116,7 @@ fun computeSelectionBounds(page: VlmPageJson, uiState: NoteEditorUiState): Rect?
             is VlmEmbed.AudioWaveform -> expand(e.x, e.y, e.x + e.width, e.y + 92f)
             is VlmEmbed.Model3dGlb -> expand(e.x, e.y, e.x + e.width, e.y + e.height)
             is VlmEmbed.WebClip -> expand(e.x, e.y, e.x + e.width, e.y + 72f)
+            is VlmEmbed.VideoEmbed -> expand(e.x, e.y, e.x + e.width, e.y + e.height)
             is VlmEmbed.Unknown -> Unit
         }
     }
@@ -166,7 +167,12 @@ fun NotePageSheetContent(
     onOpenWebClip: (url: String) -> Unit,
     onMoveWebClip: (id: String, dxPage: Float, dyPage: Float) -> Unit,
     onMoveGlb: (id: String, dxPage: Float, dyPage: Float) -> Unit,
+    onResizeGlb: (id: String, dxPage: Float, dyPage: Float) -> Unit = { _, _, _ -> },
     onInspectGlb: (VlmEmbed.Model3dGlb) -> Unit,
+    resolveVideoFile: (assetFile: String) -> java.io.File? = { null },
+    onMoveVideo: (id: String, dxPage: Float, dyPage: Float) -> Unit = { _, _, _ -> },
+    onResizeVideo: (id: String, dxPage: Float, dyPage: Float) -> Unit = { _, _, _ -> },
+    onDeleteVideo: (id: String) -> Unit = {},
     onMoveRuler: (dxPage: Float, dyPage: Float) -> Unit,
     onRotateRuler: (Float) -> Unit,
     onCloseRuler: () -> Unit,
@@ -631,8 +637,169 @@ fun NotePageSheetContent(
                         color = Color(0xFFF2F0EB),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 3.dp)
+                        modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(start = 6.dp, end = 24.dp, top = 3.dp, bottom = 3.dp)
                     )
+                    // Corner resize grip for 3D models
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(22.dp)
+                            .pointerInput(glb.id, sx, sy) {
+                                detectDragGestures(
+                                    onDragStart = { onObjectGestureActiveChanged(true) },
+                                    onDragEnd = { onObjectGestureActiveChanged(false) },
+                                    onDragCancel = { onObjectGestureActiveChanged(false) }
+                                ) { change, drag ->
+                                    change.consume()
+                                    onResizeGlb(glb.id, drag.x / sx, drag.y / sy)
+                                }
+                            },
+                        contentAlignment = Alignment.BottomEnd
+                    ) {
+                        Text("⤢", color = palette.sageActive, fontSize = 11.sp, modifier = Modifier.padding(end = 3.dp, bottom = 1.dp))
+                    }
+                }
+            }
+        }
+
+        // Layer 6b: Bounded Interactive Video Cards (drag, resize, delete & tap-to-play)
+        page.embeds.filterIsInstance<VlmEmbed.VideoEmbed>().forEach { vid ->
+            val selected = isActivePage && vid.id in uiState.selectedEmbedIds
+            val cardW = with(density) { (vid.width.coerceAtMost(page.width * 0.72f) * sx).toDp() }.coerceAtLeast(132.dp)
+            val cardH = with(density) { (vid.height.coerceAtMost(page.height * 0.52f) * sy).toDp() }.coerceAtLeast(92.dp)
+            val clampedX = vid.x.coerceIn(12f, (page.width - vid.width - 12f).coerceAtLeast(12f))
+            val clampedY = vid.y.coerceIn(12f, (page.height - vid.height - 12f).coerceAtLeast(12f))
+            val durationLabel = remember(vid.durationMs) {
+                val totalSec = (vid.durationMs / 1000L).coerceAtLeast(0L)
+                "%d:%02d".format(totalSec / 60L, totalSec % 60L)
+            }
+            var showPlayerDialog by androidx.compose.runtime.remember(vid.id) { androidx.compose.runtime.mutableStateOf(false) }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF101622).copy(alpha = 0.95f),
+                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) palette.sageActive else Color(0xFF60A5FA).copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .offset { IntOffset((clampedX * sx).roundToInt(), (clampedY * sy).roundToInt()) }
+                    .width(cardW)
+                    .height(cardH)
+                    .pointerInput(vid.id, sx, sy) {
+                        detectDragGestures(
+                            onDragStart = { onObjectGestureActiveChanged(true) },
+                            onDragEnd = { onObjectGestureActiveChanged(false) },
+                            onDragCancel = { onObjectGestureActiveChanged(false) }
+                        ) { change, drag ->
+                            change.consume()
+                            onMoveVideo(vid.id, drag.x / sx, drag.y / sy)
+                        }
+                    }
+                    .combinedClickable(
+                        onClick = { showPlayerDialog = true },
+                        onLongClick = { onSelectSingleEmbed(vid.id) }
+                    )
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Center play badge
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF3B82F6).copy(alpha = 0.88f),
+                        modifier = Modifier.align(Alignment.Center).size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("▶", color = Color.White, fontSize = 14.sp)
+                        }
+                    }
+                    // Top-right delete chip
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .clickable { onDeleteVideo(vid.id) }
+                    ) {
+                        Text("✕", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    // Bottom bar with title + duration + resize handle
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(start = 8.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = vid.title,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (vid.durationMs > 0L) {
+                            Text(
+                                text = durationLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily, fontSize = 9.sp),
+                                color = Color(0xFF93C5FD),
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                    }
+                    // Corner resize grip
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(22.dp)
+                            .pointerInput(vid.id, sx, sy) {
+                                detectDragGestures(
+                                    onDragStart = { onObjectGestureActiveChanged(true) },
+                                    onDragEnd = { onObjectGestureActiveChanged(false) },
+                                    onDragCancel = { onObjectGestureActiveChanged(false) }
+                                ) { change, drag ->
+                                    change.consume()
+                                    onResizeVideo(vid.id, drag.x / sx, drag.y / sy)
+                                }
+                            },
+                        contentAlignment = Alignment.BottomEnd
+                    ) {
+                        Text("⤢", color = Color(0xFF93C5FD), fontSize = 11.sp, modifier = Modifier.padding(end = 3.dp, bottom = 1.dp))
+                    }
+                }
+            }
+
+            if (showPlayerDialog) {
+                val videoFile = remember(vid.assetFile) { resolveVideoFile(vid.assetFile) }
+                androidx.compose.ui.window.Dialog(onDismissRequest = { showPlayerDialog = false }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0C1018),
+                        border = BorderStroke(1.dp, Color(0xFF60A5FA).copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text(vid.title, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Close", color = Color(0xFF93C5FD), modifier = Modifier.clickable { showPlayerDialog = false }.padding(6.dp))
+                            }
+                            if (videoFile != null && videoFile.exists()) {
+                                androidx.compose.ui.viewinterop.AndroidView(
+                                    factory = { ctx ->
+                                        android.widget.VideoView(ctx).apply {
+                                            val controller = android.widget.MediaController(ctx)
+                                            controller.setAnchorView(this)
+                                            setMediaController(controller)
+                                            setVideoPath(videoFile.absolutePath)
+                                            setOnPreparedListener { start() }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(260.dp)
+                                )
+                            } else {
+                                Text("Video file not found in package.", color = Color(0xFF94A3B8), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -673,7 +840,8 @@ fun NotePageSheetContent(
                     isHighlighter = liveInk.draftIsHighlighter,
                     penStyle = liveInk.draftStyle,
                     nibAngleDeg = liveInk.draftNibAngleDeg,
-                    opacity = liveInk.draftOpacity
+                    opacity = liveInk.draftOpacity,
+                    tipShape = liveInk.draftTipShape
                 )
                 drawRealisticStroke(draft, sx, sy, isDarkPaper = isDarkPaper)
 

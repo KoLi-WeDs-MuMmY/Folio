@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.settings.NoteFont
 
 val EditorialSerifFamily = FontFamily(
     Font(R.font.crimson_pro, FontWeight.Normal),
@@ -34,6 +35,38 @@ val LaunchWordmarkFamily = FontFamily(
     Font(R.font.fraunces, FontWeight.SemiBold),
     Font(R.font.fraunces, FontWeight.Bold)
 )
+
+val VellumDisplaySerifFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Medium),
+    Font(R.font.playfair_display, FontWeight.SemiBold),
+    Font(R.font.playfair_display, FontWeight.Bold)
+)
+
+val VellumRoundedSansFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+)
+
+val VellumCodeMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
+
+/** Maps a note's chosen font to a bundled font family. */
+fun NoteFont.toFontFamily(): FontFamily = when (this) {
+    NoteFont.SANS -> VellumSansFamily
+    NoteFont.SERIF -> EditorialSerifFamily
+    NoteFont.MONO -> VellumMonoFamily
+    NoteFont.PLAYFAIR -> VellumDisplaySerifFamily
+    NoteFont.JAKARTA -> VellumRoundedSansFamily
+    NoteFont.JETBRAINS -> VellumCodeMonoFamily
+    NoteFont.FRAUNCES -> LaunchWordmarkFamily
+}
 
 val VellumTypography = Typography(
     displayLarge = TextStyle(

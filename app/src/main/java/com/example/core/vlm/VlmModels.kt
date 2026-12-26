@@ -1,6 +1,8 @@
 package com.example.core.vlm
 
 import com.example.core.database.PageTemplate
+import com.example.core.settings.NoteFont
+import com.example.core.settings.TipShape
 import java.io.File
 
 enum class VlmBackgroundType {
@@ -13,6 +15,11 @@ enum class VlmLineStyle {
     SOLID,
     DASHED,
     DOTTED
+}
+
+enum class VlmCanvasMode {
+    PAGED,
+    INFINITE
 }
 
 enum class VlmBgFitMode {
@@ -37,7 +44,8 @@ data class VlmTemplateConfig(
     val accentEveryN: Int = 0,     // 0 = off; e.g. 5 = major line every 5 rows/cols
     val accentColorHex: String = "#5B7E6C",
     val bgFitMode: VlmBgFitMode = VlmBgFitMode.COVER,
-    val bgOpacity: Float = 1f
+    val bgOpacity: Float = 1f,
+    val paperGrain: Float = 0.55f
 )
 
 data class VlmStrokePoint(
@@ -115,7 +123,8 @@ data class VlmStroke(
     val opacity: Float = 1f,
     val groupId: String? = null,
     val audioRefId: String? = null,
-    val audioOffsetMs: Long? = null
+    val audioOffsetMs: Long? = null,
+    val tipShape: TipShape = TipShape.ROUND
 )
 
 data class VlmTapeMask(
@@ -185,6 +194,18 @@ sealed class VlmEmbed {
         val groupId: String? = null
     ) : VlmEmbed()
 
+    data class VideoEmbed(
+        override val id: String,
+        val assetFile: String,
+        val title: String = "Video",
+        val durationMs: Long = 0L,
+        val x: Float = 120f,
+        val y: Float = 220f,
+        val width: Float = 380f,
+        val height: Float = 240f,
+        val groupId: String? = null
+    ) : VlmEmbed()
+
     data class Unknown(
         override val id: String,
         val type: String,
@@ -210,7 +231,9 @@ data class VlmPageJson(
     val strokes: List<VlmStroke> = emptyList(),
     val textBoxes: List<VlmTextBox> = emptyList(),
     val tapeMasks: List<VlmTapeMask> = emptyList(),
-    val embeds: List<VlmEmbed> = emptyList()
+    val embeds: List<VlmEmbed> = emptyList(),
+    val canvasMode: VlmCanvasMode = VlmCanvasMode.PAGED,
+    val noteFont: NoteFont = NoteFont.SANS
 )
 
 data class VlmLazyHeader(

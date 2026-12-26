@@ -86,6 +86,8 @@ enum class IllustratedToolKind(val label: String, val shortcutHint: String) {
     MAGIC("Magic Pen", "M"),
     HIGHLIGHTER("Highlighter", "H"),
     MARKER("Marker", "K"),
+    DASHED("Dashed Pen", "D"),
+    DOTTED("Dotted Pen", "."),
     ERASER("Eraser", "E")
 }
 
@@ -173,16 +175,23 @@ fun FreenotesCompactToolButton(
 
     val scale by animateFloatAsState(
         targetValue = when {
-            selected -> 1.06f
-            hovered -> 1.08f
+            hovered && palette.isLiquidGlass -> 1.24f
+            selected && palette.isLiquidGlass -> 1.18f
+            selected -> 1.08f
+            hovered -> 1.12f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (palette.isLiquidGlass) com.example.ui.theme.LiquidMotion.expandSpring else spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "compact_tool_scale_$label"
     )
     val liftY by animateDpAsState(
-        targetValue = if (hovered || selected) (-2).dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        targetValue = when {
+            hovered && palette.isLiquidGlass -> (-6).dp
+            selected && palette.isLiquidGlass -> (-4).dp
+            hovered || selected -> (-3).dp
+            else -> 0.dp
+        },
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "compact_tool_lift_$label"
     )
 
@@ -262,8 +271,10 @@ fun IllustratedPenToolButton(
 
     val liftY by animateDpAsState(
         targetValue = when {
-            selected -> (-4).dp
-            hovered -> (-2).dp
+            hovered && palette.isLiquidGlass -> (-10).dp
+            selected && palette.isLiquidGlass -> (-8).dp
+            selected -> (-5).dp
+            hovered -> (-4).dp
             else -> 2.dp
         },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -271,11 +282,13 @@ fun IllustratedPenToolButton(
     )
     val scale by animateFloatAsState(
         targetValue = when {
-            selected -> 1.07f
-            hovered -> 1.05f
+            hovered && palette.isLiquidGlass -> 1.24f
+            selected && palette.isLiquidGlass -> 1.18f
+            selected -> 1.10f
+            hovered -> 1.11f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (palette.isLiquidGlass) com.example.ui.theme.LiquidMotion.expandSpring else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "pen_scale_${kind.name}"
     )
 
@@ -504,6 +517,39 @@ fun IllustratedPenToolButton(
                         Offset(cx - w * 0.31f, h * 0.40f), Size(w * 0.62f, h * 0.54f), CornerRadius(3.5f, 3.5f)
                     )
                     drawRoundRect(outlineStroke, Offset(cx - w * 0.31f, h * 0.40f), Size(w * 0.62f, h * 0.54f), CornerRadius(3.5f, 3.5f), style = Stroke(0.75f))
+                }
+
+                IllustratedToolKind.DASHED -> {
+                    val nib = Path().apply {
+                        moveTo(cx, 2.2f)
+                        lineTo(cx + w * 0.22f, h * 0.27f)
+                        lineTo(cx - w * 0.22f, h * 0.27f)
+                        close()
+                    }
+                    drawPath(nib, inkColor)
+                    drawPath(nib, outlineStroke, style = Stroke(0.75f, join = StrokeJoin.Round))
+                    drawRoundRect(
+                        Brush.horizontalGradient(listOf(barrelDark, barrelSpec, barrelMid, barrelDark)),
+                        Offset(cx - w * 0.25f, h * 0.27f), Size(w * 0.50f, h * 0.63f), CornerRadius(3f, 3f)
+                    )
+                    drawRoundRect(outlineStroke, Offset(cx - w * 0.25f, h * 0.27f), Size(w * 0.50f, h * 0.63f), CornerRadius(3f, 3f), style = Stroke(0.75f))
+                    drawLine(Color.White.copy(alpha = 0.78f), Offset(cx - w * 0.10f, h * 0.38f), Offset(cx - w * 0.10f, h * 0.48f), strokeWidth = 1.25f, cap = StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.78f), Offset(cx - w * 0.10f, h * 0.55f), Offset(cx - w * 0.10f, h * 0.65f), strokeWidth = 1.25f, cap = StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.78f), Offset(cx - w * 0.10f, h * 0.72f), Offset(cx - w * 0.10f, h * 0.82f), strokeWidth = 1.25f, cap = StrokeCap.Round)
+                }
+
+                IllustratedToolKind.DOTTED -> {
+                    drawCircle(inkColor, radius = w * 0.10f, center = Offset(cx, h * 0.08f))
+                    drawRoundRect(inkColor, Offset(cx - w * 0.22f, h * 0.13f), Size(w * 0.44f, h * 0.08f), CornerRadius(1.5f, 1.5f))
+                    drawRoundRect(
+                        Brush.horizontalGradient(listOf(inkColor.copy(alpha = 0.75f), inkColor, inkColor.copy(alpha = 0.75f))),
+                        Offset(cx - w * 0.25f, h * 0.21f), Size(w * 0.50f, h * 0.69f), CornerRadius(3f, 3f)
+                    )
+                    drawRoundRect(outlineStroke, Offset(cx - w * 0.25f, h * 0.21f), Size(w * 0.50f, h * 0.69f), CornerRadius(3f, 3f), style = Stroke(0.75f))
+                    drawCircle(Color.White.copy(alpha = 0.82f), radius = 1.25f, center = Offset(cx - w * 0.08f, h * 0.34f))
+                    drawCircle(Color.White.copy(alpha = 0.82f), radius = 1.25f, center = Offset(cx - w * 0.08f, h * 0.46f))
+                    drawCircle(Color.White.copy(alpha = 0.82f), radius = 1.25f, center = Offset(cx - w * 0.08f, h * 0.58f))
+                    drawCircle(Color.White.copy(alpha = 0.82f), radius = 1.25f, center = Offset(cx - w * 0.08f, h * 0.70f))
                 }
 
                 IllustratedToolKind.ERASER -> {
