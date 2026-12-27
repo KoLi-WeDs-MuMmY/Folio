@@ -488,12 +488,13 @@ class LibraryRepository(
         folderId: String?,
         template: PageTemplate,
         accentColorHex: String = "#5B7E6C",
-        tags: List<String> = listOf("note")
+        tags: List<String> = listOf("note"),
+        canvasMode: com.example.core.vlm.VlmCanvasMode = com.example.core.vlm.VlmCanvasMode.PAGED
     ): String = withContext(Dispatchers.IO) {
         val trimmed = title.trim().ifEmpty { "Quick Scratchpad" }
         val docId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val page = VlmPageJson(template = template)
+        val page = VlmPageJson(template = template, canvasMode = canvasMode)
         val (vlmFile, thumbCache) = packStarterPackage(
             docId = docId,
             title = trimmed,

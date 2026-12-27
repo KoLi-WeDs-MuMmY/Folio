@@ -106,13 +106,14 @@ fun CreateItemBottomSheet(
     onQuickScratchpad: () -> Unit,
     onImportVlmClick: () -> Unit,
     onCreateFolder: (name: String, accentColorHex: String) -> Unit,
-    onCreateNote: (title: String, template: PageTemplate) -> Unit,
+    onCreateNote: (title: String, template: PageTemplate, canvasMode: com.example.core.vlm.VlmCanvasMode) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = VellumTheme.palette
     var isCreatingNote by remember(initialModeFolder) { mutableStateOf(!initialModeFolder) }
     var titleInput by remember { mutableStateOf("") }
     var selectedTemplate by remember { mutableStateOf(defaultTemplate) }
+    var selectedCanvasMode by remember { mutableStateOf(com.example.core.vlm.VlmCanvasMode.PAGED) }
     var selectedAccentHex by remember { mutableStateOf(defaultAccentHex) }
 
     VellumBottomSheetShell(onDismiss = onDismiss) {
@@ -249,6 +250,72 @@ fun CreateItemBottomSheet(
             )
 
             if (isCreatingNote) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Canvas Type (set once on creation)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.secondaryInk
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val pagedSelected = selectedCanvasMode == com.example.core.vlm.VlmCanvasMode.PAGED
+                    val infiniteSelected = selectedCanvasMode == com.example.core.vlm.VlmCanvasMode.INFINITE
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (pagedSelected) palette.sageChipBg else palette.cardSurface)
+                            .border(
+                                width = if (pagedSelected) 1.5.dp else 1.dp,
+                                color = if (pagedSelected) palette.sageBorder else palette.cardBorder,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { selectedCanvasMode = com.example.core.vlm.VlmCanvasMode.PAGED }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("create_mode_paged_card"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Paged Sheet",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (pagedSelected) palette.primaryInk else palette.secondaryInk
+                        )
+                        Text(
+                            text = "Multi-page, custom px & flip",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.secondaryInk
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (infiniteSelected) palette.sageChipBg else palette.cardSurface)
+                            .border(
+                                width = if (infiniteSelected) 1.5.dp else 1.dp,
+                                color = if (infiniteSelected) palette.sageBorder else palette.cardBorder,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { selectedCanvasMode = com.example.core.vlm.VlmCanvasMode.INFINITE }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("create_mode_infinite_card"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "∞ Infinite Canvas",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (infiniteSelected) palette.primaryInk else palette.secondaryInk
+                        )
+                        Text(
+                            text = "Limitless pan & zoom board",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.secondaryInk
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Paper Template",
@@ -431,7 +498,7 @@ fun CreateItemBottomSheet(
             Button(
                 onClick = {
                     if (isCreatingNote) {
-                        onCreateNote(titleInput, selectedTemplate)
+                        onCreateNote(titleInput, selectedTemplate, selectedCanvasMode)
                     } else {
                         onCreateFolder(titleInput, selectedAccentHex)
                     }

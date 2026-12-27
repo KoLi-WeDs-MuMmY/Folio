@@ -80,8 +80,8 @@ import kotlinx.coroutines.delay
 enum class IllustratedToolKind(val label: String, val shortcutHint: String) {
     FOUNTAIN("Fountain Pen", "F"),
     BALLPOINT("Ballpoint Pen", "B"),
-    BRUSH("Brush Pen", "R"),
-    PENCIL("Pencil", "P"),
+    BRUSH("Chinese Brush", "B"),
+    PENCIL("Textured Pencil", "P"),
     CALLIGRAPHY("Calligraphy", "C"),
     MAGIC("Magic Pen", "M"),
     HIGHLIGHTER("Highlighter", "H"),

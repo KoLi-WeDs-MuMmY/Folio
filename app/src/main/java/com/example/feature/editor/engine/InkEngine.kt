@@ -87,6 +87,7 @@ object BrushTextureCache {
     private var grainBitmap: Bitmap? = null
     private var grainShader: BitmapShader? = null
     private val pencilDabCache = HashMap<Int, Bitmap>()
+    private val sumiBristleCache = HashMap<Int, Bitmap>()
 
     // Per-thread reusable scratch layer for alpha-flat highlighter/marker compositing.
     // Thread-local so UI rendering and background thumbnail rendering never race on the same bitmap.
@@ -109,12 +110,13 @@ object BrushTextureCache {
             for (x in 0 until GRAIN_SIZE) {
                 val fine = rng.nextFloat()
                 val mid = (sin(x * 0.21) * cos(y * 0.27) + 1.0).toFloat() * 0.5f
-                val tooth = (fine * 0.70f + mid * 0.30f)
-                // High-contrast tooth valleys for authentic dry graphite grain
+                val hatch = (sin((x + y * 0.72) * 0.52) + 1.0).toFloat() * 0.5f
+                val tooth = (fine * 0.54f + mid * 0.28f + hatch * 0.18f)
+                // High-contrast cold-press cotton tooth valleys for authentic dry graphite & sumi grain
                 val alpha = when {
-                    tooth < 0.22f -> (tooth * 180f).toInt()
-                    tooth > 0.78f -> 255
-                    else -> (110 + (tooth - 0.22f) * 255f).toInt().coerceIn(70, 255)
+                    tooth < 0.24f -> (tooth * 165f).toInt()
+                    tooth > 0.76f -> 255
+                    else -> (105 + (tooth - 0.24f) * 265f).toInt().coerceIn(65, 255)
                 }
                 pixels[y * GRAIN_SIZE + x] = AndroidColor.argb(alpha, 255, 255, 255)
             }
@@ -166,6 +168,43 @@ object BrushTextureCache {
         }
         bmp.setPixels(pixels, 0, DAB_SIZE, 0, 0, DAB_SIZE, DAB_SIZE)
         pencilDabCache[key] = bmp
+        return bmp
+    }
+
+    /** Multi-filament organic Chinese ink brush (sumi-e) bristle cluster dab for fei-bai dry streaks. */
+    @Synchronized
+    fun getSumiBristleBitmap(argbColor: Int): Bitmap {
+        val key = argbColor or (0xFF shl 24)
+        sumiBristleCache[key]?.let { return it }
+        if (sumiBristleCache.size > 24) sumiBristleCache.clear()
+
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val r = size / 2f
+        val red = AndroidColor.red(key)
+        val green = AndroidColor.green(key)
+        val blue = AndroidColor.blue(key)
+        val rng = Random(key xor 0x2A71C39B)
+
+        val pixels = IntArray(size * size)
+        for (y in 0 until size) {
+            val ny = (y - r) / r
+            // Horizontal filament banding creates authentic split bristles when dragged quickly.
+            val filament = (sin(y * 1.45) * 0.5 + 0.5).toFloat()
+            val fiberGap = if (rng.nextFloat() < 0.14f) 0.18f else 1f
+            for (x in 0 until size) {
+                val nx = (x - r) / r
+                // Slightly elongated tapered teardrop profile.
+                val dist = hypot(nx * 0.92f, ny * 1.12f)
+                if (dist >= 1f) continue
+                val body = ((1f - dist) / 0.34f).coerceIn(0f, 1f)
+                val hairMask = (0.45f + 0.55f * filament) * fiberGap * (0.76f + 0.24f * rng.nextFloat())
+                val alpha = (body * hairMask * 238f).toInt().coerceIn(0, 255)
+                pixels[y * size + x] = AndroidColor.argb(alpha, red, green, blue)
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        sumiBristleCache[key] = bmp
         return bmp
     }
 
@@ -848,91 +887,145 @@ fun drawStrokeToAndroidCanvas(
             }
 
             VlmPenStyle.CALLIGRAPHY -> {
-                // True angled chisel nib with thin up-strokes and bold down-strokes; tip shape switches nib style.
-                val samples = buildSmoothSamples(pts, max(1.4f, stroke.strokeWidth * 0.26f))
+                // True angled chisel nib with razor up-strokes, bold down-strokes, subtle flex swell & wet-edge shading.
+                val samples = buildSmoothSamples(pts, max(1.25f, stroke.strokeWidth * 0.22f))
                 val total = samples.size
                 when (tipShape) {
                     TipShape.CHISEL -> {
-                        val nibRibbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.12f, stroke.nibAngleDeg)
+                        val nibRibbon = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.24f, stroke.nibAngleDeg)
                         fill.color = baseArgb
-                        fill.alpha = scaledAlpha(250f, alphaMul)
+                        fill.alpha = scaledAlpha(252f, alphaMul)
                         canvas.drawPath(nibRibbon, fill)
-                        val core = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.34f, stroke.nibAngleDeg)
-                        fill.alpha = scaledAlpha(86f, alphaMul)
+                        // Subtle trailing ink feed / wet shading along the heart of the chisel stroke.
+                        val core = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.42f, stroke.nibAngleDeg)
+                        fill.alpha = scaledAlpha(112f, alphaMul)
                         canvas.drawPath(core, fill)
+                        // Crisp angled ink entry/exit caps matching real broad-edge metal nibs.
+                        val nibRad = Math.toRadians(-stroke.nibAngleDeg.coerceIn(0f, 90f).toDouble())
+                        val halfNib = baseW * 0.62f
+                        val capDx = (cos(nibRad) * halfNib).toFloat()
+                        val capDy = (sin(nibRad) * halfNib).toFloat()
+                        val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = baseArgb
+                            alpha = scaledAlpha(250f, alphaMul)
+                            strokeWidth = max(1.1f, baseW * 0.10f)
+                            style = Paint.Style.STROKE
+                            strokeCap = Paint.Cap.BUTT
+                        }
+                        val first = samples.first()
+                        val last = samples.last()
+                        canvas.drawLine(first.x * sx - capDx, first.y * sy - capDy, first.x * sx + capDx, first.y * sy + capDy, capPaint)
+                        canvas.drawLine(last.x * sx - capDx, last.y * sy - capDy, last.x * sx + capDx, last.y * sy + capDy, capPaint)
                     }
                     TipShape.ROUND -> {
                         val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { _, s ->
-                            val pNorm = s.pressure.coerceIn(0.22f, 1.25f)
-                            baseW * 0.52f * (0.62f + 0.46f * pNorm)
+                            val pNorm = s.pressure.coerceIn(0.20f, 1.30f)
+                            val velFlex = (1.18f - (s.velocity / 1.9f).coerceIn(0f, 0.55f)).coerceIn(0.55f, 1.18f)
+                            baseW * 0.58f * (0.48f + 0.62f * pNorm) * velFlex
                         }
                         fill.color = baseArgb
-                        fill.alpha = scaledAlpha(248f, alphaMul)
+                        fill.alpha = scaledAlpha(250f, alphaMul)
                         canvas.drawPath(ribbon, fill)
                     }
                     TipShape.TAPERED -> {
+                        // Copperplate pointed-nib flex mode: dramatic thin hairlines & lush pressure downstrokes.
                         val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s ->
-                            val pNorm = s.pressure.coerceIn(0.22f, 1.25f)
-                            val entry = if (total > 5) (i / 5f).coerceIn(0.12f, 1f) else 1f
-                            val exit = if (total > 6) ((total - 1 - i) / 7f).coerceIn(0.08f, 1f) else 1f
-                            baseW * 0.80f * (0.26f + 0.98f * pNorm) * min(entry, exit)
+                            val pNorm = s.pressure.coerceIn(0.14f, 1.35f)
+                            val entry = if (total > 5) (i / 4.5f).coerceIn(0.08f, 1f) else 1f
+                            val exit = if (total > 6) ((total - 1 - i) / 7f).coerceIn(0.05f, 1f) else 1f
+                            val flex = pNorm * pNorm * 0.85f + 0.18f
+                            baseW * 0.88f * flex * min(entry, exit)
                         }
                         fill.color = baseArgb
-                        fill.alpha = scaledAlpha(248f, alphaMul)
+                        fill.alpha = scaledAlpha(252f, alphaMul)
                         canvas.drawPath(ribbon, fill)
                     }
                 }
             }
 
             VlmPenStyle.BRUSH -> {
-                // Layered wet-brush renderer: soft bleed, body wash, dense core and individual bristle streaks.
-                val samples = buildSmoothSamples(pts, max(1.4f, stroke.strokeWidth * 0.26f))
+                // Authentic Chinese Ink Brush (sumi-e): organic bristle texture, fei-bai dry-brush splitting,
+                // soft wet bleed, dense ink belly, and subtle ink pooling on slow starts/stops.
+                val samples = buildSmoothSamples(pts, max(1.3f, stroke.strokeWidth * 0.24f))
                 val total = samples.size
+                val bristleDab = BrushTextureCache.getSumiBristleBitmap(baseArgb)
                 fun brushHalf(i: Int, s: DenseSample): Float {
-                    val p = s.pressure.coerceIn(0.20f, 1.32f)
-                    val velScale = (1.24f - (s.velocity * 0.42f).coerceIn(0f, 0.66f)).coerceIn(0.48f, 1.24f)
-                    val tStart = if (total > 5) (i / 4.5f).coerceIn(0.28f, 1f) else 1f
-                    val tEnd = if (total > 5) ((total - 1 - i) / 6.5f).coerceIn(0.16f, 1f) else 1f
+                    val p = s.pressure.coerceIn(0.18f, 1.36f)
+                    val velScale = (1.28f - (s.velocity * 0.46f).coerceIn(0f, 0.72f)).coerceIn(0.42f, 1.28f)
+                    val tStart = if (total > 5) (i / 4.5f).coerceIn(0.24f, 1f) else 1f
+                    val tEnd = if (total > 5) ((total - 1 - i) / 6.5f).coerceIn(0.10f, 1f) else 1f
                     val edgeTaper = if (tipShape == TipShape.TAPERED) {
-                        min((i / 5f).coerceIn(0.10f, 1f), ((total - 1 - i) / 8f).coerceIn(0.05f, 1f))
+                        min((i / 5f).coerceIn(0.08f, 1f), ((total - 1 - i) / 8f).coerceIn(0.04f, 1f))
                     } else {
                         1f
                     }
-                    return baseW * 0.82f * (0.24f + 0.92f * p) * velScale * min(tStart, tEnd) * edgeTaper
+                    return baseW * 0.88f * (0.20f + 0.98f * p) * velScale * min(tStart, tEnd) * edgeTaper
                 }
                 if (tipShape == TipShape.CHISEL) {
-                    val outer = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.02f, stroke.nibAngleDeg)
+                    val outer = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 1.06f, stroke.nibAngleDeg)
                     fill.color = baseArgb
-                    fill.alpha = scaledAlpha(66f, alphaMul)
+                    fill.alpha = scaledAlpha(64f, alphaMul)
                     canvas.drawPath(outer, fill)
-                    val body = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.78f, stroke.nibAngleDeg)
-                    fill.alpha = scaledAlpha(184f, alphaMul)
+                    val body = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.80f, stroke.nibAngleDeg)
+                    fill.alpha = scaledAlpha(192f, alphaMul)
                     canvas.drawPath(body, fill)
                     val core = buildCalligraphyRibbonPath(samples, sx, sy, baseW * 0.38f, stroke.nibAngleDeg)
-                    fill.alpha = scaledAlpha(82f, alphaMul)
+                    fill.alpha = scaledAlpha(90f, alphaMul)
                     canvas.drawPath(core, fill)
                 } else {
                     val ribbon = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> brushHalf(i, s) }
                     fill.color = baseArgb
-                    // 1. Feathered wet bleed outside the body.
-                    fill.alpha = scaledAlpha(44f, alphaMul)
+                    // 1. Feathered wet sumi bleed outside the stroke body.
+                    fill.alpha = scaledAlpha(48f, alphaMul)
                     canvas.drawPath(ribbon, fill)
                     // 2. Semi-translucent body wash.
-                    fill.alpha = scaledAlpha(176f, alphaMul)
+                    fill.alpha = scaledAlpha(178f, alphaMul)
                     canvas.drawPath(ribbon, fill)
-                    // 3. Denser pressure core.
-                    val core = buildVariableWidthRibbonPath(samples, sx, sy) { i, s -> brushHalf(i, s) * 0.70f }
-                    fill.alpha = scaledAlpha(64f, alphaMul)
+                    // 3. Textured bristle stamp pass aligned along stroke tangent for authentic Chinese brush grain.
+                    val dabPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    val step = max(1, total / 110)
+                    var i = 0
+                    while (i < total) {
+                        val s = samples[i]
+                        val next = samples[(i + 1).coerceAtMost(total - 1)]
+                        val prev = samples[(i - 1).coerceAtLeast(0)]
+                        val angleDeg = Math.toDegrees(atan2((next.y - prev.y).toDouble(), (next.x - prev.x).toDouble())).toFloat()
+                        val half = brushHalf(i, s)
+                        val dSize = max(4f, half * 2.15f)
+                        val dryFade = (1f - (s.velocity * 0.24f).coerceIn(0f, 0.56f)).coerceIn(0.32f, 1f)
+                        dabPaint.alpha = (dryFade * 110f * alphaMul).toInt().coerceIn(1, 255)
+                        val cx = s.x * sx
+                        val cy = s.y * sy
+                        canvas.save()
+                        canvas.rotate(angleDeg, cx, cy)
+                        canvas.drawBitmap(bristleDab, null, RectF(cx - dSize * 0.55f, cy - dSize * 0.42f, cx + dSize * 0.55f, cy + dSize * 0.42f), dabPaint)
+                        canvas.restore()
+                        i += step
+                    }
+                    // 4. Denser pressure core.
+                    val core = buildVariableWidthRibbonPath(samples, sx, sy) { idx, s -> brushHalf(idx, s) * 0.68f }
+                    fill.alpha = scaledAlpha(74f, alphaMul)
                     canvas.drawPath(core, fill)
-                    // 4. Dry bristle splits that follow the stroke and slightly fade with speed.
-                    val offsets = floatArrayOf(-0.78f, -0.52f, -0.25f, 0.04f, 0.31f, 0.56f, 0.80f)
-                    val widths = floatArrayOf(0.10f, 0.13f, 0.09f, 0.16f, 0.09f, 0.12f, 0.10f)
-                    val streakAlphas = floatArrayOf(54f, 78f, 62f, 42f, 60f, 82f, 52f)
+                    // 5. Fei-bai ("flying white") dry bristle splits that follow the stroke and sharpen with speed.
+                    val offsets = floatArrayOf(-0.82f, -0.56f, -0.28f, 0.03f, 0.29f, 0.54f, 0.80f)
+                    val widths = floatArrayOf(0.09f, 0.12f, 0.08f, 0.15f, 0.08f, 0.11f, 0.09f)
+                    val streakAlphas = floatArrayOf(56f, 82f, 64f, 44f, 62f, 84f, 54f)
                     for (k in offsets.indices) {
-                        val streak = buildBristleStreakPath(samples, sx, sy, offsets[k], widths[k]) { i, s -> brushHalf(i, s) }
-                        val dryFade = (1f - (samples[k * samples.size / offsets.size].velocity * 0.10f).coerceIn(0f, 0.35f))
+                        val streak = buildBristleStreakPath(samples, sx, sy, offsets[k], widths[k]) { idx, s -> brushHalf(idx, s) }
+                        val dryFade = (1f - (samples[k * samples.size / offsets.size].velocity * 0.12f).coerceIn(0f, 0.42f))
                         fill.alpha = scaledAlpha(streakAlphas[k] * dryFade, alphaMul)
                         canvas.drawPath(streak, fill)
+                    }
+                    // 6. Soft ink pooling where brush starts or pauses slowly.
+                    val startPt = samples.first()
+                    if (startPt.velocity < 0.35f) {
+                        fill.alpha = scaledAlpha(44f, alphaMul)
+                        canvas.drawCircle(startPt.x * sx, startPt.y * sy, max(1.6f, brushHalf(0, startPt) * 1.18f), fill)
+                    }
+                    val endPt = samples.last()
+                    if (endPt.velocity < 0.32f) {
+                        fill.alpha = scaledAlpha(50f, alphaMul)
+                        canvas.drawCircle(endPt.x * sx, endPt.y * sy, max(1.6f, brushHalf(total - 1, endPt) * 1.15f), fill)
                     }
                 }
             }

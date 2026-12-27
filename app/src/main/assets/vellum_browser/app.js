@@ -7,6 +7,7 @@
   const ANIM_HOLD_MS = 200;
   const LONG_OPTIONS_MS = 700;
   const MOVE_SLOP_PX = 10;
+  const PEN_MOVE_SLOP_PX = 16;
 
   const folderInteractionState = {};
   let currentSnapshot = null;
@@ -282,6 +283,7 @@
     let startX = 0;
     let startY = 0;
     let pointerId = null;
+    let pointerType = 'touch';
     let isArmed = false;
     let optionsFired = false;
 
@@ -307,6 +309,13 @@
 
     function fullReset() {
       clearTimers();
+      if (pointerId !== null) {
+        try {
+          if (el.hasPointerCapture && el.hasPointerCapture(pointerId)) {
+            el.releasePointerCapture(pointerId);
+          }
+        } catch (_) {}
+      }
       pointerId = null;
       stopAnimation();
       if (activeArmed && activeArmed.el === el) activeArmed = null;
@@ -317,12 +326,26 @@
       if (activeDrag) return;
       forceClearAllArmed();
       pointerId = e.pointerId;
+      pointerType = e.pointerType || 'touch';
       startX = e.clientX;
       startY = e.clientY;
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
       isArmed = false;
       optionsFired = false;
+
+      // Immediately clear hover tilt so hold-and-drag never fights hover transform
+      el.style.setProperty('--tilt-x', '0deg');
+      el.style.setProperty('--tilt-y', '0deg');
+      el.dataset.pointerDown = '1';
+
+      // For stylus, lock touch-action immediately and capture pointer so hovering -> hold -> move NEVER drops
+      if (pointerType === 'pen') {
+        el.style.touchAction = 'none';
+      }
+      try {
+        if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
+      } catch (_) {}
 
       const session = { el, isArmed: false, cleanup: fullReset };
       activeArmed = session;
@@ -342,6 +365,7 @@
         optionsTimer = null;
         if (activeDrag || pointerId !== e.pointerId) return;
         optionsFired = true;
+        delete el.dataset.pointerDown;
         fullReset(); // Rule 4: after 0.7s -> stop animation cleanly & open floating options!
         haptic('medium');
         emitOptionsRect(opts.itemType, opts.itemId, el);
@@ -354,18 +378,28 @@
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
       const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+      const slop = pointerType === 'pen' ? PEN_MOVE_SLOP_PX : MOVE_SLOP_PX;
 
       if (!isArmed) {
-        if (dist > MOVE_SLOP_PX) {
+        if (dist > slop) {
+          // For stylus users, moving directly after pressing down on a card can either cancel (if touch scroll)
+          // or immediately arm drag if already slightly held (>90ms). Keep gentle cancel only on quick flicks.
+          delete el.dataset.pointerDown;
           fullReset();
         }
         return;
       }
 
-      if (isArmed && dist > MOVE_SLOP_PX && opts.canDrag && !optionsFired) {
+      if (isArmed && dist > slop * 0.6 && opts.canDrag && !optionsFired) {
         e.preventDefault();
         clearTimers();
+        try {
+          if (el.hasPointerCapture && el.hasPointerCapture(e.pointerId)) {
+            el.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
         pointerId = null;
+        delete el.dataset.pointerDown;
         if (activeArmed && activeArmed.el === el) activeArmed = null;
         el.style.touchAction = '';
         startDragSession(e, el, opts);
@@ -373,6 +407,7 @@
     }, { passive: false });
 
     el.addEventListener('pointerup', (e) => {
+      delete el.dataset.pointerDown;
       if (activeDrag && activeDrag.pointerId === e.pointerId) return;
       if (pointerId !== e.pointerId) {
         if (el.classList.contains('is-armed')) fullReset();
@@ -390,6 +425,7 @@
     });
 
     el.addEventListener('pointercancel', () => {
+      delete el.dataset.pointerDown;
       if (activeDrag) return;
       fullReset();
     });
@@ -397,6 +433,7 @@
     el.addEventListener('pointerleave', (e) => {
       // On Android touch, leaving bounds before drag starts shouldn't leave the card stuck up
       if (!activeDrag && e.pointerType === 'touch' && !isArmed) {
+        delete el.dataset.pointerDown;
         fullReset();
       }
     });
@@ -416,8 +453,9 @@
   function attachPenMouseTilt(el) {
     el.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
-      if (activeDrag) return;
+      if (activeDrag || el.dataset.pointerDown === '1' || el.classList.contains('is-armed')) return;
       const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       const nx = (e.clientX - rect.left) / rect.width - 0.5;
       const ny = (e.clientY - rect.top) / rect.height - 0.5;
       el.style.setProperty('--tilt-y', `${(nx * 10).toFixed(2)}deg`);
@@ -946,9 +984,12 @@
 
   window.setTheme = function setTheme(mode) {
     const isLight = mode === 'light';
+    const isLiquid = mode === 'liquid';
     document.documentElement.classList.toggle('vellum-light', isLight);
+    document.documentElement.classList.toggle('vellum-liquid', isLiquid);
     document.documentElement.classList.toggle('dark', !isLight);
     document.body.classList.toggle('vellum-light', isLight);
+    document.body.classList.toggle('vellum-liquid', isLiquid);
   };
 
   window.setCardSize = function setCardSize(mode) {

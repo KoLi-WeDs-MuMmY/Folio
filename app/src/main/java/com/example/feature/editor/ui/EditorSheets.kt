@@ -709,30 +709,21 @@ fun TemplateBuilderBottomSheet(
 
                     TemplateStudioTab.SIZE -> {
                         val isInfinite = currentPage.canvasMode == com.example.core.vlm.VlmCanvasMode.INFINITE
-                        Text("Canvas Mode", style = MaterialTheme.typography.labelLarge, color = palette.secondaryInk)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = { onSetCanvasMode(com.example.core.vlm.VlmCanvasMode.PAGED) },
+                        if (isInfinite) {
+                            Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (!isInfinite) palette.sageChipBg else Color.Transparent
-                                ),
-                                modifier = Modifier.weight(1f).height(44.dp).testTag("template_mode_paged_button")
+                                color = palette.sageChipBg.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, palette.sageActive.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Paged Sheet", color = if (!isInfinite) palette.sageActive else palette.secondaryInk)
+                                Text(
+                                    text = "∞ Infinite Canvas note — canvas type is locked at creation. Customize your paper template, lines, and grain in the other tabs.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.primaryInk,
+                                    modifier = Modifier.padding(12.dp)
+                                )
                             }
-                            OutlinedButton(
-                                onClick = { onSetCanvasMode(com.example.core.vlm.VlmCanvasMode.INFINITE) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (isInfinite) palette.sageChipBg else Color.Transparent
-                                ),
-                                modifier = Modifier.weight(1f).height(44.dp).testTag("template_mode_infinite_button")
-                            ) {
-                                Text("∞ Infinite Canvas", color = if (isInfinite) palette.sageActive else palette.secondaryInk)
-                            }
-                        }
-
+                        } else {
                         val isLandscape = currentPage.width > currentPage.height
                         OutlinedButton(
                             onClick = {
@@ -808,6 +799,7 @@ fun TemplateBuilderBottomSheet(
                                 Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.primaryInk, modifier = Modifier.weight(1f))
                                 Text("${w.toInt()} × ${h.toInt()} px", style = MaterialTheme.typography.labelSmall.copy(fontFamily = VellumMonoFamily), color = palette.secondaryInk)
                             }
+                        }
                         }
                     }
 

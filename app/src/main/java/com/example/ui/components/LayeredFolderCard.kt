@@ -215,7 +215,7 @@ fun FrostedFolderCard(
                             val ny = (pos.y / size.height.coerceAtLeast(1)) - 0.5f
                             pointerTiltY = (nx * 10f).coerceIn(-6f, 6f)
                             pointerTiltX = (-ny * 8f).coerceIn(-5f, 5f)
-                        } else if (event.type == PointerEventType.Exit) {
+                        } else if (event.type == PointerEventType.Press || event.type == PointerEventType.Exit) {
                             pointerTiltX = 0f
                             pointerTiltY = 0f
                         }

@@ -278,6 +278,7 @@ class LibraryViewModel(
         folderId: String?,
         template: PageTemplate,
         accentColorHex: String = settingsState.value.accentPreset.hex,
+        canvasMode: com.example.core.vlm.VlmCanvasMode = com.example.core.vlm.VlmCanvasMode.PAGED,
         onCreated: ((String) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -285,7 +286,8 @@ class LibraryViewModel(
                 title = title,
                 folderId = folderId,
                 template = template,
-                accentColorHex = accentColorHex
+                accentColorHex = accentColorHex,
+                canvasMode = canvasMode
             )
             refreshStorageStats()
             if (docId.isNotEmpty()) {

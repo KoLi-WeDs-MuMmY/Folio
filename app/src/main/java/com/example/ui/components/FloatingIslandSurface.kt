@@ -1,11 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -17,8 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LiquidMotion
 import com.example.ui.theme.VellumTheme
 import com.example.ui.theme.liquidGlassSurface
+import com.example.ui.theme.stylusHoverMotion
 
 /**
  * Detached 3D-lit floating rounded container with theme-differentiated depth:
@@ -149,6 +155,57 @@ fun FloatingIslandSurface(
                     strokeWidth = 1.25.dp.toPx()
                 )
             },
+        content = content
+    )
+}
+
+/**
+ * Interactive Liquid Morphism Expansion Tool:
+ * Morphs fluidly between a compact capsule pill and an expanded floating glass panel
+ * with spring-animated corner radius, elevation glow, and stylus hover responsiveness.
+ */
+@Composable
+fun LiquidExpandablePill(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    collapsedCorner: Dp = 999.dp,
+    expandedCorner: Dp = 28.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = VellumTheme.palette
+    val corner by animateDpAsState(
+        targetValue = if (expanded) expandedCorner else collapsedCorner,
+        animationSpec = LiquidMotion.morphCornerSpring,
+        label = "liquid_expand_corner"
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (expanded) 24.dp else 12.dp,
+        animationSpec = LiquidMotion.expandSizeSpring,
+        label = "liquid_expand_elevation"
+    )
+    val shape = RoundedCornerShape(corner)
+    Box(
+        modifier = modifier
+            .stylusHoverMotion(hoverScale = 1.06f, hoverLiftDp = 4.dp)
+            .then(
+                if (palette.isLiquidGlass) {
+                    Modifier.liquidGlassSurface(
+                        shape = shape,
+                        tintAlpha = if (expanded) 0.28f else 0.20f,
+                        borderAlpha = if (expanded) 0.62f else 0.44f,
+                        elevation = elevation
+                    )
+                } else {
+                    Modifier
+                        .shadow(elevation, shape)
+                        .clip(shape)
+                        .background(palette.islandTop)
+                        .border(1.dp, palette.cardBorder, shape)
+                }
+            )
+            .animateContentSize(animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 260f))
+            .clickable { onToggle() },
         content = content
     )
 }

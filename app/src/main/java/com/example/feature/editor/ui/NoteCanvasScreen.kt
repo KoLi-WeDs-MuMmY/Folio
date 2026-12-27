@@ -641,27 +641,21 @@ fun NoteCanvasScreen(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
-                // Infinite Canvas one-tap toggle pill
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) palette.sageChipBg else Color.Transparent,
-                    border = BorderStroke(
-                        1.dp,
-                        if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.cardBorder.copy(alpha = 0.6f)
-                    ),
-                    modifier = Modifier
-                        .clickable {
-                            val nextMode = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) VlmCanvasMode.PAGED else VlmCanvasMode.INFINITE
-                            viewModel.setCanvasMode(nextMode)
-                        }
-                        .testTag("editor_infinite_toggle_button")
-                ) {
-                    Text(
-                        text = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) "∞ On" else "∞",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) palette.sageActive else palette.secondaryInk,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
-                    )
+                // Read-only badge when this note was created as an Infinite Canvas note
+                if (uiState.page.canvasMode == VlmCanvasMode.INFINITE) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.sageChipBg,
+                        border = BorderStroke(1.dp, palette.sageActive.copy(alpha = 0.65f)),
+                        modifier = Modifier.testTag("editor_infinite_badge")
+                    ) {
+                        Text(
+                            text = "∞ Infinite",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = palette.sageActive,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 ExpressiveActionIcon(Icons.Outlined.AutoAwesomeMosaic, "Template Studio", false, { showTemplateSheet = true }, "editor_templates_button")
                 ExpressiveActionIcon(

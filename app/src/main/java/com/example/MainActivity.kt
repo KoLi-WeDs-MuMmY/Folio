@@ -744,9 +744,15 @@ private fun VellumRootHost(
                 libraryViewModel.createFolder(name, targetParentId, hex)
                 showCreateSheet = false
             },
-            onCreateNote = { title, template ->
+            onCreateNote = { title, template, canvasMode ->
                 showCreateSheet = false
-                libraryViewModel.createNote(title, targetParentId, template, settings.accentPreset.hex) { newId ->
+                libraryViewModel.createNote(
+                    title = title,
+                    folderId = targetParentId,
+                    template = template,
+                    accentColorHex = settings.accentPreset.hex,
+                    canvasMode = canvasMode
+                ) { newId ->
                     openDocumentInCanvas(newId)
                 }
             },
